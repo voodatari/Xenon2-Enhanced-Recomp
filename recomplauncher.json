@@ -1,0 +1,1022 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Xenon 2 Megablast (Astra, Amiga)",
+  "inputs": [
+    {
+      "id": "disc1",
+      "role": "disc",
+      "optional": false,
+      "label": "Disc 1 or complete Amiga archive",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "zip",
+            "lha",
+            "lzh",
+            "dms",
+            "ipf",
+            "adf",
+            "adz",
+            "scp",
+            "flux",
+            "hfe",
+            "raw",
+            "1",
+            "2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "disc2",
+      "role": "disc",
+      "optional": true,
+      "label": "Disc 2 for separate images",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "zip",
+            "lha",
+            "lzh",
+            "dms",
+            "ipf",
+            "adf",
+            "adz",
+            "scp",
+            "flux",
+            "hfe",
+            "raw",
+            "1",
+            "2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "soundtrack",
+      "label": "Extra: Megablast by Bomb the Bass, MP3 (optional). It is recognised, trimmed and lined up with the game by itself",
+      "role": "dlc",
+      "optional": true,
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "mp3"
+          ]
+        }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": [
+      "Xenon2.exe"
+    ],
+    "args": [
+      "--prepare",
+      "--disc1={input:disc1}",
+      "--disc2={input:disc2}",
+      "--soundtrack={input:soundtrack}"
+    ],
+    "label": "Import Amiga disks and compile locally",
+    "keeps_copy": true,
+    "done": [
+      "{data}/assets/manifest.txt",
+      "{data}/assets/game_0400.bin",
+      "{data}/assets/disc2.bin",
+      "{data}/cache/ready"
+    ]
+  },
+  "start": {
+    "program": [
+      "Xenon2.exe"
+    ],
+    "args": [
+      "--no-gui"
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "json",
+      "file": [
+        {
+          "path": "{data}/options.json"
+        }
+      ],
+      "new": {
+        "frame_delay": "1",
+        "language": "en",
+        "fullscreen": "on",
+        "audio_filter": "none",
+        "stereo_separation": "1",
+        "volume": "100",
+        "audio_latency": "20",
+        "low_latency": "on",
+        "fast_cpu": "on",
+        "gpu_wait": "on",
+        "late_input": "on",
+        "interp": "on",
+        "interp_scale": "4",
+        "zoom": "native",
+        "font_smooth": "on",
+        "starfield": "on",
+        "two_players": "on",
+        "shader": "fakelottes",
+        "music": "auto",
+        "music_volume": "100",
+        "sfx_volume": "100",
+        "protect_music": "on",
+        "sound_voices16": "on",
+        "positional_sound": "on",
+        "reverb": "on",
+        "autofire": "off",
+        "ship_inertia": "off",
+        "autofire_rate": "17",
+        "god_mode": "off",
+        "infinite_money": "off",
+        "credits": "3",
+        "extend": "mirror",
+        "pan_percent": "70",
+        "reverb_level": "100",
+        "reverb_size": "85",
+        "reverb_damping": "35",
+        "reverb_predelay": "32",
+        "reverb_early": "100",
+        "reverb_lowcut": "140",
+        "reverb_highcut": "6500",
+        "reverb_music": "0",
+        "menu_opacity": "70"
+      }
+    },
+    {
+      "id": "keys",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/input.cfg"
+        }
+      ]
+    }
+  ],
+  "saves": [
+    "{data}/saves",
+    "{data}/highscores.bin",
+    "{data}/options.json",
+    "{data}/custom.json",
+    "{data}/input.cfg",
+    "{data}/music"
+  ],
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "vulkan": "1.1"
+      }
+    }
+  },
+  "folders": {
+    "game": [
+      {
+        "path": "{data}/assets"
+      }
+    ],
+    "saves": [
+      {
+        "path": "{data}/saves"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}/logs"
+      }
+    ],
+    "music": [
+      {
+        "path": "{data}/music"
+      }
+    ],
+    "cache": [
+      {
+        "path": "{data}/cache"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "open_saves",
+      "label": "Open saves",
+      "open": "saves"
+    },
+    {
+      "id": "open_logs",
+      "label": "Open logs",
+      "open": "logs"
+    },
+    {
+      "id": "open_music",
+      "label": "Open music",
+      "open": "music"
+    },
+    {
+      "id": "open_cache",
+      "label": "Open cache",
+      "open": "cache"
+    }
+  ],
+  "exit_codes": {
+    "1": "Check that the data folder is writable.",
+    "2": "Check options.json and the command line.",
+    "3": "Select a supported Amiga disk set or a complete archive.",
+    "4": "Check Vulkan support and the shader files.",
+    "5": "Local compilation failed. See the build.log under cache/v4 in the game data folder."
+  },
+  "settings": [
+    {
+      "id": "language",
+      "label": "Language",
+      "group": "General",
+      "defaults": {
+        "language": "en"
+      },
+      "choices": [
+        {
+          "label": "English",
+          "set": {
+            "language": "en"
+          }
+        },
+        {
+          "label": "Español",
+          "set": {
+            "language": "es"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fullscreen",
+      "label": "Fullscreen",
+      "group": "General",
+      "defaults": {
+        "fullscreen": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "fullscreen": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "fullscreen": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "menu_opacity",
+      "label": "Menu background opacity",
+      "group": "General",
+      "defaults": {
+        "menu_opacity": "70"
+      },
+      "slider": {
+        "key": "menu_opacity",
+        "min": 20,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      }
+    },
+    {
+      "id": "extend",
+      "label": "Extend to 16:9",
+      "group": "Video",
+      "defaults": {
+        "extend": "mirror"
+      },
+      "help": "Extend the level scenery and the menu starfield to 16:9.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "extend": "off"
+          }
+        },
+        {
+          "label": "Repeat edges",
+          "set": {
+            "extend": "edge"
+          }
+        },
+        {
+          "label": "Mirror edges",
+          "set": {
+            "extend": "mirror"
+          }
+        }
+      ]
+    },
+    {
+      "id": "shader",
+      "label": "Vulkan shader",
+      "group": "Video",
+      "defaults": {
+        "shader": "fakelottes"
+      },
+      "choices": [
+        {
+          "label": "off",
+          "set": {
+            "shader": "off"
+          }
+        },
+        {
+          "label": "scanlines",
+          "set": {
+            "shader": "scanlines"
+          }
+        },
+        {
+          "label": "soft-crt",
+          "set": {
+            "shader": "soft-crt"
+          }
+        },
+        {
+          "label": "full-crt",
+          "set": {
+            "shader": "full-crt"
+          }
+        },
+        {
+          "label": "crt-pi",
+          "set": {
+            "shader": "crt-pi"
+          }
+        },
+        {
+          "label": "crt-nes-mini",
+          "set": {
+            "shader": "crt-nes-mini"
+          }
+        },
+        {
+          "label": "fake-crt-geom",
+          "set": {
+            "shader": "fake-crt-geom"
+          }
+        },
+        {
+          "label": "fakelottes",
+          "set": {
+            "shader": "fakelottes"
+          }
+        },
+        {
+          "label": "fakelottes-geom",
+          "set": {
+            "shader": "fakelottes-geom"
+          }
+        }
+      ]
+    },
+    {
+      "id": "interp",
+      "label": "Motion interpolation",
+      "group": "Video",
+      "defaults": {
+        "interp": "on"
+      },
+      "help": "Smooth movement at display refresh while the Amiga logic runs at PAL speed.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "interp": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "interp": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "interp_scale",
+      "label": "Interpolation scale",
+      "group": "Video",
+      "defaults": {
+        "interp_scale": "4"
+      },
+      "when": {
+        "interp": "on"
+      },
+      "slider": {
+        "key": "interp_scale",
+        "min": 1,
+        "max": 4,
+        "step": 1,
+        "format": "%.0f"
+      }
+    },
+    {
+      "id": "zoom",
+      "label": "Logo zoom",
+      "group": "Video",
+      "defaults": {
+        "zoom": "native"
+      },
+      "help": "How the logos and text of the intro and menus grow and shrink. Original: the game's own routine. Smooth: exact size and position on every refresh, blended below the original pixel. Original pixel grid: exact on every refresh, but each pixel stays whole at 320 x 200.",
+      "choices": [
+        {
+          "label": "Original routine",
+          "set": {
+            "zoom": "original"
+          }
+        },
+        {
+          "label": "Smooth",
+          "set": {
+            "zoom": "smooth"
+          }
+        },
+        {
+          "label": "Original pixel grid",
+          "set": {
+            "zoom": "native"
+          }
+        }
+      ]
+    },
+    {
+      "id": "font_smooth",
+      "label": "Smooth font gradient",
+      "group": "Video",
+      "defaults": {
+        "font_smooth": "on"
+      },
+      "help": "Menu text changes colour every pixel row, with half colours between, instead of every two rows.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "font_smooth": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "font_smooth": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "starfield",
+      "label": "Own starfield (follows the zoom grid)",
+      "group": "Video",
+      "defaults": {
+        "starfield": "on"
+      },
+      "help": "The menus and banners get a denser starfield with streaks, tinted stars and its own speeds, on the same perspective as the game's. With the zoom on the original grid the stars are drawn on that grid too.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "starfield": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "starfield": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "low_latency",
+      "label": "Low input latency",
+      "group": "Timing",
+      "defaults": {
+        "low_latency": "on"
+      },
+      "help": "Sync input with the display and show the ship's response on the next refresh.",
+      "when": {
+        "interp": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "low_latency": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "low_latency": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "late_input",
+      "label": "Late joystick reading",
+      "group": "Timing",
+      "defaults": {
+        "late_input": "on"
+      },
+      "help": "Up to 40 ms less delay: the game waits first and reads the stick last. Not needed with low latency.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "late_input": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "late_input": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gpu_wait",
+      "label": "Limit Vulkan to one frame in flight",
+      "group": "Timing",
+      "defaults": {
+        "gpu_wait": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "gpu_wait": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "gpu_wait": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "frame_delay",
+      "label": "Frame delay",
+      "group": "Timing",
+      "defaults": {
+        "frame_delay": "1"
+      },
+      "help": "Wait before polling input. Automatic adapts to rendering time and missed refreshes.",
+      "when": {
+        "interp": "on",
+        "low_latency": "on"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "frame_delay": "0"
+          }
+        },
+        {
+          "label": "Automatic",
+          "set": {
+            "frame_delay": "1"
+          }
+        },
+        {
+          "label": "2 ms",
+          "set": {
+            "frame_delay": "2"
+          }
+        },
+        {
+          "label": "4 ms",
+          "set": {
+            "frame_delay": "3"
+          }
+        },
+        {
+          "label": "6 ms",
+          "set": {
+            "frame_delay": "4"
+          }
+        },
+        {
+          "label": "8 ms",
+          "set": {
+            "frame_delay": "5"
+          }
+        },
+        {
+          "label": "10 ms",
+          "set": {
+            "frame_delay": "6"
+          }
+        }
+      ]
+    },
+    {
+      "id": "volume",
+      "label": "Master volume",
+      "group": "Sound",
+      "defaults": {
+        "volume": "100"
+      },
+      "slider": {
+        "key": "volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      }
+    },
+    {
+      "id": "music_volume",
+      "label": "Music",
+      "group": "Sound",
+      "defaults": {
+        "music_volume": "100"
+      },
+      "slider": {
+        "key": "music_volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      }
+    },
+    {
+      "id": "sfx_volume",
+      "label": "Effects",
+      "group": "Sound",
+      "defaults": {
+        "sfx_volume": "100"
+      },
+      "slider": {
+        "key": "sfx_volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      }
+    },
+    {
+      "id": "music",
+      "label": "Soundtrack",
+      "group": "Sound",
+      "defaults": {
+        "music": "auto"
+      },
+      "choices": [
+        {
+          "label": "Automatic (MP3 if added)",
+          "set": {
+            "music": "auto"
+          }
+        },
+        {
+          "label": "Amiga (tracker music)",
+          "set": {
+            "music": "amiga"
+          }
+        }
+      ],
+      "help": "Automatic plays the Megablast MP3 (the Extra) and times the intro to it as soon as it is added; until then it plays the Amiga music with the intro at its own speed. Amiga always plays the Amiga music."
+    },
+    {
+      "id": "audio_latency",
+      "label": "Buffer in milliseconds",
+      "group": "Sound",
+      "defaults": {
+        "audio_latency": "20"
+      },
+      "slider": {
+        "key": "audio_latency",
+        "min": 10,
+        "max": 200,
+        "step": 5,
+        "format": "%.0f"
+      }
+    },
+    {
+      "id": "audio_filter",
+      "label": "Audio filter",
+      "group": "Sound",
+      "defaults": {
+        "audio_filter": "none"
+      },
+      "choices": [
+        {
+          "label": "a500",
+          "set": {
+            "audio_filter": "a500"
+          }
+        },
+        {
+          "label": "a1200",
+          "set": {
+            "audio_filter": "a1200"
+          }
+        },
+        {
+          "label": "none",
+          "set": {
+            "audio_filter": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "protect_music",
+      "label": "Protect music channels",
+      "group": "Sound",
+      "defaults": {
+        "protect_music": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "protect_music": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "protect_music": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sound_voices16",
+      "label": "Extra voices",
+      "group": "Sound",
+      "defaults": {
+        "sound_voices16": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "sound_voices16": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "sound_voices16": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "positional_sound",
+      "label": "Positional audio",
+      "group": "Sound",
+      "defaults": {
+        "positional_sound": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "positional_sound": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "positional_sound": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pan_percent",
+      "label": "Pan amount",
+      "group": "Sound",
+      "defaults": {
+        "pan_percent": "70"
+      },
+      "when": {
+        "positional_sound": "on"
+      },
+      "slider": {
+        "key": "pan_percent",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      }
+    },
+    {
+      "id": "reverb",
+      "label": "Reverb",
+      "group": "Sound",
+      "defaults": {
+        "reverb": "on"
+      },
+      "choices": [
+        {
+          "label": "off",
+          "set": {
+            "reverb": "off"
+          }
+        },
+        {
+          "label": "on",
+          "set": {
+            "reverb": "on"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fast_cpu",
+      "label": "Fast CPU",
+      "group": "Gameplay",
+      "defaults": {
+        "fast_cpu": "on"
+      },
+      "help": "Changes timing. Disable for original Amiga timing.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "fast_cpu": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "fast_cpu": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "autofire",
+      "label": "Autofire",
+      "group": "Gameplay",
+      "defaults": {
+        "autofire": "off"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "autofire": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "autofire": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ship_inertia",
+      "label": "Ship inertia",
+      "group": "Gameplay",
+      "defaults": {
+        "ship_inertia": "off"
+      },
+      "help": "Keep the original horizontal drift after releasing the controls.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "ship_inertia": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "ship_inertia": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "infinite_money",
+      "label": "Infinite money",
+      "group": "Gameplay",
+      "defaults": {
+        "infinite_money": "off"
+      },
+      "help": "Cheat: the money of both players is always full, so the shop never runs short.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "infinite_money": "off"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "infinite_money": "on"
+          }
+        }
+      ]
+    },
+    {
+      "id": "two_players",
+      "label": "Two players at once",
+      "group": "Gameplay",
+      "defaults": {
+        "two_players": "on"
+      },
+      "help": "2 PLAYER GAME puts both ships on screen together (second player: W A S D and Left Shift, or a second pad) instead of taking turns.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "two_players": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "two_players": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "autofire_rate",
+      "label": "Autofire rate",
+      "group": "Gameplay",
+      "defaults": {
+        "autofire_rate": "17"
+      },
+      "when": {
+        "autofire": "on"
+      },
+      "slider": {
+        "key": "autofire_rate",
+        "min": 1,
+        "max": 25,
+        "step": 1,
+        "format": "%.0f"
+      }
+    },
+    {
+      "id": "controls",
+      "in": "keys",
+      "label": "Keyboard",
+      "group": "Controls",
+      "bindings": {
+        "separator": ", ",
+        "max": 4,
+        "actions": [
+          {
+            "key": "p2_up",
+            "label": "Up"
+          },
+          {
+            "key": "p2_down",
+            "label": "Down"
+          },
+          {
+            "key": "p2_left",
+            "label": "Left"
+          },
+          {
+            "key": "p2_right",
+            "label": "Right"
+          },
+          {
+            "key": "p2_fire",
+            "label": "Fire"
+          }
+        ]
+      },
+      "defaults": {
+        "p2_up": "Up",
+        "p2_down": "Down",
+        "p2_left": "Left",
+        "p2_right": "Right",
+        "p2_fire": "Z, X, Left Ctrl, Right Ctrl"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Copyright (C) 2026 the xenon2-recomp authors
+   Resources of Xenon2.exe, added by tools/build.py (zig rc): resource 1 of type RT_MANIFEST (24) is the manifest
+   that selects the UTF-8 code page, and ICON 1 is the program's icon (the first player's ship), which Windows
+   shows in the title bar, the task bar and Explorer. */
+1 24 "win-utf8.manifest"
+1 ICON "xenon2.ico"
