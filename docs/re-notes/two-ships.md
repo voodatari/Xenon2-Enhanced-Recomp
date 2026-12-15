@@ -78,10 +78,22 @@ the length of that call (`enter()` / `leave()`):
 - The game-start banner (`$7874`) and the respawn banner (`$6E48`) print a 20-character field at `$8836` (the digit is at
   `$8848`). With both players in the game the field is replaced by `READY PLAYER 1 AND 2`; otherwise the game's own
   ` GET READY PLAYER n ` stays.
-- The shop opens for player 1 and then, in its own chain, for player 2 (`shop_p2_`, trap at `$7C2C`): the second player's
-  variables are in place for the whole shop (a "long" context), the stick is port 1's, and what is bought lands in that
-  player's variables. Checked with a scripted game and finite money: player 1's purchases took 400 from their money and
+- The shop opens for player 1 and then for player 2 (`shop_p2_`): the second player's variables are in place for the whole
+  shop (a "long" context), the stick is port 1's, and what is bought lands in that player's variables. Player 2's shop
+  follows player 1's with no loading screen between them: the trap at `$9060` (the shop module has returned, inside the
+  loader `$8FF2`, before it reloads the level) runs the disc check (`$8F9A`), reads the shop module in again (the entry
+  `$8FD2`, with the track and count of `$91FE`/`$9200`; the real `$921A` is the disc shim and is only reached by a call
+  from game code) and runs it (`$9056`) as a chain; the loader's single reload of the level follows, and the trap at
+  `$7C2C` then only redraws player 2's panel (`$176E`). When player 1 is out the old chain `{$8FF2, $176E}` still runs
+  from `$7C2C`. Checked with a scripted game and finite money: player 1's purchases took 400 from their money and
   none from the other's; player 2's took 200 from theirs and none from the first's.
+
+## Pick-ups that wait for the frame counter
+
+The "Z" pick-up (`$4926`) flashes the palette for 30 frames, each time waiting for the counter at `$41C` (`$496E`).
+With the interrupts masked, as in the second player's short contexts, the counter never changes and the game hung. The
+trap at `$496E` advances the counter and skips the branch in that case, so the effect (it kills everything on screen)
+runs at once, without the flash.
 
 ## Test switches (environment variables, never set by the game)
 

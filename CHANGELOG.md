@@ -34,6 +34,8 @@ This project contains no game data. See `README.md` for the legal position.
 - Two ships: every carrier (the object you shoot to release a power-up) has a twin that appears 2 seconds later,
   20 pixels lower (a carrier is 16 high), run on the other player's side, so the power-up it releases is the other player's and both can have one. The
   released power-ups themselves are not doubled.
+- Two ships: the second player's shop opens right after the first player's, with no starfield or loading text between them.
+- Two ships: collecting the "Z" pick-up (it destroys every enemy) no longer hangs the game when the second player takes it.
 - Controls tab: the keys of both players (player 1 on Amiga port 2, player 2 on port 1) can be set; each pair of
   sections lists its own up, down, left, right and fire.
 - New assist **Infinite money** (Gameplay tab and RecompLauncher): the money of both players stays full (99999). A cheat, off by default.
