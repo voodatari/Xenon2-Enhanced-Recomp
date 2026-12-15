@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the xenon2-recomp authors
+// Interpolated re-rendering between logic steps (docs/re-notes/modernisation-design.md).
+//
+// The game rebuilds its 192-line playfield from scratch every logic step (far-layer ring copy, foreground tile
+// map, starfield, object bobs) and keeps the status panel (lines 192-199) in place. The Interpolator replays
+// one captured step's draw list (DrawCapture with capture_data) into a canvas `scale` times the Amiga
+// resolution, moving each command by a fraction of its layer's or object's motion between two consecutive
+// steps a and b:
+//   far layer   the ring row $436, smoothed to constant speed
+//   tiles       the foreground scroll, measured by matching tile blits between a and b
+//   stars       each star's continuous line position (line + sub-line accumulator / $180)
+//   objects     the object record's +$20/+$24 position (records matched by address and update handler)
+//   the rest    (status panel, unidentified blits) not moved.
+// For t < 0.5 a's list is replayed moved forward by t, otherwise b's list moved back by 1 - t, so t = 0 and
+// t = 1 give a's and b's pictures exactly, objects present in both move linearly, and objects that appear or
+// vanish do so at the midpoint. The palette is blended per channel from a's to b's (palette fades).
+//
+// The canvas is split into horizontal bands that replay the whole list clipped to their rows, so `threads`
+// workers give the same pixels as one.
+//
+// Widescreen surround (Phase 9e): with opt.wide, the side areas are filled with scenery only: the outermost
+// 16 pixels of each side, as drawn by the far layer and the tiles before any star or object, mirrored outwards
+// (ping-pong, so the seam is continuous) and darkened with the distance; stars continue the starfield there
+// (positions derived deterministically from the star table, moving at their stars' speeds). Objects, bullets and
+// stars of the playfield are clipped at the original 320-pixel edge as the game does. Panel lines get black
+// sides.
+#pragma once
+#include "modern/draw_capture.h"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace x2::modern {
+
+enum class SceneryExtension { Off, Repeat, Mirror };
+
+struct InterpOptions {
+    int scale = 1;            // canvas pixels per Amiga pixel on each axis
+    int max_object_jump = 48; // a larger per-step move of an object is a cut for that object
+    int threads = 1;          // render bands in parallel (0 = one per core, at most 8)
+    int wide = 0;             // surround: Amiga pixels of scenery added on each side (see render())
+    SceneryExtension extension = SceneryExtension::Off;
+};
+
+// Which part of the picture a draw command belongs to (how it is moved).
+enum class Layer : uint8_t { Other, Far, Tiles, Stars, Object, Object2 }; // Object2: the second player's ship, tinted
+Layer layer_of(const BlitCmd& b, const CaptureLayout& L);
+
+// Motion between two consecutive steps, a -> b, in Amiga pixels.
+struct PairMotion {
+    bool ok = false;                // both are gameplay steps with a plausible scroll: interpolation is possible
+    const char* why = "";           // reason when !ok
+    float far_from = 0, far_to = 0; // far layer position at t = 0 / 1, relative to a's ring row
+    int far_step = 0;               // ring rows moved a -> b (screen down)
+    int fg_dy = 0;                  // foreground tile layer, screen y
+    std::unordered_map<uint32_t, std::array<float, 2>> objects; // record -> (dx, dy)
+    std::array<float, kStars> star_dy{};
+    std::array<bool, kStars> star_ok{};
+};
+
+// Live directions for the player ship, sampled just before presentation.
+struct ShipInput {
+    uint32_t object = 0;
+    int x = 0, y = 0;
+};
+
+class Interpolator {
+public:
+    Interpolator();
+    ~Interpolator();
+    Interpolator(const Interpolator&) = delete;
+    Interpolator& operator=(const Interpolator&) = delete;
+
+    InterpOptions opt;
+    // Counted per render, for the summary line.
+    struct Stats {
+        uint64_t responsive_ship = 0;
+        uint64_t edge_bobs = 0;
+        uint64_t outside_bobs = 0;
+        uint64_t continued_bobs = 0;
+        uint64_t outside_shots = 0;
+        uint64_t continued_shots = 0;
+    } stats;
+
+    // b must be the step after a; z, the step before a, is used to smooth the far layer (may be null).
+    // Not interpolable (a cut): a non-gameplay step, steps not consecutive or too far apart, a scroll jump, an
+    // empty (cleared) playfield, or most objects jumping further than max_object_jump.
+    PairMotion analyse(const Step* z, const Step& a, const Step& b) const;
+    // Picture at t in [0, 1] as RGBA8, (kWidth * scale) x (kLines * scale).
+    void render(const Step& a, const Step& b, const PairMotion& mo, float t, std::vector<uint8_t>& rgba);
+    // The same into rows of 32-bit RGBA pixels (R in the low byte) `stride` pixels apart. With opt.wide, out is
+    // the playfield's left edge in a wider picture: opt.wide * scale pixels left of it and right of the 320 * scale
+    // playfield pixels are written too (the vector form makes the picture that wide).
+    void render(const Step& a, const Step& b, const PairMotion& mo, float t, uint32_t* out, size_t stride,
+                ShipInput ship = {});
+    // A step's own picture (its captured image) as RGBA8 at `scale`, for comparisons.
+    static void picture(const Step& s, int scale, std::vector<uint8_t>& rgba);
+    // Gameplay step: drew the far layer copy and the foreground tiles, and has its blit data.
+    static bool gameplay(const Step& s);
+
+private:
+    // One draw command of the step being replayed, with its displacement in canvas pixels.
+    struct Cmd {
+        bool blit;
+        bool star;
+        uint8_t layer; // Layer << 4, stored with the colour index of the pixels it draws
+        int ox, oy;  // whole canvas pixels of its motion; a fraction of a pixel (w, of 128) is left to the second pass
+        bool fx, fy; // the second pass draws it one pixel further on this axis
+        uint8_t w;
+        uint32_t index; // into Step::blits or Step::writes
+    };
+    struct SideStar {
+        int x, y; // x: canvas pixels from the playfield edge outwards; y: canvas row
+        uint8_t colour;
+    };
+    void build(const Step& s, const PairMotion& mo, float f, bool from_a, ShipInput ship = {});
+    void base(const Step& s);
+    // One band of a render: the replay of the commands into the canvas, then the picture of the band (palette,
+    // surround). pass 1 draws the commands that move by a fraction one canvas row lower: the picture is the blend of
+    // both passes.
+    void band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8_t* wp, uint8_t* snap, int pass);
+    void band_finish(int y0, int y1, const uint32_t* pal, uint32_t* out, size_t stride);
+    int blend_weight(int tag_a, int tag_b) const; // 0..128, the share of the second pass of the scenery layers
+    void draw_edge_bobs(const Step& step, const Step& adjacent, const PairMotion& motion, float fraction, bool from_a,
+                        const uint32_t* palette, uint32_t* out, size_t stride);
+    void replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, bool clip, uint8_t layer, int y0, int y1,
+                     uint8_t* cv, uint8_t* wp, uint8_t w);
+    void replay_write(const Step& s, const CpuWrite& w, int ox, int oy, bool clip, bool star, uint8_t layer, int y0,
+                      int y1, uint8_t* cv, uint8_t* wp, uint8_t wt);
+    void place_side_stars(const Step& s, const PairMotion& mo, float f);
+    void snapshot(int y0, int y1, const uint8_t* cv, uint8_t* snap);
+    int side_source_width() const;
+    void sides(const uint32_t* pal, uint32_t* out, size_t stride, int y0, int y1);
+
+    int w_ = 0, h_ = 0;           // canvas size (gutter included)
+    std::vector<uint8_t> canvas_; // per canvas pixel: Layer << 4 | 4-bit colour index
+    std::vector<uint8_t> expand_; // a byte's bits as masks of S bytes each, per scale
+    int expand_scale_ = 0;
+    std::vector<uint8_t> canvas2_; // the same with the fractional motion rounded up (second pass)
+    std::vector<uint8_t> weights_,
+        weights2_; // per canvas pixel: the fraction (of 128) its owner's motion is past the pixel
+    std::vector<uint8_t> snap_idx2_;
+    int weight_[6] = {}; // per Layer: the fraction (of 128) of the scenery's motion past the whole pixel
+    bool two_passes_ = false;
+    std::vector<uint8_t> base_; // the replayed step's own picture at the canvas scale
+    uint64_t base_key_ = ~0ull; // step and scale base_ holds
+    std::vector<Cmd> cmds_;
+    std::vector<uint8_t> snap_idx_; // scenery at each edge, before stars and objects
+    std::vector<SideStar> side_stars_[2];
+    struct Pool;
+    std::unique_ptr<Pool> pool_;
+};
+
+// Host-rate presentation: owns the capture and maps emulated time to a step pair. A step's picture is swapped
+// in at T = swap frame + swap line / lines per frame; at emulated time tau the newest step k with T_k <= tau
+// is known, and the pair (k-1, k) advances from T_k to T_{k+1}. Until the next swap is known, its span is
+// estimated from the previous interval. This adds one logic step of latency (normally 3 frames, 60 ms).
+//   - A pair that is not interpolable but whose newest step is a gameplay step (a cut inside gameplay, or the
+//     first step of a level) shows that step's own picture, at the same latency, so the picture never steps
+//     back in time.
+//   - Anything else (menus, shop, title, no steps), and a step held for more than hold_frames (game pause,
+//     disk loads), presents the faithful frame instead, unless the caller finds that the frame on display still is the
+//     held step's picture (held(): the presenter then keeps showing the composed picture, surround included).
+class InterpPresenter {
+public:
+    Interpolator interp;
+    DrawCapture capture;
+    double hold_frames = 8;
+
+    void attach(Machine& m, int lines_per_frame);
+    void detach(Machine& m) { capture.detach(m); }
+    // False: show the step on display in the frame ending at tau, its own picture (no interpolation, no added
+    // latency: the faithful frame's picture), for the surround without interpolation.
+    bool interpolate = true;
+    // The window picture (kWidth x kLines, times the scale) for emulated time tau, in frames since power-on,
+    // into rows of `out` `stride` pixels apart. False when there is no step picture: show the faithful frame.
+    bool frame(double tau, uint32_t* out, size_t stride, ShipInput ship = {});
+    bool frame(double tau, std::vector<uint8_t>& rgba); // (kWidth + 2 wide) * scale x kLines * scale RGBA8
+    // When the last frame() returned false only because the newest step, a gameplay step, has been on display longer
+    // than hold_frames (a game pause, or a load): that step; else null. frame_held() renders its own picture.
+    const Step* held() const { return held_; }
+    bool frame_held(uint32_t* out, size_t stride);
+
+    uint64_t presented = 0, interpolated = 0, render_ns = 0;
+
+    // The latest emulated time whose picture the known steps fully determine: the newest step's swap time plus its span
+    // (frame() shows the pair (k-1, k) from T_k to T_k + span), or -1 without steps. With capture.early_close a step is
+    // known before its swap, so this runs up to a few frames ahead of the emulation: low latency shows that far ahead.
+    double known_until() const {
+        const auto& st = capture.steps();
+        if (st.empty())
+            return -1.0;
+        double span = 3.0; // the game's usual logic step
+        if (st.size() >= 2 && st[st.size() - 2].index + 1 == st.back().index) {
+            const double s = step_time(st.back()) - step_time(st[st.size() - 2]);
+            if (s > 0.5 && s < 12.0)
+                span = s;
+        }
+        return step_time(st.back()) + span;
+    }
+
+private:
+    double step_time(const Step& s) const { return double(s.swap_frame) + double(s.swap_line) / double(lines_); }
+    int lines_ = 313;
+    uint32_t motion_for_ = ~0u; // index of the step b the cached motion belongs to
+    PairMotion motion_;
+    double previous_tau_ = -1.0, previous_fraction_ = 0.0;
+    const Step* held_ = nullptr;
+};
+
+} // namespace x2::modern

@@ -1,0 +1,3 @@
+# First-part animation speed in MP3 mode, before the Xenon 2 logo and the two side logos.
+# Use a decimal point. 1.000 keeps the original speed. 1.250 brings the three-logo sequence forward by 5.12 seconds.
+1.185

@@ -1,0 +1,16 @@
+# The project's C and C++ style: LLVM's, with four-space indents and 120 columns.
+# Format with: clang-format -i $(git ls-files 'src/*.cpp' 'src/*.h' 'src/*/*.cpp' 'src/*/*.h' 'host/*' 'port/ui2d.*')
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+AccessModifierOffset: -4
+PointerAlignment: Left
+SortIncludes: Never
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: All
+AlwaysBreakTemplateDeclarations: Yes
+BreakBeforeBraces: Attach
+IndentCaseLabels: true
+NamespaceIndentation: None

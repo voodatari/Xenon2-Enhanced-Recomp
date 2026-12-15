@@ -1,0 +1,6 @@
+# screen, filename, startsample, loopentrysample, loopreturnsample[, gain_db]
+# Sample positions use 44100 Hz. A loop entry of 0 means the end of the file.
+intro, ost.mp3, 0, 0, 0
+# Puntos medidos a 48000 Hz: title 2403605, 8987358, 2403605 - level 1050836, 10302737, 1050836
+title, ost2.mp3, 2208312, 8257135, 2208312
+level, ost.mp3, 965456, 9465640, 965456

@@ -1,0 +1,162 @@
+"""Builds the Windows release with Zig: the program and, beside it, the tools that build the game module on the
+player's PC (Python, Zig, the recompiler). No CMake, no Visual C++.
+
+usage: python tools/build.py [--out DIR] [--program-only]
+
+DIR defaults to ./build. The dependencies are in ../deps (zig, python, sdl3), or in the folder named by X2_DEPS."""
+import argparse
+import concurrent.futures
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPS = Path(os.environ.get('X2_DEPS', ROOT.parent / 'deps'))
+ZIG = DEPS / 'zig' / 'zig.exe'
+SDL = DEPS / 'sdl3'
+OBJ = ROOT / 'obj'
+TARGET = ['-target', 'x86_64-windows-gnu']
+
+SOURCES = [
+    'src/main.cpp', 'src/boot.cpp', 'src/cia.cpp', 'src/cli.cpp', 'src/custom_regs.cpp', 'src/disk_shim.cpp',
+    'src/json.cpp', 'src/machine.cpp', 'src/machine_timing.cpp', 'src/persist.cpp', 'src/retail_protection.cpp',
+    'src/settings.cpp', 'src/soundtrack.cpp', 'src/twoplayer.cpp', 'src/cpu/m68k.cpp', 'src/recomp/executor.cpp',
+    'src/audio/effect_voices.cpp', 'src/audio/paula.cpp', 'src/audio/sdl_audio.cpp', 'src/audio/stream_source.cpp',
+    'src/audio/wav_writer.cpp', 'src/cdtv/*.cpp', 'src/gfx/*.cpp', 'src/import/*.cpp', 'src/input/input.cpp',
+    'src/modern/*.cpp',
+    'host/*.cpp', 'host/padmap.c', 'host/padmap_ui2d.c', 'port/ui2d.c', 'port/ui2d_fonts.c',
+    'third_party/puff/puff.c', 'third_party/audio/minimp3_impl.c',
+]
+INCLUDES = ['src', 'host', 'port', 'third_party', 'third_party/puff', 'third_party/audio']
+
+
+def version():
+    return re.search(r'ASTRA_VERSION "([^"]+)"', (ROOT / 'src/version.h').read_text())[1]
+
+
+def sources():
+    found = []
+    for pattern in SOURCES:
+        files = sorted(ROOT.glob(pattern))
+        if not files:
+            raise SystemExit('missing source: ' + pattern)
+        found += files
+    return found
+
+
+def up_to_date(obj, dep):
+    """True if `obj` is newer than every file its dependency list names."""
+    if not obj.is_file() or not dep.is_file():
+        return False
+    built = obj.stat().st_mtime
+    text = dep.read_text(encoding='utf-8', errors='replace').replace('\\\n', ' ')
+    names = re.split(r'(?<!\\)\s+', text.split(': ', 1)[-1].strip())
+    for name in names:
+        path = Path(name.replace('\\ ', ' '))
+        if not path.is_file() or path.stat().st_mtime > built:
+            return False
+    return True
+
+
+def compile_one(source):
+    rel = source.relative_to(ROOT)
+    obj = OBJ / (str(rel).replace(os.sep, '_') + '.o')
+    dep = obj.with_suffix('.d')
+    if up_to_date(obj, dep):
+        return obj, None
+    cpp = source.suffix == '.cpp'
+    flags = TARGET + ['-O2', '-g0', '-w', '-DNDEBUG', '-DUNICODE', '-D_USE_MATH_DEFINES', '-ffp-contract=off',
+                      '-DX2_HAVE_SDL=1', '-DX2_HAVE_RECOMP=1', '-DASTRA_RUNTIME=1', f'-DX2_VERSION="{version()}"',
+                      '-I', str(SDL / 'include')] + [a for i in INCLUDES for a in ('-I', str(ROOT / i))]
+    flags += ['-std=c++20'] if cpp else ['-std=c99']
+    if not cpp:
+        flags.remove('-DUNICODE')
+    done = subprocess.run([str(ZIG), 'c++' if cpp else 'cc', *flags, '-MMD', '-MF', str(dep), '-c', str(source),
+                           '-o', str(obj)], capture_output=True, text=True, errors='replace')
+    if done.returncode:
+        obj.unlink(missing_ok=True)
+        return None, f'--- {rel}\n{done.stderr}'
+    return obj, None
+
+
+def link(objects, out):
+    res = OBJ / 'win-utf8.res'
+    resource_files = [ROOT / 'packaging' / n for n in ('win-utf8.rc', 'win-utf8.manifest', 'xenon2.ico')]
+    if not res.is_file() or any(f.stat().st_mtime > res.stat().st_mtime for f in resource_files):
+        subprocess.run([str(ZIG), 'rc', '/fo', str(res), 'win-utf8.rc'], cwd=ROOT / 'packaging', check=True)
+    command = [str(ZIG), 'c++', *TARGET, '-s', '-static', '-Wl,--subsystem,windows', *map(str, objects), str(res),
+               str(SDL / 'lib' / 'libSDL3.dll.a'), '-lwinmm', '-o', str(out / 'Xenon2.exe')]
+    response = OBJ / 'link.rsp'
+    response.write_text('\n'.join('"%s"' % a.replace('\\', '/') for a in command[2:]), encoding='utf-8')
+    subprocess.run([str(ZIG), 'c++', '@' + str(response)], check=True)
+    (out / 'Xenon2.pdb').unlink(missing_ok=True)
+    shutil.copyfile(SDL / 'bin' / 'SDL3.dll', out / 'SDL3.dll')
+
+
+def copy(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_file() and target.stat().st_size == source.stat().st_size and target.stat().st_mtime >= source.stat().st_mtime:
+        return
+    shutil.copy2(source, target)
+
+
+# What Zig ships that building the game module never touches: the module needs no C or C++ library.
+ZIG_UNUSED = ['lib/libc', 'lib/libcxx', 'lib/libcxxabi', 'lib/libunwind', 'lib/libtsan', 'lib/docs', 'lib/build-web',
+              'lib/init', 'lib/fuzzer.zig']
+
+
+def tree(source, target, skip=()):
+    for path in source.rglob('*'):
+        relative = path.relative_to(source)
+        if path.is_file() and '__pycache__' not in path.parts and not any(relative.is_relative_to(s) for s in skip):
+            copy(path, target / relative)
+
+
+def assemble(out):
+    for name in ['README.md', 'README.es.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'recomplauncher.json']:
+        copy(ROOT / name, out / name)
+    tree(ROOT / 'data', out / 'data')
+    tree(ROOT / 'shaders', out / 'shaders')
+    tree(ROOT / 'packaging/licenses', out / 'licenses')
+    for name in ['ost.txt', 'ost.ref', 'ost2.mp3', 'introspeed.txt']:
+        if (ROOT / 'music' / name).is_file():
+            copy(ROOT / 'music' / name, out / 'music' / name)
+    compiler = out / 'compiler'
+    for name in ['tools/first_run.py', 'tools/recomp/recomp.py', 'tools/recomp/m68k.py', 'tools/recomp/m68kdec.py',
+                 'tools/recomp/emit.py', 'tools/recomp/module.cpp', 'src/cpu/m68k_ops.h', 'src/recomp/module.h',
+                 'src/recomp/x2r_api.h', 'src/recomp/x2r_runtime.h']:
+        copy(ROOT / name, compiler / name)
+    tree(ROOT / 'tools/recomp/seeds', compiler / 'tools/recomp/seeds')
+    tree(DEPS / 'python', compiler / 'python')
+    tree(DEPS / 'zig', compiler / 'zig', ZIG_UNUSED)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--out', type=Path, default=ROOT / 'build')
+    ap.add_argument('--program-only', action='store_true', help='leave the compiler folder alone')
+    args = ap.parse_args()
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    OBJ.mkdir(exist_ok=True)
+    os.environ.setdefault('ZIG_GLOBAL_CACHE_DIR', str(OBJ / 'zig-cache'))
+    os.environ.setdefault('ZIG_LOCAL_CACHE_DIR', str(OBJ / 'zig-local'))
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+        results = list(pool.map(compile_one, sources()))
+    errors = [e for _, e in results if e]
+    if errors:
+        print('\n'.join(errors[:8]))
+        print(f'{len(errors)} files failed')
+        return 1
+    link([o for o, _ in results], out)
+    if not args.program_only:
+        assemble(out)
+    print('built', out)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

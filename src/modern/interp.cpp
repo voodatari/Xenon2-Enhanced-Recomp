@@ -1,0 +1,1007 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the xenon2-recomp authors
+#include "modern/interp.h"
+
+#include "machine.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <thread>
+
+namespace x2::modern {
+
+namespace {
+
+int wrap192(int d) {
+    d %= 192;
+    if (d >= 96)
+        d -= 192;
+    if (d < -96)
+        d += 192;
+    return d;
+}
+
+float star_line(const Step& s, int j) {
+    return float(s.stars[size_t(3 * j)] / kLineBytes) + float(s.stars[size_t(3 * j + 2)]) / 384.0f;
+}
+
+int signed_line(const Step& s, uint32_t addr) {
+    int64_t off = int64_t(addr) - int64_t(s.draw_buf);
+    return int(std::floor(double(off) / kLineBytes));
+}
+
+// The blitter's logic function on 16 pixels at once (minterm bit index = A << 2 | B << 1 | C).
+uint16_t minterm(uint8_t mt, uint16_t a, uint16_t b, uint16_t c) {
+    uint16_t r = 0;
+    for (int k = 0; k < 8; ++k)
+        if ((mt >> k) & 1)
+            r |= uint16_t((k & 4 ? a : ~a) & (k & 2 ? b : ~b) & (k & 1 ? c : ~c));
+    return r;
+}
+
+// The same with the eight terms of the function already as masks (0 or 0xFFFF).
+inline uint16_t minterm_masks(const uint16_t* mk, uint16_t a, uint16_t b, uint16_t c) {
+    const uint16_t na = uint16_t(~a), nb = uint16_t(~b), nc = uint16_t(~c);
+    return uint16_t((na & nb & nc & mk[0]) | (na & nb & c & mk[1]) | (na & b & nc & mk[2]) | (na & b & c & mk[3]) |
+                    (a & nb & nc & mk[4]) | (a & nb & c & mk[5]) | (a & b & nc & mk[6]) | (a & b & c & mk[7]));
+}
+
+// Playfield (lines 0-191) entirely colour 0: the game cleared the screen.
+bool blank(const Step& s) {
+    if (s.image.empty())
+        return true;
+    const uint8_t* p = &s.image[size_t(kGutterLines) * kLineBytes];
+    return std::all_of(p, p + size_t(kPlayfieldLines) * kLineBytes, [](uint8_t v) { return v == 0; });
+}
+
+uint32_t rgba_of(uint16_t c) {
+    return uint32_t(((c >> 8) & 15) * 17) | (uint32_t(((c >> 4) & 15) * 17) << 8) | (uint32_t((c & 15) * 17) << 16) |
+           0xFF000000u;
+}
+
+// Surround brightness at canvas distance i from the playfield edge (of ws): 256 = unchanged.
+uint32_t darken(uint32_t c, int i, int ws) {
+    const uint32_t g = uint32_t(176 - 96 * i / std::max(1, ws));
+    return (((c & 255) * g) >> 8) | ((((c >> 8) & 255) * g) >> 8) << 8 | ((((c >> 16) & 255) * g) >> 8) << 16 |
+           0xFF000000u;
+}
+
+// The second ship's colours: the same picture with the body darkened and the warm accents (the orange and red of the
+// first ship's trim and engines) turned to cyan. Every colour goes through the same rule, so the ship, its companions,
+// its accessories and its shots agree.
+uint32_t second_ship_tint(uint32_t c) {
+    const float r = float(c & 255) / 255.0f, g = float((c >> 8) & 255) / 255.0f, b = float((c >> 16) & 255) / 255.0f;
+    const float hi = std::max({r, g, b}), lo = std::min({r, g, b}), d = hi - lo;
+    const float sat = hi > 0.0f ? d / hi : 0.0f;
+    float hue = 0.0f; // degrees
+    if (d > 1e-6f) {
+        if (hi == r)
+            hue = 60.0f * std::fmod((g - b) / d, 6.0f);
+        else if (hi == g)
+            hue = 60.0f * ((b - r) / d + 2.0f);
+        else
+            hue = 60.0f * ((r - g) / d + 4.0f);
+        if (hue < 0.0f)
+            hue += 360.0f;
+    }
+    const bool accent = sat > 0.28f && (hue < 70.0f || hue > 330.0f);
+    float h = hue, v = hi;
+    if (accent)
+        h = 185.0f;
+    else
+        v = hi * 0.68f;
+    // HSV back to RGB.
+    const float k = h / 60.0f, f = k - std::floor(k), p = v * (1.0f - sat), q = v * (1.0f - sat * f),
+                t = v * (1.0f - sat * (1.0f - f));
+    float o[3];
+    switch (int(std::floor(k)) % 6) {
+        case 0:
+            o[0] = v;
+            o[1] = t;
+            o[2] = p;
+            break;
+        case 1:
+            o[0] = q;
+            o[1] = v;
+            o[2] = p;
+            break;
+        case 2:
+            o[0] = p;
+            o[1] = v;
+            o[2] = t;
+            break;
+        case 3:
+            o[0] = p;
+            o[1] = q;
+            o[2] = v;
+            break;
+        case 4:
+            o[0] = t;
+            o[1] = p;
+            o[2] = v;
+            break;
+        default:
+            o[0] = v;
+            o[1] = p;
+            o[2] = q;
+            break;
+    }
+    const auto ch = [](float x) { return uint32_t(std::lround(std::clamp(x, 0.0f, 1.0f) * 255.0f)); };
+    return ch(o[0]) | ch(o[1]) << 8 | ch(o[2]) << 16 | 0xFF000000u;
+}
+
+} // namespace
+
+Layer layer_of(const BlitCmd& b, const CaptureLayout& L) {
+    // Large objects are drawn with the tile routine from their draw handler: the object comes first.
+    if (b.obj)
+        return b.p2 ? Layer::Object2 : Layer::Object;
+    if (L.far_pc(b.pc))
+        return Layer::Far;
+    if (L.tile_pc(b.pc))
+        return Layer::Tiles;
+    return Layer::Other;
+}
+
+// Persistent workers for the bands of one render; the calling thread takes bands too.
+struct Interpolator::Pool {
+    explicit Pool(int workers) {
+        for (int i = 0; i < workers; ++i)
+            threads.emplace_back([this] { loop(); });
+    }
+    ~Pool() {
+        {
+            std::lock_guard<std::mutex> l(mu);
+            stop = true;
+        }
+        wake.notify_all();
+        for (std::thread& t : threads)
+            t.join();
+    }
+    void run(int n, const std::function<void(int)>& f) {
+        {
+            std::unique_lock<std::mutex> l(mu);
+            idle.wait(l, [&] { return active == 0; });
+            fn = &f;
+            jobs = n;
+            next = 0;
+            done = 0;
+            ++gen;
+        }
+        wake.notify_all();
+        work();
+        std::unique_lock<std::mutex> l(mu);
+        idle.wait(l, [&] { return done == jobs && active == 0; });
+    }
+    void work() {
+        for (int j; (j = next.fetch_add(1)) < jobs;) {
+            (*fn)(j);
+            if (done.fetch_add(1) + 1 == jobs) {
+                std::lock_guard<std::mutex> l(mu);
+                idle.notify_all();
+            }
+        }
+    }
+    void loop() {
+        uint64_t seen = 0;
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> l(mu);
+                wake.wait(l, [&] { return stop || gen != seen; });
+                if (stop)
+                    return;
+                seen = gen;
+                ++active;
+            }
+            work();
+            std::lock_guard<std::mutex> l(mu);
+            --active;
+            idle.notify_all();
+        }
+    }
+    std::vector<std::thread> threads;
+    std::mutex mu;
+    std::condition_variable wake, idle;
+    const std::function<void(int)>* fn = nullptr;
+    int jobs = 0, active = 0;
+    std::atomic<int> next{0}, done{0};
+    uint64_t gen = 0;
+    bool stop = false;
+};
+
+Interpolator::Interpolator() = default;
+Interpolator::~Interpolator() = default;
+
+bool Interpolator::gameplay(const Step& s) {
+    if (s.image.empty() || s.partial)
+        return false;
+    for (const BlitCmd& b : s.blits)
+        if (b.pc == s.layout->far_copy_a)
+            return true;
+    return false;
+}
+
+PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) const {
+    PairMotion mo;
+    if (!gameplay(a) || !gameplay(b)) {
+        mo.why = "not a gameplay step";
+        return mo;
+    }
+    if (b.index != a.index + 1) {
+        mo.why = "steps not consecutive";
+        return mo;
+    }
+    uint32_t frames = b.swap_frame - a.swap_frame;
+    if (frames < 2 || frames > 8) {
+        mo.why = "step interval out of range";
+        return mo;
+    }
+    if (blank(a) || blank(b)) {
+        mo.why = "screen clear";
+        return mo;
+    }
+
+    // Far layer: content moves down by the decrease of the ring row.
+    mo.far_step = wrap192(int(a.vars[kRing]) - int(b.vars[kRing]));
+    if (std::abs(mo.far_step) > 4) {
+        mo.why = "far layer jump";
+        return mo;
+    }
+    mo.far_from = 0;
+    mo.far_to = float(mo.far_step);
+    // Constant speed: the layer moves every other step in the original, so show the two-step average.
+    if (z && gameplay(*z) && z->index + 1 == a.index) {
+        int prev = wrap192(int(z->vars[kRing]) - int(a.vars[kRing]));
+        if (std::abs(prev) <= 4) {
+            // Positions relative to a: z at -prev, a at 0, b at far_step; show the two-step moving average.
+            mo.far_from = -0.5f * float(prev);
+            mo.far_to = 0.5f * float(mo.far_step);
+        }
+    }
+
+    // Foreground tiles: the most common dy between tile blits with the same source, column and plane.
+    std::map<std::array<uint32_t, 4>, std::vector<int>> prev;
+    for (const BlitCmd& t : a.blits)
+        if (a.layout->tile_pc(t.pc) && !t.obj)
+            prev[{t.apt, t.bpt, uint32_t(t.x), uint32_t(t.plane)}].push_back(signed_line(a, t.dpt));
+    std::map<int, int> votes;
+    for (const BlitCmd& t : b.blits) {
+        if (!b.layout->tile_pc(t.pc) || t.obj)
+            continue;
+        auto it = prev.find({t.apt, t.bpt, uint32_t(t.x), uint32_t(t.plane)});
+        if (it == prev.end())
+            continue;
+        int y = signed_line(b, t.dpt), best = 1 << 20;
+        for (int py : it->second)
+            if (std::abs(y - py) < std::abs(best))
+                best = y - py;
+        ++votes[best];
+    }
+    if (!votes.empty())
+        mo.fg_dy =
+            std::max_element(votes.begin(), votes.end(), [](auto& p, auto& q) { return p.second < q.second; })->first;
+    else
+        mo.fg_dy = int16_t(a.vars[kScrollCD0] - b.vars[kScrollCD0]);
+    if (std::abs(mo.fg_dy) > 8) {
+        mo.why = "foreground scroll jump";
+        return mo;
+    }
+
+    // Objects: same record and update handler in both steps, with a plausible move. A record that jumps is a
+    // cut for that object only (it is reused for a new object, or warped); when most objects jump at once the
+    // whole scene was cut.
+    std::unordered_map<uint32_t, const ObjectSnap*> pa;
+    for (const ObjectSnap& o : a.objects)
+        pa[o.addr] = &o;
+    int matched = 0, jumped = 0;
+    for (const ObjectSnap& o : b.objects) {
+        auto it = pa.find(o.addr);
+        if (it == pa.end() || it->second->update != o.update)
+            continue;
+        ++matched;
+        int dx = o.x - it->second->x, dy = o.y - it->second->y;
+        if (std::abs(dx) > opt.max_object_jump || std::abs(dy) > opt.max_object_jump) {
+            ++jumped;
+            continue;
+        }
+        mo.objects[o.addr] = {float(dx), float(dy)};
+    }
+    if (matched >= 4 && 2 * jumped > matched) {
+        mo.why = "objects jump";
+        mo.objects.clear();
+        return mo;
+    }
+
+    // Stars: continuous line position, wrapping at line 192.
+    for (int j = 0; j < kStars; ++j) {
+        float d = star_line(b, j) - star_line(a, j);
+        if (d > 96)
+            d -= 192;
+        if (d < -96)
+            d += 192;
+        mo.star_dy[size_t(j)] = d;
+        mo.star_ok[size_t(j)] = std::fabs(d) < 8 && b.stars[size_t(3 * j + 1)] && a.stars[size_t(3 * j + 1)];
+    }
+    mo.ok = true;
+    return mo;
+}
+
+void Interpolator::replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, bool clip, uint8_t layer, int y0,
+                               int y1, uint8_t* cv, uint8_t* wp, uint8_t wt) {
+    if (b.data == ~0u || !(b.con0 & 0x100))
+        return; // line / fill mode (not used in gameplay), or no D
+    const int S = opt.scale;
+    const bool desc = b.con1 & 2;
+    const int inc = desc ? -2 : 2;
+    int dmod = b.dmod & ~1;
+    if (desc)
+        dmod = -dmod;
+    // A cookie-cut reads C from the destination it writes, so it is evaluated against the canvas.
+    const bool cookie = (b.con0 & 0x200) && b.cpt == b.dpt && b.cmod == b.dmod;
+    const uint8_t mt = uint8_t(b.con0);
+    uint16_t mk[8];
+    for (int k = 0; k < 8; ++k)
+        mk[k] = (mt >> k) & 1 ? 0xFFFF : 0;
+    const bool with_weights = layer >= uint8_t(int(Layer::Stars) << 4);
+    const uint8_t* ex = expand_.data();
+    const int n16 = 16 * S, n8 = 8 * S;
+    const int64_t base = int64_t(s.draw_buf) - int64_t(kGutterLines) * kLineBytes;
+    const int64_t bytes = int64_t(kGutterLines + kLines) * kLineBytes;
+    const int ylimit = std::min(y1, clip ? (kGutterLines + kPlayfieldLines) * S : h_);
+    const uint16_t* wd = &s.words[b.data];
+    uint32_t dpt = b.dpt;
+    for (int y = 0; y < b.h; ++y, dpt += uint32_t(dmod)) {
+        for (int x = 0; x < b.w; ++x, wd += 3, dpt += uint32_t(inc)) {
+            const int64_t off = int64_t(dpt & s.chip_mask) - base;
+            if (off < 0 || off >= bytes)
+                continue;
+            const int Y0 = int(off / kLineBytes) * S + oy;
+            const int ya = std::max(Y0, y0), yb = std::min(Y0 + S, ylimit);
+            if (ya >= yb)
+                continue;
+            // Per pixel: D = r0 where the destination bit is 0, r1 where it is 1.
+            const uint16_t r0 = minterm_masks(mk, wd[0], wd[1], cookie ? 0 : wd[2]);
+            const uint16_t r1 = cookie ? minterm_masks(mk, wd[0], wd[1], 0xFFFF) : r0;
+            const uint16_t set = r0 & r1, clr = uint16_t(~r0 & ~r1), tog = uint16_t(r0 & ~r1);
+            if (!(set | clr | tog))
+                continue;
+            const uint8_t pbit = uint8_t(1 << (off % kLineBytes / kRowBytes));
+            const int px0 = int(off % kRowBytes) * 8;
+            const int X0w = px0 * S + ox;
+            if (X0w >= 0 && X0w + n16 <= w_) {
+                // The whole word is on the canvas: its sixteen pixels as byte masks, applied to each row at once.
+                alignas(16) uint8_t Ms[64], Mc[64], Mt[64];
+                std::memcpy(Ms, ex + size_t(set >> 8) * size_t(n8), size_t(n8));
+                std::memcpy(Ms + n8, ex + size_t(set & 255) * size_t(n8), size_t(n8));
+                std::memcpy(Mc, ex + size_t(clr >> 8) * size_t(n8), size_t(n8));
+                std::memcpy(Mc + n8, ex + size_t(clr & 255) * size_t(n8), size_t(n8));
+                std::memcpy(Mt, ex + size_t(tog >> 8) * size_t(n8), size_t(n8));
+                std::memcpy(Mt + n8, ex + size_t(tog & 255) * size_t(n8), size_t(n8));
+                for (int Y = ya; Y < yb; ++Y) {
+                    uint8_t* __restrict row = &cv[size_t(Y) * size_t(w_) + size_t(X0w)];
+                    for (int j = 0; j < n16; ++j) {
+                        const uint8_t old = row[j], sb = uint8_t(pbit & Ms[j]), cb = uint8_t(pbit & Mc[j]),
+                                      tb = uint8_t(pbit & Mt[j]);
+                        const uint8_t aff = uint8_t(Ms[j] | Mc[j] | Mt[j]);
+                        const uint8_t nv = uint8_t((((old | sb) & ~cb) ^ tb) & 15) | layer;
+                        row[j] = uint8_t((nv & aff) | (old & ~aff));
+                    }
+                    if (with_weights) {
+                        uint8_t* __restrict wrow = &wp[size_t(Y) * size_t(w_) + size_t(X0w)];
+                        for (int j = 0; j < n16; ++j) {
+                            const uint8_t aff = uint8_t(Ms[j] | Mc[j] | Mt[j]);
+                            wrow[j] = uint8_t((wt & aff) | (wrow[j] & ~aff));
+                        }
+                    }
+                }
+                continue;
+            }
+            for (int i = 0; i < 16; ++i) {
+                const uint16_t m = uint16_t(0x8000 >> i);
+                if (!((set | clr | tog) & m))
+                    continue;
+                const int X0 = (px0 + i) * S + ox, xa = std::max(X0, 0), xb = std::min(X0 + S, w_);
+                if (xa >= xb)
+                    continue;
+                for (int Y = ya; Y < yb; ++Y) {
+                    uint8_t* row = &cv[size_t(Y) * size_t(w_)];
+                    if (layer >= uint8_t(int(Layer::Stars) << 4))
+                        std::memset(&wp[size_t(Y) * size_t(w_) + size_t(xa)], wt, size_t(xb - xa));
+                    if (set & m)
+                        for (int X = xa; X < xb; ++X)
+                            row[X] = uint8_t(((row[X] | pbit) & 15) | layer);
+                    else if (clr & m)
+                        for (int X = xa; X < xb; ++X)
+                            row[X] = uint8_t((row[X] & 15 & ~pbit) | layer);
+                    else
+                        for (int X = xa; X < xb; ++X)
+                            row[X] = uint8_t(((row[X] ^ pbit) & 15) | layer);
+                }
+            }
+        }
+    }
+}
+
+void Interpolator::replay_write(const Step& s, const CpuWrite& w, int ox, int oy, bool clip, bool star, uint8_t layer,
+                                int y0, int y1, uint8_t* cv, uint8_t* wp, uint8_t wt) {
+    const int S = opt.scale;
+    const int64_t off = int64_t(w.addr) - (int64_t(s.draw_buf) - int64_t(kGutterLines) * kLineBytes);
+    if (off < 0 || off >= int64_t(kGutterLines + kLines) * kLineBytes)
+        return;
+    const int bits = w.size == 1 ? 8 : 16;
+    const uint32_t set = w.value & ~w.old, clr = w.old & ~w.value;
+    if (!set && !clr)
+        return;
+    const int Y0 = int(off / kLineBytes) * S + oy;
+    const int ya = std::max(Y0, y0), yb = std::min({Y0 + S, y1, clip ? (kGutterLines + kPlayfieldLines) * S : h_});
+    if (ya >= yb)
+        return;
+    const int px0 = int(off % kRowBytes) * 8;
+    const uint8_t pbit = uint8_t(1 << (off % kLineBytes / kRowBytes)),
+                  allowed = star ? s.layout->star_planes(w.pc) : 0xF;
+    for (int i = 0; i < bits; ++i) {
+        const uint32_t m = 1u << (bits - 1 - i);
+        if (!((set | clr) & m))
+            continue;
+        const int X0 = (px0 + i) * S + ox, xa = std::max(X0, 0), xb = std::min(X0 + S, w_);
+        for (int Y = ya; Y < yb; ++Y) {
+            uint8_t* row = &cv[size_t(Y) * size_t(w_)];
+            for (int X = xa; X < xb; ++X) {
+                uint8_t& p = row[X];
+                if (set & m) {
+                    // A star is only drawn on empty background ($233A tests all four planes first). Where the layout
+                    // says the captured writes are exact (CaptureLayout::star_writes_exact), the game already did that
+                    // test for a write at its own position, so the rule only matters once interpolation has moved the
+                    // star.
+                    if (star && (p & 15 & ~allowed) && !(s.layout->star_writes_exact && !(ox | oy)))
+                        continue;
+                    p = uint8_t(((p | pbit) & 15) | layer);
+                    wp[size_t(Y) * size_t(w_) + size_t(X)] = wt;
+                } else {
+                    p = uint8_t((p & 15 & ~pbit) | layer);
+                    wp[size_t(Y) * size_t(w_) + size_t(X)] = wt;
+                }
+            }
+        }
+    }
+}
+
+void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from_a, ShipInput ship) {
+    const int S = opt.scale;
+    // Motion of the far layer at this t, relative to this step's own position.
+    const float t = from_a ? f : 1.0f + f;
+    const float far = mo.far_from + (mo.far_to - mo.far_from) * t - (from_a ? 0.0f : float(mo.far_step));
+    auto px = [&](float d) { return int(std::lround(d * float(S))); };
+    // The place of a command: whole canvas pixels, and what is left over goes to the second pass as a weight.
+    auto place = [&](Cmd& c, float dx, float dy) {
+        const float rx = dx * float(S), ry = dy * float(S);
+        const float fxw = std::floor(rx), fyw = std::floor(ry);
+        int wx = int(std::lround((rx - fxw) * 128.0f)), wy = int(std::lround((ry - fyw) * 128.0f));
+        c.ox = int(fxw) + (wx >= 128 ? 1 : 0);
+        c.oy = int(fyw) + (wy >= 128 ? 1 : 0);
+        if (wx >= 128)
+            wx = 0;
+        if (wy >= 128)
+            wy = 0;
+        c.fx = wx > 0;
+        c.fy = wy > 0;
+        c.w = uint8_t(c.fx && c.fy ? (wx + wy + 1) / 2 : c.fx ? wx : wy);
+    };
+
+    float ship_dx = 0.0f, ship_dy = 0.0f;
+    if (ship.object && (ship.x || ship.y)) {
+        const auto motion = mo.objects.find(ship.object);
+        const auto obj = std::find_if(s.objects.begin(), s.objects.end(),
+                                      [&](const ObjectSnap& o) { return o.addr == ship.object; });
+        if (motion != mo.objects.end() && obj != s.objects.end()) {
+            // Lead by one native pixel (roughly one refresh at the stock ship speed).
+            // Use the movement routine's bounds. The next logic step confirms the ship's position.
+            const float x = obj->x + f * motion->second[0], y = obj->y + f * motion->second[1];
+            ship_dx = std::clamp(float(ship.x), std::min(0.0f, 14.0f - x), std::max(0.0f, 304.0f - x));
+            ship_dy = std::clamp(float(ship.y), std::min(0.0f, 16.0f - y), std::max(0.0f, 176.0f - y));
+        }
+    }
+    bool shifted_ship = false;
+
+    // Star index by the plane-0 word offset it draws at.
+    std::unordered_map<uint32_t, int> star_at;
+    for (int j = 0; j < kStars; ++j)
+        if (s.stars[size_t(3 * j + 1)])
+            star_at[uint32_t(s.stars[size_t(3 * j)])] = j;
+
+    size_t bi = 0, wi = 0;
+    while (bi < s.blits.size() || wi < s.writes.size()) {
+        bool blit = wi >= s.writes.size() || (bi < s.blits.size() && s.blits[bi].seq < s.writes[wi].seq);
+        float dx = 0, dy = 0;
+        if (blit) {
+            const BlitCmd& b = s.blits[bi];
+            switch (layer_of(b, *s.layout)) {
+                case Layer::Object:
+                case Layer::Object2:
+                    if (auto it = mo.objects.find(b.obj); it != mo.objects.end()) {
+                        dx = f * it->second[0];
+                        dy = f * it->second[1];
+                    }
+                    if (ship.object && b.obj == ship.object) {
+                        shifted_ship |= px(dx + ship_dx) != px(dx) || px(dy + ship_dy) != px(dy);
+                        dx += ship_dx;
+                        dy += ship_dy;
+                    }
+                    break;
+                case Layer::Far:
+                    dy = far;
+                    break;
+                case Layer::Tiles:
+                    dy = f * float(mo.fg_dy);
+                    break;
+                default:
+                    break;
+            }
+            const Layer layer = layer_of(b, *s.layout);
+            Cmd c{true, false, uint8_t(int(layer) << 4), 0, 0, false, false, 0, uint32_t(bi++)};
+            place(c, dx, dy);
+            if (layer == Layer::Far || layer == Layer::Tiles)
+                weight_[int(layer)] = c.w;
+            cmds_.push_back(c);
+        } else {
+            const CpuWrite& w = s.writes[wi];
+            bool star = s.layout->star_pc(w.pc);
+            if (star && w.buffer == 0) {
+                uint32_t off = w.addr - s.draw_buf;
+                for (uint32_t back : {0u, 0x28u, 0x50u}) {
+                    auto it = star_at.find(off - back);
+                    if (it != star_at.end() && (s.stars[size_t(3 * it->second + 1)] & (w.value & ~w.old))) {
+                        if (mo.star_ok[size_t(it->second)])
+                            dy = f * mo.star_dy[size_t(it->second)];
+                        break;
+                    }
+                }
+            }
+            Cmd c{false, star,          uint8_t(int(star ? Layer::Stars : Layer::Other) << 4), 0, 0, false, false,
+                  0,     uint32_t(wi++)};
+            place(c, 0.0f, dy);
+            cmds_.push_back(c);
+        }
+    }
+    stats.responsive_ship += shifted_ship;
+}
+
+void Interpolator::base(const Step& s) {
+    const int S = opt.scale;
+    const uint64_t key =
+        (uint64_t(s.index) << 32) ^ (uint64_t(s.swap_frame) << 8) ^ uint64_t(S) ^ (uint64_t(s.draw_buf) << 40);
+    if (key == base_key_ && base_.size() == size_t(w_) * size_t(h_))
+        return;
+    base_key_ = key;
+    base_.resize(size_t(w_) * size_t(h_));
+    std::vector<uint8_t> line(kWidth);
+    for (int ay = 0; ay < kGutterLines + kLines; ++ay) {
+        const uint8_t* src = &s.image[size_t(ay) * kLineBytes];
+        for (int ax = 0; ax < kWidth; ++ax) {
+            uint8_t v = 0;
+            for (int p = 0; p < kPlanes; ++p)
+                v |= uint8_t(((src[p * kRowBytes + ax / 8] >> (7 - ax % 8)) & 1) << p);
+            line[size_t(ax)] = v;
+        }
+        uint8_t* dst = &base_[size_t(ay * S) * size_t(w_)];
+        for (int ax = 0; ax < kWidth; ++ax)
+            std::memset(dst + ax * S, line[size_t(ax)], size_t(S));
+        for (int sy = 1; sy < S; ++sy)
+            std::memcpy(dst + size_t(sy) * size_t(w_), dst, size_t(w_));
+    }
+}
+
+void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8_t* wp, uint8_t* snap, int pass) {
+    const size_t first = size_t(y0) * size_t(w_), count = size_t(y1 - y0) * size_t(w_);
+    auto scenery = [](const Cmd& c) {
+        return c.blit && (c.layer >> 4 == int(Layer::Far) || c.layer >> 4 == int(Layer::Tiles));
+    };
+    auto draw_blit = [&](const Cmd& c) {
+        const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0);
+        replay_blit(s, s.blits[c.index], ox, oy, ox || oy, c.layer, y0, y1, cv, wp, c.w);
+    };
+    const bool extend = opt.wide > 0 && opt.extension != SceneryExtension::Off;
+    if (extend) {
+        // An interpolated blit can uncover pixels at the original bounds.
+        // Start from an empty background so those pixels cannot expose a sprite from the finished frame.
+        std::fill_n(cv + first, count, uint8_t(0));
+        for (const Cmd& c : cmds_)
+            if (scenery(c))
+                draw_blit(c);
+        snapshot(y0, y1, cv, snap);
+    }
+
+    // The centre starts from the finished picture, including lines the moved playfield does not cover.
+    std::memcpy(cv + first, base_.data() + first, count);
+    bool snapped = opt.wide <= 0 || extend;
+    for (const Cmd& c : cmds_) {
+        if (!snapped && !scenery(c)) {
+            snapshot(y0, y1, cv, snap); // the background before the first star or object
+            snapped = true;
+        }
+        if (c.blit)
+            draw_blit(c);
+        else {
+            const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0);
+            replay_write(s, s.writes[c.index], ox, oy, ox || oy, c.star, c.layer, y0, y1, cv, wp, c.w);
+        }
+    }
+    if (!snapped)
+        snapshot(y0, y1, cv, snap);
+}
+
+int Interpolator::blend_weight(int tag_a, int tag_b) const {
+    if (tag_a == int(Layer::Tiles) || tag_b == int(Layer::Tiles))
+        return weight_[int(Layer::Tiles)];
+    if (tag_a == int(Layer::Far) || tag_b == int(Layer::Far))
+        return weight_[int(Layer::Far)];
+    return 0; // the sides of the surround only show the scenery
+}
+
+namespace {
+uint32_t lerp_pixel(uint32_t a, uint32_t b, int w) { // w of 128
+    const uint32_t v = 128 - uint32_t(w), u = uint32_t(w);
+    return (((a & 255) * v + (b & 255) * u) >> 7) | ((((a >> 8) & 255) * v + ((b >> 8) & 255) * u) >> 7) << 8 |
+           ((((a >> 16) & 255) * v + ((b >> 16) & 255) * u) >> 7) << 16 | 0xFF000000u;
+}
+} // namespace
+
+void Interpolator::band_finish(int y0, int y1, const uint32_t* pal, uint32_t* out, size_t stride) {
+    const int top = kGutterLines * opt.scale;
+    for (int Y = y0; Y < y1; ++Y) {
+        const uint8_t* src = &canvas_[size_t(Y) * size_t(w_)];
+        uint32_t* dst = out + size_t(Y - top) * stride;
+        if (!two_passes_) {
+            for (int X = 0; X < w_; ++X)
+                dst[X] = pal[src[X]];
+            continue;
+        }
+        const uint8_t* src2 = &canvas2_[size_t(Y) * size_t(w_)];
+        const uint8_t* wa = &weights_[size_t(Y) * size_t(w_)];
+        const uint8_t* wb = &weights2_[size_t(Y) * size_t(w_)];
+        for (int X = 0; X < w_; ++X) {
+            const int a = src[X], b = src2[X];
+            if (a == b) {
+                dst[X] = pal[a];
+                continue;
+            }
+            // The owner of the higher layer says how far the motion is; the scenery layers all move together.
+            const int ta = a >> 4, tb = b >> 4;
+            const int w = std::max(ta, tb) < int(Layer::Stars) ? blend_weight(ta, tb) : tb > ta ? wb[X] : wa[X];
+            dst[X] = w ? lerp_pixel(pal[a], pal[b], w) : pal[a];
+        }
+    }
+    if (opt.wide > 0)
+        sides(pal, out, stride, y0, y1);
+}
+
+int Interpolator::side_source_width() const {
+    switch (opt.extension) {
+        case SceneryExtension::Repeat:
+            return 1;
+        case SceneryExtension::Mirror:
+            return std::min(opt.wide, kWidth) * opt.scale;
+        default:
+            return 16 * opt.scale;
+    }
+}
+void Interpolator::snapshot(int y0, int y1, const uint8_t* cv, uint8_t* snap) {
+    const size_t SW = size_t(side_source_width());
+    for (int Y = y0; Y < y1; ++Y) {
+        const size_t row = size_t(Y) * size_t(w_);
+        for (int side = 0; side < 2; ++side) {
+            const size_t from = row + (side ? size_t(w_) - SW : 0), to = (size_t(Y) * 2 + size_t(side)) * SW;
+            std::memcpy(&snap[to], &cv[from], SW);
+        }
+    }
+}
+
+void Interpolator::place_side_stars(const Step& s, const PairMotion& mo, float f) {
+    const int S = opt.scale;
+    // Each star's colour, from the writes that plotted it this step (star_planes of the plotting routine).
+    std::unordered_map<uint32_t, uint8_t> colour_at;
+    for (const CpuWrite& w : s.writes) {
+        if (!s.layout->star_pc(w.pc) || w.buffer != 0)
+            continue;
+        const uint32_t off = w.addr - s.draw_buf;
+        colour_at[off - off % kLineBytes / kRowBytes * kRowBytes] = s.layout->star_planes(w.pc);
+    }
+    // As many stars per side as the playfield has per 320 pixels, each a copy of one playfield star: same line
+    // and speed, x spread over the side by a fixed permutation.
+    const int n = std::clamp((kStars * opt.wide + kWidth / 2) / kWidth, 1, kStars);
+    for (int side = 0; side < 2; ++side) {
+        side_stars_[side].clear();
+        for (int k = 0; k < n; ++k) {
+            const int j = (k * 29 + side * 17) % kStars;
+            const uint16_t mask = s.stars[size_t(3 * j + 1)], off = s.stars[size_t(3 * j)];
+            if (!mask)
+                continue;
+            int bit = 15;
+            while (bit > 0 && !(mask & (1u << bit)))
+                --bit;
+            const int x = int(off % kRowBytes) * 8 + (15 - bit), line = int(off / kLineBytes);
+            const float dy = mo.ok && mo.star_ok[size_t(j)] ? f * mo.star_dy[size_t(j)] : 0.0f;
+            const auto c = colour_at.find(off);
+            const int xs = (x * 7 + k * 53 + side * 31) % opt.wide;
+            side_stars_[side].push_back({xs * S, (line + kGutterLines) * S + int(std::lround(dy * float(S))),
+                                         uint8_t(c != colour_at.end() ? c->second : 4 + j * 4 / kStars)});
+        }
+    }
+}
+void Interpolator::sides(const uint32_t* pal, uint32_t* out, size_t stride, int y0, int y1) {
+    const int S = opt.scale, SW = side_source_width(), WS = opt.wide * S;
+    const int top = kGutterLines * S, bottom = (kGutterLines + kPlayfieldLines) * S;
+    for (int Y = y0; Y < y1; ++Y) {
+        uint32_t* dst = out + size_t(Y - top) * stride;
+        if (Y >= bottom) { // the panel: black sides, the panel stays centred
+            std::fill(dst - WS, dst, 0xFF000000u);
+            std::fill(dst + w_, dst + w_ + WS, 0xFF000000u);
+            continue;
+        }
+        for (int side = 0; side < 2; ++side) {
+            const size_t at_snap = (size_t(Y) * 2 + size_t(side)) * size_t(SW);
+            const uint8_t* si = &snap_idx_[at_snap];
+            const uint8_t* si2 = two_passes_ ? &snap_idx2_[at_snap] : nullptr;
+            auto at = [&](int i) -> uint32_t& { return side ? dst[w_ + i] : dst[-1 - i]; };
+            auto colour = [&](int c) {
+                if (!si2 || si[c] == si2[c])
+                    return pal[si[c]];
+                const int w = blend_weight(si[c] >> 4, si2[c] >> 4);
+                return w ? lerp_pixel(pal[si[c]], pal[si2[c]], w) : pal[si[c]];
+            };
+            if (opt.extension != SceneryExtension::Off) {
+                for (int i = 0; i < WS; ++i) {
+                    const int distance = std::min(i, SW - 1);
+                    const int c = opt.extension == SceneryExtension::Repeat ? 0 : (side ? SW - 1 - distance : distance);
+                    at(i) = colour(c);
+                }
+                continue;
+            }
+            // Column of the edge strip for distance i from the edge: mirrored back and forth.
+            auto col = [&](int i) {
+                const int p = i % (2 * SW), c = p < SW ? p : 2 * SW - 1 - p;
+                return side ? SW - 1 - c : c;
+            };
+            for (int i = 0; i < WS; ++i)
+                at(i) = darken(colour(col(i)), i, WS);
+            for (const SideStar& st : side_stars_[side]) {
+                if (Y < st.y || Y >= st.y + S)
+                    continue;
+                for (int i = st.x; i < st.x + S && i < WS; ++i)
+                    if (!(si[col(i)] & 15))
+                        at(i) = darken(pal[int(Layer::Stars) << 4 | st.colour], i, WS);
+            }
+        }
+    }
+}
+
+void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const PairMotion& motion, float fraction,
+                                  bool from_a, const uint32_t* palette, uint32_t* out, size_t stride) {
+    if (opt.wide <= 0 || opt.extension == SceneryExtension::Off)
+        return;
+    const int scale = opt.scale, border = opt.wide * scale;
+    for (const auto& bob : step.edge_bobs) {
+        double x_pos = bob.x, y_pos = bob.y;
+        if (motion.ok) {
+            const auto other =
+                std::find_if(adjacent.edge_bobs.begin(), adjacent.edge_bobs.end(), [&](const EdgeBob& candidate) {
+                    return candidate.object == bob.object && candidate.update == bob.update &&
+                           std::abs(candidate.x - bob.x) <= 24 && std::abs(candidate.y - bob.y) <= 24;
+                });
+            if (other != adjacent.edge_bobs.end()) {
+                const float f = from_a ? fraction : -fraction;
+                x_pos += f * (other->x - bob.x);
+                y_pos += f * (other->y - bob.y);
+            } else if (!bob.continuation) {
+                if (const auto it = motion.objects.find(bob.object); it != motion.objects.end()) {
+                    x_pos += fraction * it->second[0];
+                    y_pos += fraction * it->second[1];
+                }
+            }
+        }
+        const int left = int(std::lround(x_pos * scale)), top = int(std::lround(y_pos * scale));
+        if (!bob.retired_at_side && left >= 0 && left + bob.width * scale <= w_)
+            continue;
+        bool drawn = false;
+        for (int sy = 0; sy < bob.height; ++sy) {
+            const int y = top + sy * scale;
+            for (int sx = 0; sx < bob.width; ++sx) {
+                const int x = left + sx * scale, ink = bob.pixels[size_t(sy) * bob.width + sx];
+                if (ink >= 16)
+                    continue;
+                const uint32_t colour = palette[16 * int(Layer::Object) + ink];
+                for (int side : {0, 1}) {
+                    const int x0 = std::max(x, side ? w_ : -border);
+                    // This shot was already removed by the game. Fill the
+                    // few missing pixels between its retirement and the seam.
+                    const int x1 = std::min(x + scale, side ? w_ + border : bob.retired_at_side ? w_ : 0);
+                    if (x1 <= x0)
+                        continue;
+                    for (int row = std::max(0, y); row < std::min(y + scale, kPlayfieldLines * scale); ++row) {
+                        std::fill_n(out + size_t(row) * stride + x0, x1 - x0, colour);
+                        drawn = true;
+                    }
+                }
+            }
+        }
+        stats.edge_bobs += drawn;
+        const bool wholly_outside = left + bob.width * scale <= 0 || left >= w_;
+        stats.outside_bobs += drawn && wholly_outside;
+        stats.continued_bobs += drawn && bob.continuation != 0;
+        stats.outside_shots += drawn && bob.projectile && wholly_outside;
+        stats.continued_shots += drawn && bob.projectile && bob.retired_at_side;
+    }
+}
+void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, float t, uint32_t* out, size_t stride,
+                          ShipInput ship) {
+    const int S = opt.scale;
+    const bool from_a = t < 0.5f || !mo.ok;
+    const Step& s = from_a ? a : b;
+    w_ = kWidth * S;
+    h_ = (kGutterLines + kLines) * S;
+    canvas_.resize(size_t(w_) * size_t(h_));
+    if (expand_scale_ != S) { // an 8-bit mask as bytes of 0xFF, each of its bits S wide
+        expand_.assign(256 * size_t(8 * S), 0);
+        for (int v = 0; v < 256; ++v)
+            for (int k = 0; k < 8; ++k)
+                if (v & (0x80 >> k))
+                    std::memset(&expand_[size_t(v) * size_t(8 * S) + size_t(k * S)], 0xFF, size_t(S));
+        expand_scale_ = S;
+    }
+    base(s);
+    cmds_.clear();
+    std::fill(std::begin(weight_), std::end(weight_), 0);
+    const float f = from_a ? t : t - 1.0f;
+    // Without motion the commands are replayed in place when the surround needs them.
+    if (mo.ok)
+        build(s, mo, f, from_a, ship);
+    else if (opt.wide > 0)
+        build(s, PairMotion{}, 0.0f, true);
+    two_passes_ = std::any_of(cmds_.begin(), cmds_.end(), [](const Cmd& c) { return c.fx || c.fy; });
+    weights_.resize(canvas_.size());
+    if (two_passes_) {
+        canvas2_.resize(canvas_.size());
+        weights2_.resize(canvas_.size());
+    }
+    if (opt.wide > 0) {
+        snap_idx_.resize(size_t(h_) * 2 * size_t(side_source_width()));
+        if (two_passes_)
+            snap_idx2_.resize(snap_idx_.size());
+        if (opt.extension == SceneryExtension::Off)
+            place_side_stars(s, mo, mo.ok ? f : 0.0f);
+    }
+
+    // Palette blended per channel from a's to b's: exact at t = 0 and 1 (index = the canvas byte, Layer << 4 | colour).
+    uint32_t pal[16 * 6];
+    for (int i = 0; i < 16; ++i) {
+        uint32_t p = rgba_of(s.palette[i]);
+        if (mo.ok) {
+            const uint32_t ca = rgba_of(a.palette[i]), cb = rgba_of(b.palette[i]);
+            p = 0xFF000000u;
+            for (int k = 0; k < 24; k += 8) {
+                const float va = float((ca >> k) & 255), vb = float((cb >> k) & 255);
+                p |= uint32_t(std::lround(va + (vb - va) * t)) << k;
+            }
+        }
+        for (int l = 0; l < 5; ++l)
+            pal[l * 16 + i] = p;
+        pal[int(Layer::Object2) * 16 + i] = second_ship_tint(p);
+    }
+
+    const int top = kGutterLines * S, rows = h_ - top;
+    int threads = opt.threads > 0 ? opt.threads : int(std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
+    if (threads > 1 && (!pool_ || int(pool_->threads.size()) != threads - 1))
+        pool_ = std::make_unique<Pool>(threads - 1);
+    const int bands = threads > 1 ? std::min(rows, 2 * threads) : 1;
+    auto edge = [&](int k) { return top + rows * k / bands; };
+    auto job = [&](int k) {
+        band_replay(s, edge(k), edge(k + 1), canvas_.data(), weights_.data(), snap_idx_.data(), 0);
+        if (two_passes_)
+            band_replay(s, edge(k), edge(k + 1), canvas2_.data(), weights2_.data(), snap_idx2_.data(), 1);
+        band_finish(edge(k), edge(k + 1), pal, out, stride);
+    };
+    if (bands == 1)
+        job(0);
+    else
+        pool_->run(bands, job);
+    draw_edge_bobs(s, from_a ? b : a, mo, f, from_a, pal, out, stride);
+}
+
+void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, float t, std::vector<uint8_t>& rgba) {
+    const size_t w = size_t((kWidth + 2 * std::max(0, opt.wide)) * opt.scale);
+    rgba.resize(w * size_t(kLines * opt.scale) * 4);
+    render(a, b, mo, t, reinterpret_cast<uint32_t*>(rgba.data()) + std::max(0, opt.wide) * opt.scale, w);
+}
+
+void Interpolator::picture(const Step& s, int scale, std::vector<uint8_t>& rgba) {
+    Interpolator ip;
+    ip.opt.scale = scale;
+    PairMotion none;
+    ip.render(s, s, none, 0.0f, rgba);
+}
+
+void InterpPresenter::attach(Machine& m, int lines_per_frame) {
+    lines_ = lines_per_frame;
+    capture.capture_data = true;
+    capture.keep = true;
+    capture.max_kept = 3;
+    capture.attach(m);
+}
+
+bool InterpPresenter::frame_held(uint32_t* out, size_t stride) {
+    if (!held_)
+        return false;
+    interp.render(*held_, *held_, PairMotion{}, 0.0f, out, stride);
+    return true;
+}
+
+bool InterpPresenter::frame(double tau, uint32_t* out, size_t stride, ShipInput ship) {
+    ++presented;
+    held_ = nullptr;
+    // Without interpolation: the picture on display in the frame that ends at tau, as the faithful frame shows
+    // it (a step swapped in at line 258 of frame F is displayed from frame F + 1).
+    if (!interpolate)
+        tau -= 1.0;
+    const auto& st = capture.steps();
+    size_t n = st.size();
+    while (n > 0 && step_time(st[n - 1]) > tau)
+        --n; // newest step already swapped in at tau
+    if (n < 1)
+        return false;
+    const Step& b = st[n - 1];
+    const double previous_span = n >= 2 ? step_time(b) - step_time(st[n - 2]) : 0.0;
+    // At 50 Hz a render step can span different numbers of VBLs. When the next
+    // swap is already captured, finish this interpolation at that actual swap.
+    const bool next_known = n < st.size() && st[n].index == b.index + 1;
+    const double next_span = next_known ? step_time(st[n]) - step_time(b) : 0.0;
+    const double span = next_span >= 2.0 && next_span <= 8.0 ? next_span : previous_span;
+    if (tau - step_time(b) > std::max(hold_frames, span)) { // no new picture for a while
+        if (Interpolator::gameplay(b))
+            held_ = &b;
+        return false;
+    }
+    const bool consecutive = n >= 2 && st[n - 2].index + 1 == b.index;
+    if (consecutive && interpolate && motion_for_ != b.index) {
+        motion_ = interp.analyse(n >= 3 ? &st[n - 3] : nullptr, st[n - 2], b);
+        motion_for_ = b.index;
+        previous_tau_ = -1.0;
+    }
+    auto t0 = std::chrono::steady_clock::now();
+    if (consecutive && motion_.ok && interpolate && span > 0) {
+        double t = std::clamp((tau - step_time(b)) / span, 0.0, 1.0);
+        // Discovering a later swap can reduce the estimated fraction. A sprite
+        // already shown farther along its path must never jump backwards.
+        if (previous_tau_ >= 0.0 && tau >= previous_tau_)
+            t = std::max(t, previous_fraction_);
+        previous_tau_ = tau;
+        previous_fraction_ = t;
+        interp.render(st[n - 2], b, motion_, float(t), out, stride, ship);
+        ++interpolated;
+    } else {
+        // A cut or the first step after one: the newest step's own picture, if it is a gameplay picture.
+        if (!Interpolator::gameplay(b))
+            return false;
+        interp.render(b, b, PairMotion{}, 0.0f, out, stride);
+    }
+    render_ns +=
+        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+    return true;
+}
+
+bool InterpPresenter::frame(double tau, std::vector<uint8_t>& rgba) {
+    const int ws = std::max(0, interp.opt.wide) * interp.opt.scale;
+    const size_t w = size_t(kWidth * interp.opt.scale + 2 * ws);
+    rgba.resize(w * size_t(kLines * interp.opt.scale) * 4);
+    return frame(tau, reinterpret_cast<uint32_t*>(rgba.data()) + ws, w);
+}
+
+} // namespace x2::modern

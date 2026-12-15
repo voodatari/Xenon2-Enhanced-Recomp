@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the xenon2-recomp authors
+// Presentation stage of the modernisation layer (docs/re-notes/modernisation-design.md, Phases 9b/9c).
+// Platform independent: it decides which picture the window shows and when; the SDL window applies the output
+// shader.
+//
+//   PresentOptions  the user's choices (settings.cfg, command line, hotkeys) and the single Faithful switch.
+//   Presenter       the picture to show: the faithful frame itself (no copy, so it hashes like Video::front()),
+//                   or the interpolated playfield composed over the faithful frame at the canvas scale.
+//   PresentClock    maps host display times to emulated time: smooth, monotonic, a fixed lag behind the
+//                   newest emulated frame (frames are run when the audio device asks for them, so they arrive
+//                   in bursts; the presentation must not).
+//   VsyncTimeline   the display time of each present on a fixed refresh grid, so successive presents are
+//                   exactly one refresh period apart in emulated time too.
+#pragma once
+#include "modern/interp.h"
+#include "modern/intro_zoom.h"
+#include "modern/pixel_zoom.h"
+#include "settings.h"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace x2 {
+class Machine;
+class Video;
+} // namespace x2
+
+namespace x2::modern {
+
+// The faithful frame (Video::front()): kFrameWidth x kFrameHeight, the display window (kLines lines) starting
+// at line kFrameTop (DIWSTRT $3A - Video::kFbTop $2C).
+constexpr int kFrameWidth = 320, kFrameHeight = 256, kFrameTop = 0x3A - 0x2C;
+
+struct PresentOptions {
+    bool interp = false; // interpolated frames between logic steps at the display rate
+    ZoomMode zoom = ZoomMode::Original;
+    int scale = 3; // interpolation canvas, Amiga pixels x scale
+    SceneryExtension extension = SceneryExtension::Off;
+    bool font_smooth = true; // the menu font's gradient in steps of one pixel (modernised menu scenes only)
+    bool starfield =
+        true; // the host's own, denser starfield with streaks in the menu scenes (the game's stars when off)
+    int render_threads = 0; // bands of one picture drawn in parallel (0: one per core, at most 8); the picture is the
+                            // same for any number
+};
+
+// A picture to present: RGBA8, w x h, `scale` canvas pixels per Amiga pixel on each axis.
+struct Canvas {
+    const uint8_t* rgba = nullptr;
+    int w = 0, h = 0, scale = 1;
+};
+
+class Presenter {
+public:
+    // The game build whose drawing routines and variables the capture watches (modern/layout.h); set before
+    // configure().
+    void set_layout(const CaptureLayout* layout) { layout_ = layout ? layout : &kDiskLayout; }
+    // Which object records are the second player's ship (drawn tinted); see DrawCapture::is_second_ship.
+    std::function<bool(uint32_t)> second_ship;
+    // Amiga pixels added on each side of the picture by the surround (0 = off).
+    int wide() const { return wide_px_; }
+    // Applies the options (their effective form) and attaches or detaches the draw capture. keep_capture
+    // captures even without interpolation.
+    void configure(Machine& m, const PresentOptions& o, int lines_per_frame, bool keep_capture = false);
+    const PresentOptions& options() const { return eff_; }
+    // Pictures are drawn at the display rate, so the display paces the emulation.
+    bool interpolating() const { return eff_.interp || eff_.zoom != ZoomMode::Original || intro_.active(); }
+    // The disk intro, from its load until the game starts: its zooms are drawn by the host, on a canvas of `scale`.
+    void begin_intro(Machine& m, int scale, ZoomMode zoom) {
+        intro_scale_ = scale < 1 ? 1 : scale > 4 ? 4 : scale;
+        intro_.set_mode(zoom);
+        if (zoom != ZoomMode::Original)
+            intro_.start(m);
+    }
+    void set_intro_zoom(ZoomMode zoom) {
+        if (zoom != ZoomMode::Original)
+            intro_.set_mode(zoom);
+    }
+    void end_intro() { intro_.stop(); }
+    bool menu_stars_active() const { return menu_star_hooks_ && (interpolating() || menu_extensions()); }
+    bool menu_scene_recent(uint32_t frame) const {
+        return menu_frames_[0].valid && frame >= menu_frames_[0].frame && frame - menu_frames_[0].frame <= 8;
+    }
+    uint64_t menu_star_frames() const { return menu_star_frames_; }
+    uint64_t menu_extended_frames() const { return menu_extended_frames_; }
+    uint64_t menu_zoom_frames() const { return menu_zoom_frames_; }
+    uint64_t native_zoom_frames() const { return native_zoom_frames_; }
+    uint64_t ready_zoom_frames() const { return ready_zoom_frames_; }
+    // The faithful picture: `front` itself.
+    Canvas faithful(const std::vector<uint8_t>& front);
+    // The picture for emulated time tau: the interpolated playfield over the faithful frame when there is a
+    // step picture for tau, else faithful(front). With the surround it is (kFrameWidth + 2 wide()) * scale
+    // wide; without interpolation its centre is the faithful frame exactly.
+    Canvas at(double tau, const std::vector<uint8_t>& front, ShipInput ship = {});
+    // The video model whose front frame `at()` is given (its indexed frame feeds the menu starfield and zoom); null:
+    // none. The caller turns on Video::set_index_capture. `in_game` (the game has ships) allows the status panel.
+    void set_index_source(const Video* v) { video_ = v; }
+    void set_in_game(bool in_game) { in_game_ = in_game; }
+    // Machine reset: forget the captured steps.
+    void reset();
+    InterpPresenter* interp() { return ip_.get(); }
+
+private:
+    struct MenuZoomImage {
+        uint32_t source = 0;
+        bool smooth = false;
+        int width = 0, height = 0;
+        std::vector<uint8_t> pixels;
+    };
+    struct MenuZoom {
+        std::shared_ptr<const MenuZoomImage> image;
+        int step = 0, native_x = 0, native_y = 0;
+        ZoomPose pose{};
+        int x = 0, y = 0, width = 0, height = 0;
+        uint32_t buffer = 0;
+        std::vector<uint8_t> background;
+        std::vector<uint8_t> original;
+    };
+    struct MenuStar {
+        int x = 0, y = 0;
+        uint8_t colour = 0;
+        int world_x = 0, world_y = 0, depth = 0;
+    };
+    struct MenuStarFrame {
+        std::array<MenuStar, 48> stars;
+        MenuZoom zoom;
+        uint32_t frame = 0;
+        bool valid = false;
+    };
+    // The menus' starfield, run by the host on its own clock: the 68000 moves its stars 17 times a second in whole
+    // pixels. It starts from the game's stars and keeps their speed, projection and colours.
+    struct FieldStar {
+        double spawn = 0, depth = 0; // when it appeared, and how far away it was then
+        int x = 0, y = 0;
+        uint32_t life = 0;
+    };
+    void seed_field(const MenuStarFrame& from);
+    // The enhanced starfield: many more stars, each with its own speed and tint, streaks when it is near.
+    static constexpr int kHdStars = 240;
+    struct HdStar {
+        double spawn = 0, depth = 0,
+               speed = 1; // the time it appeared, how far away it was then, its speed in times the game's
+        int x = 0, y = 0;
+        uint32_t life = 0;
+        uint8_t tint = 0;
+        float twinkle = 0;
+    };
+    void respawn_hd(HdStar& star, size_t i, double at);
+    double hd_exit(const HdStar& star) const;
+    void draw_hd_stars(double tau, uint32_t* out, int width, int border, int centre_width, bool zoomed,
+                       const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette,
+                       const std::array<size_t, 48>& erased, size_t erased_count);
+    std::array<HdStar, kHdStars> hd_field_{};
+    double hd_time_ = -1;
+    std::vector<uint8_t> hd_mask_;
+    double field_exit(const FieldStar& star) const; // the time it leaves the picture
+    std::array<FieldStar, 48> field_{};
+    double field_time_ = -1;
+    void attach_menu_stars(Machine& m);
+    void capture_menu_zoom(Machine& m, bool logo);
+    void finish_menu_zoom(Machine& m, bool logo);
+    void capture_zoom_pixels(Machine& m);
+    const MenuZoom* visible_menu_zoom(const std::vector<uint8_t>& index, int preferred) const;
+    bool draw_menu_zoom(const MenuZoom* visible, double time, uint32_t* picture, int width, int border,
+                        const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette);
+    bool menu_extensions() const { return wide_px_ > 0 && eff_.extension != SceneryExtension::Off; }
+    Canvas menu_stars(double tau, const std::vector<uint8_t>& front);
+    std::array<MenuStarFrame, 5> menu_frames_{};
+    MenuStarFrame drawing_menu_{};
+    MenuZoom pending_zoom_;
+    std::shared_ptr<const MenuZoomImage> zoom_image_;
+    bool menu_star_hooks_ = false;
+    bool edge_bob_hook_ = false;
+    std::array<uint8_t, 8> menu_star_colours_{};
+    uint64_t menu_star_frames_ = 0;
+    uint64_t menu_extended_frames_ = 0;
+    uint64_t menu_zoom_frames_ = 0;
+    uint64_t native_zoom_frames_ = 0;
+    uint64_t ready_zoom_frames_ = 0;
+    PresentOptions eff_;
+    IntroZoom intro_;
+    int intro_scale_ = 1;
+    const CaptureLayout* layout_ = &kDiskLayout;
+    int wide_px_ = 0, scale_ = 1;
+    // A held step (game pause): whether the faithful frame still is its picture, remembered per step and frame content.
+    bool held_matches(const Step& s, const std::vector<uint8_t>& front);
+    uint32_t held_index_ = ~0u;
+    uint64_t held_hash_ = 0;
+    bool held_ok_ = false;
+    bool in_game_ = false;
+    const Video* video_ = nullptr;
+    bool keep_capture_ = false;
+    std::unique_ptr<InterpPresenter> ip_;
+    std::vector<uint8_t> full_;
+};
+
+class PresentClock {
+public:
+    explicit PresentClock(double frame_ns) : frame_ns_(frame_ns) {}
+    // Frames the presentation stays behind the newest emulated frame. tau is asked for the display time of the
+    // next refresh, up to one refresh period ahead, and frames arrive up to an audio chunk late, so the window
+    // sets lag = kMargin + refresh period / frame period. When tau still catches up with the newest frame the
+    // clock adds up to kMaxExtra frames to the lag (and gives it back slowly): it adapts to the audio device's
+    // chunk size.
+    static constexpr double kMargin = 0.75, kMaxExtra = 1.0;
+    double lag = kMargin;
+
+    // Start again from the next frame_done (pause, reset, stalls).
+    void reset() { valid_ = false; }
+    // `frames` emulated frames are complete at host time now_ns (Machine::frame after run_frame).
+    void frame_done(uint64_t now_ns, double frames);
+    // Emulated time to show at host time display_ns: increasing between resets, never past the newest frame.
+    double tau(uint64_t display_ns);
+    uint32_t snaps() const { return snaps_; }
+    double rate() const { return rate_; }
+    double extra_lag() const { return extra_; }
+
+private:
+    double frame_ns_;
+    bool valid_ = false;
+    uint64_t t0_ = 0;
+    double tau0_ = 0, rate_ = 1, integ_ = 0, filtered_ = 0, newest_ = 0, last_ = 0, extra_ = 0;
+    uint32_t snaps_ = 0;
+};
+
+class VsyncTimeline {
+public:
+    explicit VsyncTimeline(double period_ns = 1e9 / 60) : period_(period_ns), mode_(period_ns) {}
+    // The refresh period the display mode reports; used until the vsync waits have been measured.
+    void set_mode_period(double period_ns);
+    double period() const { return period_; }
+    // Display time of the next present: the first refresh after now that no earlier present was given.
+    uint64_t next(uint64_t now_ns);
+    // The present for the last next() returned at now_ns after waiting for vsync: keeps the grid locked to it
+    // and measures the real refresh period (the median interval between such presents).
+    void presented(uint64_t now_ns);
+    uint32_t resyncs() const { return resyncs_; }
+
+private:
+    double period_, mode_;
+    bool init_ = false;
+    double origin_ = 0;
+    int64_t slot_ = 0;
+    uint32_t resyncs_ = 0;
+    uint64_t last_ = 0;
+    std::vector<double> intervals_;
+    bool measured_ = false;
+};
+
+} // namespace x2::modern

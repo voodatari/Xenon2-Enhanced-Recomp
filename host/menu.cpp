@@ -1,0 +1,674 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "menu.h"
+
+#include "padmap.h"
+#include "ui2d.h"
+#include "vulkan_effects.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+
+namespace x2::astra {
+namespace {
+
+constexpr int W = 1200, H = 740, kTop = 166, kStep = 47, kVisible = 10;
+constexpr int kProfilesTab = 1, kControlsTab = 5;
+// The profiles, as large centred cards.
+constexpr int kCardX = 300, kCardW = 600, kCardTop = 196, kCardH = 104, kCardStep = 126;
+constexpr double kTabW = 1128.0 / 7;
+const char* const kTabNames[] = {"session", "profiles", "video", "sound", "game", "controls", "system"};
+
+int wrap(int x, int n) {
+    return (x % n + n) % n;
+}
+
+} // namespace
+
+Menu::Menu(MenuHooks h, std::string data_dir) : hooks(std::move(h)), dir(std::move(data_dir)) {}
+
+Menu::~Menu() {
+    if (controller)
+        SDL_DestroyTexture(controller);
+    if (image)
+        SDL_DestroyTexture(image);
+}
+
+void Menu::language() {
+    if (strings_language == s.language)
+        return;
+    strings_language = s.language;
+    strings.clear();
+    std::ifstream in(std::string(SDL_GetBasePath()) + "data/" + (s.language == "es" ? "es" : "en") + ".xml");
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto a = line.find("id=\""), b = line.find("\">"), c = line.rfind("</s>");
+        if (a < b && b < c && c != line.npos)
+            strings[line.substr(a + 4, b - a - 4)] = line.substr(b + 2, c - b - 2);
+    }
+}
+
+std::string Menu::tr(const std::string& id) const {
+    const auto t = strings.find(id);
+    return t == strings.end() ? id : t->second;
+}
+
+void Menu::open(int, int, const input::Bindings& b) {
+    opened = true;
+    keys = b;
+    s = hooks.current();
+    message.clear();
+    bind = confirm = -1;
+    hooks.set_open(true);
+    refresh();
+}
+
+void Menu::close() {
+    opened = false;
+    hooks.set_open(false);
+}
+
+void Menu::page(int n) {
+    tab_row[size_t(tab)] = row;
+    tab_first[size_t(tab)] = first;
+    tab = wrap(n, kTabs);
+    row = tab_row[size_t(tab)];
+    first = tab_first[size_t(tab)];
+    if (tab == kProfilesTab)
+        row = int(profile_of(s)); // on the one in use
+    message.clear();
+    bind = confirm = -1;
+    rows.clear();
+    refresh();
+}
+
+void Menu::reveal_row() {
+    first = std::clamp(first, std::max(0, row - kVisible + 1),
+                       std::max(0, std::min(row, std::max(0, int(rows.size()) - kVisible))));
+}
+
+void Menu::move_row(int direction) {
+    do {
+        row = wrap(row + direction, int(rows.size()));
+    } while (!rows[size_t(row)].modify);
+    reveal_row();
+    dirty = true;
+    confirm = -1;
+    message.clear();
+}
+
+void Menu::use_profile(Profile p) {
+    const std::string custom = dir + "custom.json";
+    std::string error;
+    // Keep what is in force before it is replaced, if it is nobody else's.
+    if (profile_of(s) == Profile::Custom && !write_settings(custom, s, true, error))
+        message = error;
+    if (p != Profile::Custom) {
+        apply_preset(s, p);
+    } else if (profile_of(s) != Profile::Custom) {
+        Settings saved = s;
+        if (std::filesystem::exists(custom) && read_settings(custom, saved, error))
+            copy_profile(saved, s);
+        else
+            message = tr("no_custom");
+    }
+}
+
+void Menu::refresh() {
+    language();
+    const std::string selected = row >= 0 && row < int(rows.size()) ? rows[size_t(row)].id : "";
+    rows.clear();
+    dirty = true;
+    auto add = [&](const std::string& id, std::string value, std::function<void(int)> f) {
+        rows.push_back({id, tr(id), std::move(value), std::move(f)});
+    };
+    auto section = [&](const char* title) { add(title, {}, {}); };
+    auto toggle = [&](const char* name, bool& v) { add(name, tr(v ? "on" : "off"), [&v](int) { v = !v; }); };
+    auto number = [&](const char* name, int& v, int a, int b, int delta = 1, const std::string& unit = "") {
+        add(name, std::to_string(v) + unit, [&v, a, b, delta](int d) { v = std::clamp(v + d * delta, a, b); });
+    };
+    auto select = [&](const char* name, std::string& v, std::vector<std::string> list) {
+        add(name, tr(v), [&v, list](int d) {
+            const int i = int(std::find(list.begin(), list.end(), v) - list.begin());
+            v = list[size_t(wrap(i + d, int(list.size())))];
+        });
+    };
+    auto sure = [this]() {
+        if (confirm == row) {
+            confirm = -1;
+            return true;
+        }
+        confirm = row;
+        message = tr("sure");
+        return false;
+    };
+
+    switch (tab) {
+        case 0:
+            add("resume", "Enter", [this](int) { close(); });
+            section("section_saves");
+            number("slot", slot, 1, 5);
+            for (const bool saving : {true, false}) {
+                const std::string path = dir + "saves/slot" + std::to_string(slot) + ".sav";
+                const bool exists = std::filesystem::exists(path);
+                add(saving ? "save" : "load", tr(exists ? "used" : "empty"), [this, saving, exists, sure](int) {
+                    if (saving && exists && !sure())
+                        return;
+                    if (!saving && !exists) {
+                        message = tr("empty");
+                        return;
+                    }
+                    if (hooks.state(slot, saving, message)) {
+                        if (saving)
+                            message = tr("saved");
+                        else
+                            close();
+                    }
+                });
+            }
+            section("section_game_session");
+            add("restart", "", [this, sure](int) {
+                if (!sure())
+                    return;
+                hooks.reset_game();
+                close();
+            });
+            add("exit", "F10", [this, sure](int) {
+                if (sure())
+                    hooks.quit();
+            });
+            break;
+        case kProfilesTab:
+            add("profile_enhanced", "", [this](int) { use_profile(Profile::Enhanced); });
+            add("profile_original", "", [this](int) { use_profile(Profile::Original); });
+            add("profile_custom", "", [this](int) { use_profile(Profile::Custom); });
+            break;
+        case 2:
+            section("section_display");
+            toggle("fullscreen", s.fullscreen);
+            {
+                std::vector<std::string> list = {"auto"};
+                if (hooks.resolutions)
+                    for (const std::string& r : hooks.resolutions())
+                        list.push_back(r);
+                if (std::find(list.begin(), list.end(), s.resolution) == list.end())
+                    s.resolution = "auto";
+                add("resolution", s.resolution == "auto" ? tr("automatic") : s.resolution, [this, list](int d) {
+                    const int i = int(std::find(list.begin(), list.end(), s.resolution) - list.begin());
+                    s.resolution = list[size_t(wrap(i + d, int(list.size())))];
+                });
+            }
+            select("extend", s.extend, {"off", "edge", "mirror"});
+            add("shader", tr(shader_name(s.shader)),
+                [this](int d) { s.shader = ShaderEffect(wrap(int(s.shader) + d, int(ShaderEffect::kCount))); });
+            if (s.shader != ShaderEffect::Off && !shader_parameters(s.shader).empty()) {
+                toggle("shader_custom", s.shader_custom);
+                if (s.shader_custom)
+                    for (const auto& p : shader_parameters(s.shader)) {
+                        const float value = p.get(s.shader_settings);
+                        std::string label = std::to_string(value);
+                        label.erase(label.find_last_not_of('0') + 1);
+                        if (label.ends_with('.'))
+                            label.pop_back();
+                        rows.push_back({"shader:" + p.key, p.label, std::move(label), [this, p, value](int d) {
+                                            p.set(s.shader_settings,
+                                                  std::clamp(value + float(d) * p.step, p.min, p.max));
+                                        }});
+                    }
+            }
+            section("section_motion");
+            toggle("interp", s.interp);
+            if (s.interp)
+                number("quality", s.interp_scale, 1, 4, 1, "x");
+            select("zoom", s.zoom, {"original", "smooth", "native"});
+            toggle("font_smooth", s.font_smooth);
+            toggle("starfield", s.starfield);
+            break;
+        case 3:
+            section("section_mix");
+            number("volume", s.volume, 0, 100, 5, "%");
+            select("music", s.music, {"auto", "amiga"});
+            number("musicvol", s.music_volume, 0, 100, 5, "%");
+            number("sfx", s.sfx_volume, 0, 100, 5, "%");
+            section("section_effects");
+            toggle("voices", s.voices16);
+            toggle("pan", s.positional);
+            if (s.positional)
+                number("pan_percent", s.pan_percent, 0, 100, 5, "%");
+            select("reverb", s.reverb, {"off", "on"});
+            if (s.reverb != "off") {
+                number("reverb_level", s.room.level, 0, 200, 5, "%");
+                number("reverb_size", s.room.size, 0, 100, 5, "%");
+                number("reverb_damping", s.room.damping, 0, 100, 5, "%");
+                number("reverb_predelay", s.room.predelay, 0, 150, 2, " ms");
+                number("reverb_early", s.room.early, 0, 200, 10, "%");
+                number("reverb_lowcut", s.room.lowcut, 20, 1000, 20, " Hz");
+                number("reverb_highcut", s.room.highcut, 1000, 18000, 500, " Hz");
+                if (s.music == "amiga")
+                    number("reverb_music", s.room.music, 0, 100, 5, "%");
+            }
+            section("section_device");
+            toggle("protect", s.protect_music);
+            number("buffer", s.audio_latency, 10, 200, 5, " ms");
+            add("audiofilter",
+                s.filter == FilterSetting::A500    ? "A500"
+                : s.filter == FilterSetting::A1200 ? "A1200"
+                                                   : tr("off"),
+                [this](int d) { s.filter = FilterSetting(wrap(int(s.filter) + d, 3)); });
+            break;
+        case 4:
+            section("section_gameplay");
+            toggle("cpu", s.fast_cpu);
+            toggle("auto", s.autofire);
+            number("rate", s.autofire_rate, 1, 25);
+            toggle("two_ships", s.two_players);
+            section("section_assists");
+            toggle("ship_inertia", s.ship_inertia);
+            number("credits", s.credits, 1, 9);
+            toggle("god", s.god_mode);
+            toggle("infinite_money", s.infinite_money);
+            break;
+        case kControlsTab:
+            // The two players' keys: the actions of Amiga port 2 (the first player) and of port 1 (the second one).
+            for (int player = 0; player < 2; ++player) {
+                section(player ? "section_player2" : "section_player1");
+                for (int i = 0; i < 5; ++i) {
+                    const int action = player ? input::P1Up + i : input::P2Up + i;
+                    const auto& k = keys.keys[size_t(action)];
+                    add("key" + std::to_string(action), k.empty() ? "-" : SDL_GetScancodeName(k[0]),
+                        [this, action](int) {
+                            bind = action;
+                            message = tr("press");
+                        });
+                }
+            }
+            section("section_pad");
+            add("padfire",
+                keys.pad.fire.empty()      ? "-"
+                : keys.pad.fire.size() > 1 ? tr("pad.many")
+                                           : input::pad_button_name(keys.pad.fire.front()),
+                [this](int) {
+                    bind = 20;
+                    message = tr("presspad");
+                });
+            add("defaults", "", [this](int) {
+                keys = input::default_bindings();
+                hooks.save_bindings(keys, message);
+            });
+            break;
+        default:
+            section("section_interface");
+            add("language", s.language == "es" ? "Español" : "English",
+                [this](int) { s.language = s.language == "es" ? "en" : "es"; });
+            number("menu_opacity", s.menu_opacity, 20, 100, 5, "%");
+            section("section_timing");
+            toggle("latency", s.low_latency);
+            toggle("gpu", s.gpu_wait);
+            add("delay",
+                s.frame_delay < 2 ? tr(s.frame_delay ? "automatic" : "off")
+                                  : std::to_string(2 * (s.frame_delay - 1)) + " ms",
+                [this](int d) { s.frame_delay = wrap(s.frame_delay + d, 7); });
+            toggle("late", s.late_input);
+            break;
+    }
+
+    if (const auto i = std::find_if(rows.begin(), rows.end(), [&](const Row& x) { return x.id == selected; });
+        i != rows.end())
+        row = int(i - rows.begin());
+    row = std::clamp(row, 0, int(rows.size()) - 1);
+    while (!rows[size_t(row)].modify)
+        row = wrap(row + 1, int(rows.size()));
+    reveal_row();
+}
+
+void Menu::dispatch(int d) {
+    if (row < 0 || row >= int(rows.size()) || !rows[size_t(row)].modify)
+        return;
+    message.clear();
+    const auto modify = rows[size_t(row)].modify; // the rows are rebuilt below
+    modify(d);
+    if (!opened)
+        return;
+    hooks.apply(s);
+    refresh();
+}
+
+void Menu::handle(const SDL_Event& e) {
+    if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) {
+        if (hooks.import_soundtrack(e.drop.data, message)) {
+            s.music = "auto";
+            hooks.apply(s);
+        }
+        refresh();
+        return;
+    }
+    int k = 0;
+    if (e.type == SDL_EVENT_KEY_DOWN)
+        k = e.key.scancode;
+    if (bind != -1) {
+        if (k == SDL_SCANCODE_ESCAPE) {
+            bind = -1;
+            message.clear();
+            dirty = true;
+            return;
+        }
+        input::Bindings next = keys;
+        if (bind == 20 && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            const auto b = SDL_GamepadButton(e.gbutton.button);
+            const auto& list = input::bindable_pad_buttons();
+            if (std::find(list.begin(), list.end(), b) == list.end() ||
+                std::find(keys.pad.menu.begin(), keys.pad.menu.end(), b) != keys.pad.menu.end()) {
+                message = tr("conflict");
+                dirty = true;
+                return;
+            }
+            next.pad.fire = {b};
+        } else if (bind < 20 && k && !e.key.repeat) {
+            if (input::find_binding_conflict(keys, bind, SDL_Scancode(k)) >= 0) {
+                message = tr("conflict");
+                dirty = true;
+                return;
+            }
+            next.keys[bind] = {SDL_Scancode(k)};
+        } else {
+            return;
+        }
+        message.clear();
+        if (hooks.save_bindings(next, message))
+            keys = next;
+        bind = -1;
+        refresh();
+        return;
+    }
+    if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        switch (e.gbutton.button) {
+            case SDL_GAMEPAD_BUTTON_START:
+            case SDL_GAMEPAD_BUTTON_EAST:
+                k = SDL_SCANCODE_ESCAPE;
+                break;
+            case SDL_GAMEPAD_BUTTON_SOUTH:
+                k = SDL_SCANCODE_RETURN;
+                break;
+            case SDL_GAMEPAD_BUTTON_DPAD_UP:
+                k = SDL_SCANCODE_UP;
+                break;
+            case SDL_GAMEPAD_BUTTON_DPAD_DOWN:
+                k = SDL_SCANCODE_DOWN;
+                break;
+            case SDL_GAMEPAD_BUTTON_DPAD_LEFT:
+                k = SDL_SCANCODE_LEFT;
+                break;
+            case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
+                k = SDL_SCANCODE_RIGHT;
+                break;
+            case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
+                page(tab - 1);
+                return;
+            case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER:
+                page(tab + 1);
+                return;
+        }
+    }
+    if (e.type == SDL_EVENT_MOUSE_WHEEL)
+        k = e.wheel.y > 0 ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN;
+    if ((e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_MOTION) && bounds.w > 0) {
+        const bool click = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+        const float x = ((click ? e.button.x : e.motion.x) - bounds.x) * W / bounds.w;
+        const float y = ((click ? e.button.y : e.motion.y) - bounds.y) * H / bounds.h;
+        if (x < 36 || x >= W - 36)
+            return;
+        if (y >= 94 && y < 147) {
+            if (click)
+                page(int((x - 36) / kTabW));
+            return;
+        }
+        int n = -1;
+        if (tab == kProfilesTab) {
+            if (x < kCardX || x >= kCardX + kCardW || y < kCardTop)
+                return;
+            if (int(y - kCardTop) % kCardStep >= kCardH)
+                return;
+            n = int(y - kCardTop) / kCardStep;
+        } else {
+            if (tab == kControlsTab && x > 420 && y >= kTop)
+                return;
+            if (y < kTop || y >= kTop + kStep * kVisible)
+                return;
+            n = int(y - kTop) / kStep + first;
+        }
+        if (n >= int(rows.size()) || !rows[size_t(n)].modify)
+            return;
+        if (n != row) {
+            row = n;
+            confirm = -1;
+            message.clear();
+            dirty = true;
+        }
+        if (click)
+            dispatch(tab != kProfilesTab && x > 800 && x < 930 ? -1 : 1);
+        return;
+    }
+    if (!k)
+        return;
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.repeat && k != SDL_SCANCODE_DOWN && k != SDL_SCANCODE_UP)
+        return;
+    switch (k) {
+        case SDL_SCANCODE_ESCAPE:
+        case SDL_SCANCODE_F1:
+            close();
+            return;
+        case SDL_SCANCODE_F10:
+            hooks.quit();
+            return;
+        case SDL_SCANCODE_TAB:
+            page(tab + ((e.key.mod & SDL_KMOD_SHIFT) ? -1 : 1));
+            return;
+        case SDL_SCANCODE_Q:
+        case SDL_SCANCODE_PAGEUP:
+            page(tab - 1);
+            return;
+        case SDL_SCANCODE_E:
+        case SDL_SCANCODE_PAGEDOWN:
+            page(tab + 1);
+            return;
+        case SDL_SCANCODE_UP:
+            move_row(-1);
+            return;
+        case SDL_SCANCODE_DOWN:
+            move_row(1);
+            return;
+        case SDL_SCANCODE_LEFT:
+        case SDL_SCANCODE_RIGHT: {
+            // Rows without a value to change: left and right go to the next tab.
+            const bool tabs =
+                tab == kProfilesTab || tab == kControlsTab || (tab == 0 && rows[size_t(row)].id != "slot");
+            if (tabs)
+                page(tab + (k == SDL_SCANCODE_LEFT ? -1 : 1));
+            else
+                dispatch(k == SDL_SCANCODE_LEFT ? -1 : 1);
+            return;
+        }
+        case SDL_SCANCODE_SPACE:
+        case SDL_SCANCODE_RETURN:
+            dispatch(1);
+            return;
+        default:
+            return;
+    }
+}
+
+void Menu::draw_pad(SDL_Renderer* renderer, const SDL_FRect& area) {
+    if (!controller || !(mapped == keys.pad) || mapped_language != s.language) {
+        PadLabel labels[PAD_COUNT]{};
+        auto word = [&](const char* id) {
+            const auto it = strings.find(id);
+            return it == strings.end() ? id : it->second.c_str();
+        };
+        for (auto& l : labels)
+            l = {word("pad.free"), "", 1};
+        labels[XB_LB] = {word("pad.prev"), word("pad.in"), 0};
+        labels[XB_RB] = {word("pad.next"), word("pad.in"), 0};
+        labels[XB_DPAD] = {word("pad.cross"), word("pad.move"), 0};
+        labels[XB_L3] = {word("pad.left"), word("pad.move"), 0};
+        labels[XB_R3] = {word("pad.right"), word("pad.free"), 1};
+        labels[XB_BACK] = {"Back", word("pad.free"), 1};
+        labels[XB_START] = {"Start", word("pad.free"), 1};
+        const SDL_GamepadButton buttons[] = {
+            SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_INVALID,
+            SDL_GAMEPAD_BUTTON_INVALID,       SDL_GAMEPAD_BUTTON_BACK,           SDL_GAMEPAD_BUTTON_START,
+            SDL_GAMEPAD_BUTTON_NORTH,         SDL_GAMEPAD_BUTTON_EAST,           SDL_GAMEPAD_BUTTON_SOUTH,
+            SDL_GAMEPAD_BUTTON_WEST,          SDL_GAMEPAD_BUTTON_LEFT_STICK,     SDL_GAMEPAD_BUTTON_RIGHT_STICK};
+        for (int i = 0; i < XB_DPAD; ++i) {
+            auto assigned = [&](const auto& b) { return std::find(b.begin(), b.end(), buttons[i]) != b.end(); };
+            const char* action = assigned(keys.pad.menu)   ? word("menu")
+                                 : assigned(keys.pad.fire) ? word("key4")
+                                                           : nullptr;
+            if (!action)
+                continue;
+            if (i == XB_START || i == XB_BACK)
+                labels[i] = {labels[i].title, action, 0};
+            else if (i == XB_L3 || i == XB_R3)
+                labels[i] = {i == XB_L3 ? word("pad.move") : word("pad.click"), action, 0};
+            else
+                labels[i] = {action, "", 0};
+        }
+        int width = 0, height = 0;
+        auto* pixels = padmap_render(&width, &height, labels);
+        if (!pixels)
+            return;
+        if (!controller)
+            controller = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, width, height);
+        if (controller) {
+            SDL_SetTextureBlendMode(controller, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(controller, SDL_SCALEMODE_LINEAR);
+            SDL_UpdateTexture(controller, nullptr, pixels, width * 4);
+            mapped = keys.pad;
+            mapped_language = s.language;
+        }
+        std::free(pixels);
+    }
+    if (controller)
+        SDL_RenderTexture(renderer, controller, nullptr, &area);
+}
+
+void Menu::draw(SDL_Renderer* r, int w, int h) {
+    if (!opened || w <= 0 || h <= 0)
+        return;
+    const float z = std::min(w / float(W), h / float(H)) * .965f;
+    const SDL_FRect dst{(w - W * z) * .5f, (h - H * z) * .5f, W * z, H * z};
+    int logicalW = w, logicalH = h;
+    SDL_GetWindowSize(SDL_GetRenderWindow(r), &logicalW, &logicalH);
+    bounds = {dst.x * logicalW / w, dst.y * logicalH / h, dst.w * logicalW / w, dst.h * logicalH / h};
+    if (!image) {
+        image = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, W, H);
+        if (!image)
+            return;
+        SDL_SetTextureBlendMode(image, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(image, SDL_SCALEMODE_LINEAR);
+    }
+    if (dirty) {
+        Ui2d* u = ui2d_new(W, H);
+        if (!u)
+            return;
+        constexpr long cyan = 0x65efde, white = 0xf1f6ff, muted = 0xb3c4dc, gold = 0xffbc62, navy = 0x081323;
+        auto rect = [&](double x, double y, double a, double b, long c) { ui2d_rect_fill(u, x, y, a, b, c, 255); };
+        auto label = [&](const std::string& txt, double x, double y, int px, long color, int bold = 0, int centre = 0,
+                         int max = 660) {
+            auto f = ui2d_font_px(px, bold);
+            while (px > 14 && ui2d_text_w(f, txt.c_str()) > max)
+                f = ui2d_font_px(--px, bold);
+            ui2d_text(u, f, txt.c_str(), x, y, color, centre);
+        };
+        // The panel lets the game through as much as the option says.
+        ui2d_rrect_fill_alpha(u, 2, 2, W - 4, H - 4, 23, navy, s.menu_opacity * 255 / 100);
+        ui2d_rrect(u, 2, 2, W - 4, H - 4, 23, UI2D_NONE, 0x365574, 2);
+        // Twin chevrons echo the ship's silhouette without depending on imported graphics.
+        for (int i = 0; i < 2; ++i) {
+            const double b = 41 + i * 18;
+            const double tri[] = {b, 66, b + 24, 25, b + 38, 25, b + 14, 66};
+            ui2d_polygon(u, tri, 4, i ? cyan : 0x398ba9, UI2D_NONE, 0);
+        }
+        label("XENON 2", 116, 45, 38, white, 2);
+        label("MEGABLAST", 307, 48, 22, cyan, 1);
+        label("AMIGA     /     VULKAN", 891, 46, 19, muted, 1);
+        ui2d_circle(u, 1131, 46, 16, 0x162e40, cyan, 1.5);
+        rect(1125, 39, 4, 14, cyan);
+        rect(1133, 39, 4, 14, cyan);
+        rect(36, 144, 1128, 2, 0x244057);
+        for (int i = 0; i < kTabs; ++i) {
+            const double x = 36 + i * kTabW;
+            if (tab == i) {
+                rect(x, 92, kTabW, 52, 0x15344a);
+                rect(x, 142, kTabW, 4, cyan);
+            }
+            label(tr(kTabNames[i]), x + kTabW / 2, 117, 23, tab == i ? cyan : muted, 1, 1, int(kTabW) - 10);
+        }
+        if (tab == kProfilesTab) {
+            const int active = int(profile_of(s));
+            for (int i = 0; i < int(rows.size()); ++i) {
+                const int y = kCardTop + i * kCardStep;
+                const bool sel = i == row;
+                ui2d_rrect(u, kCardX, y, kCardW, kCardH, 14, sel ? 0x1c4458 : 0x10233a, sel ? cyan : 0x2c4964,
+                           sel ? 3 : 1.5);
+                label(rows[size_t(i)].title, W / 2, y + 40, 32, sel ? white : 0xd9e4f6, 1, 1, kCardW - 40);
+                label(tr("desc_" + rows[size_t(i)].id), W / 2, y + 76, 19, muted, 0, 1, kCardW - 40);
+                if (i == active) {
+                    ui2d_circle(u, kCardX + 32, y + kCardH / 2.0, 9, gold, UI2D_NONE, 0);
+                    label(tr("active"), kCardX + kCardW + 22, y + kCardH / 2.0, 20, gold, 1, 0, 200);
+                }
+            }
+        } else {
+            const bool controls = tab == kControlsTab;
+            for (int i = first; i < std::min(first + kVisible, int(rows.size())); ++i) {
+                const Row& item = rows[size_t(i)];
+                const int y = kTop + (i - first) * kStep;
+                if (!item.modify) {
+                    label(item.title, 55, y + 23, 18, cyan, 1);
+                    rect(55, y + kStep - 2, 1085, 1, 0x365574);
+                    continue;
+                }
+                const bool sel = i == row;
+                if (sel) {
+                    ui2d_rrect(u, 36, y, controls ? 374 : 1128, kStep - 2, 7, 0x1c4458, UI2D_NONE, 0);
+                    rect(36, y + 6, 5, kStep - 14, cyan);
+                } else {
+                    rect(55, y + kStep - 2, controls ? 345 : 1085, 1, 0x172b42);
+                }
+                label(item.title, 58, y + 21, 24, sel ? white : 0xd9e4f6, sel ? 1 : 0, 0, controls ? 194 : 660);
+                if (controls && !item.id.starts_with("key")) {
+                    label(item.value, 334, y + 21, 21, cyan, 1, 1, 132);
+                    continue;
+                }
+                const int cx = controls ? 334 : 988;
+                if (sel && !item.value.empty() && !controls && (tab != 0 || item.id == "slot")) {
+                    label("<", cx - 142, y + 20, 24, cyan, 1, 1);
+                    label(">", cx + 142, y + 20, 24, cyan, 1, 1);
+                }
+                label(item.value, cx, y + 21, 23, sel ? cyan : muted, 1, 1, controls ? 130 : 244);
+            }
+            if (int(rows.size()) > kVisible) {
+                const double sh = kVisible * kStep / double(rows.size());
+                rect(1176, kTop, 3, kVisible * kStep, 0x1b3550);
+                rect(1176, kTop + first * sh, 3, kVisible * sh, cyan);
+            }
+        }
+        rect(36, 646, 1128, 1, 0x365574);
+        const std::string& id = rows[size_t(row)].id;
+        label(tr(id.starts_with("shader:") ? "help_shader_parameter" : "help_" + id), 48, 664, 19, muted, 0, 0, 1100);
+        if (!message.empty())
+            label(message, 48, 688, 18, gold, 0, 0, 1100);
+        label(tr("footer"), 48, 710, 19, cyan, 1, 0, 1100);
+        SDL_UpdateTexture(image, nullptr, ui2d_px(u, nullptr, nullptr), W * 4);
+        ui2d_free(u);
+        dirty = false;
+    }
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r, 2, 6, 16, Uint8(s.menu_opacity));
+    SDL_RenderFillRect(r, nullptr);
+    SDL_RenderTexture(r, image, nullptr, &dst);
+    if (tab == kControlsTab)
+        draw_pad(r, {dst.x + 424 * z, dst.y + 166 * z, 740 * z, 450 * z});
+}
+
+} // namespace x2::astra

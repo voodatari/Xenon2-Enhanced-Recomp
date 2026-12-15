@@ -1,0 +1,13 @@
+# replays that this program checks, and for how many frames (name frames)
+attract 3901
+boss1 3901
+ending 3901
+game_over 3901
+level1_play 2001
+level2 2001
+level3 2001
+level4 2001
+level5 2001
+menu_2p 3901
+shop 2001
+two_player 3901
