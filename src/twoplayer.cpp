@@ -47,6 +47,10 @@ struct Part {
 constexpr Part kShipParts[] = {{0x00, 0x0E}, {0x16, kRecord - 0x16}};
 
 constexpr uint32_t kSetHudFlag = 0x80000000u;
+// The routine is code that runs on to the address of the trap: nothing is pushed for it to return to.
+constexpr uint32_t kRunsOnFlag = 0x40000000u;
+// The registers the loader takes for the shop module (the track and the count at $91FE/$9200, the module's address).
+constexpr uint32_t kShopLoadFlag = 0x20000000u;
 constexpr uint32_t kUpdateCall = 0x3662, kUpdateReturn = 0x3664, kUpdateEntry = 0x3656;
 constexpr uint32_t kDrawEntry = 0x366A, kDrawCall = 0x3676, kDrawReturn = 0x3678;
 constexpr uint32_t kUpdateCallers[] = {0x35DC, 0x35E4, 0x35F6, 0x35FE,
@@ -63,8 +67,9 @@ constexpr Check kChecks[] = {
     {kDrawReturn, 0x205F},  {0x35E8, 0x11F8},      {0x2434, 0x4E75},        {0x5550, 0x4A78},     {0x556C, 0x4A78},
     {0x8DBA, 0x31C0},       {0x6C9E, 0x4A38},      {0x6EF2, 0x31FC},        {0x6FE6, 0x4E75},     {0x7906, 0x6100},
     {0x7C2C, 0x6100},       {0x791C, 0x6100},      {0x7B10, 0x6100},        {0x7B28, 0x31FC},     {0x7C26, 0x4EB9},
-    {0x7800, 0x6100},       {0x7B08, 0x4A78},      {0x5D6E, 0x4A78},        {0x5D48, 0x2278},     {0x5F0E, 0x4278},
-    {0x7AE4, 0x4A38},       {0x6D22, 0x4EB9},      {0x6E48, 0x41F9},        {0x7874, 0x41F9},
+    {0x9060, 0x4A38},       {0x496E, 0xB078},      {0x7800, 0x6100},        {0x7B08, 0x4A78},     {0x5D6E, 0x4A78},
+    {0x5D48, 0x2278},       {0x5F0E, 0x4278},      {0x7AE4, 0x4A38},        {0x6D22, 0x4EB9},     {0x6E48, 0x41F9},
+    {0x7874, 0x41F9},
 };
 
 // The update routines of the weapon accessories that fly with a ship (the pods, side guns, satellites and their
@@ -220,6 +225,7 @@ void TwoPlayer::create_second_ship() {
     p2_out_ = false;
     p1_out_ = false;
     shop_p2_ = false;
+    p2_shop_done_ = false;
     chain_ = {};
     owner_.fill(0);
     seen_.fill(0);
@@ -354,9 +360,17 @@ bool TwoPlayer::step_chain(Machine& m) {
         const uint32_t r = chain_.list[size_t(chain_.i++)];
         if (r & kSetHudFlag)
             put8(0xA6B, 0xFF);
-        const uint32_t sp = m.areg(7) - 4;
-        m.set_areg(7, sp);
-        m.write32(sp, chain_.resume);
+        if (r & kShopLoadFlag) {
+            put32(0x6C, 0x2098); // (the loader's own vertical-blank routine)
+            m.set_dreg(0, u16(0x91FE));
+            m.set_dreg(1, u16(0x9200));
+            m.set_areg(0, 0x54E00);
+        }
+        if (!(r & kRunsOnFlag)) {
+            const uint32_t sp = m.areg(7) - 4;
+            m.set_areg(7, sp);
+            m.write32(sp, chain_.resume);
+        }
         m.set_pc(r & 0xFFFFFF);
         return true;
     }
@@ -545,7 +559,25 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
         put16(0xCDA, u16(0xCCC));
         mm.set_pc(0x5F12);
     });
-    // The first player's shop has ended: the second player's follows, on the second player's stick.
+    // The first player's shop module has returned (inside the loader at $8FF2, before it reloads the level): the second
+    // player's shop follows at once, in the same loader session, so no loading screen comes between the two shops. The
+    // module is read in again and run with the second player's variables and stick; the loader's one reload follows.
+    m.add_trap(0x9060, [this](Machine& mm) {
+        if (chain_.running && chain_.resume == 0x9060) {
+            step_chain(mm);
+            return;
+        }
+        if (!active_ || in_p2_ || p1_out_ || p2_out_ || shop_p2_)
+            return;
+        if (u8(0x8FEC) || u8(0xA07)) // the ending: no shop
+            return;
+        p2_shop_done_ = true;
+        shop_p2_ = true;
+        start_chain(mm, 0x9060, {0x8F9A, kShopLoadFlag | 0x8FD2, kRunsOnFlag | 0x9056}, true,
+                    [this](Machine&) { shop_p2_ = false; });
+    });
+    // The first player's shop has ended: the second player's panel is redrawn after the shop (and, when the first
+    // player was out and had no shop, the second player's own shop runs here).
     m.add_trap(0x7C2C, [this](Machine& mm) {
         if (chain_.running && chain_.resume == 0x7C2C) {
             step_chain(mm);
@@ -554,7 +586,20 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
         if (!active_ || p2_out_ || in_p2_)
             return;
         shop_p2_ = true;
-        start_chain(mm, 0x7C2C, {0x8FF2, 0x176E}, true, [this](Machine& m2) { shop_p2_ = false; });
+        if (p2_shop_done_) {
+            p2_shop_done_ = false;
+            start_chain(mm, 0x7C2C, {0x176E}, true, [this](Machine&) { shop_p2_ = false; });
+            return;
+        }
+        start_chain(mm, 0x7C2C, {0x8FF2, 0x176E}, true, [this](Machine&) { shop_p2_ = false; });
+    });
+    // The "Z" pick-up flashes the screen for 30 frames waiting on the frame counter ($41C). The second ship's handlers
+    // run with the interrupts masked, so the counter would never move: it is advanced here.
+    m.add_trap(0x496E, [this](Machine& mm) {
+        if (!active_ || !in_p2_ || in_long_)
+            return;
+        put16(0x41C, uint16_t(u16(0x41C) + 1));
+        mm.set_pc(0x4974);
     });
 
     // The first player lost the last ship. While the second one still plays, the first is simply out: no game over and
@@ -623,6 +668,7 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
         active_ = false;
         in_p2_ = false;
         p1_out_ = p2_out_ = false;
+        shop_p2_ = p2_shop_done_ = false;
         banner_pending_ = false;
         twins_.clear();
         chain_ = {};

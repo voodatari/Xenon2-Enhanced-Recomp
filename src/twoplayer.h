@@ -67,12 +67,13 @@ private:
     bool in_p2_ = false;     // the second player's variables are in place
     bool in_long_ = false;   // ... for a long call (the shop): the interrupts run and the stick is the live one
     bool shop_p2_ = false;
-    bool in_update_ = false; // inside a call of the update loop
-    bool ship_call_ = false; // ... and it is the second ship's own handler
+    bool p2_shop_done_ = false; // the second player's shop already ran inside the first player's loader session
+    bool in_update_ = false;    // inside a call of the update loop
+    bool ship_call_ = false;    // ... and it is the second ship's own handler
     bool drawing_p2_ = false;
     struct Chain {
         uint32_t resume = 0;
-        std::array<uint32_t, 4> list{};
+        std::array<uint32_t, 6> list{};
         int n = 0, i = 0;
         bool running = false, long_call = false;
         std::function<void(Machine&)> done;
