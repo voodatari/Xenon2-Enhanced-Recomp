@@ -231,6 +231,50 @@ Other facts:
 - **Edges.** A moved playfield leaves at most 1 line uncovered at the top or bottom. It keeps the step's own
   picture there. The top tile row has the gutter; the far layer has no data above line 0.
 
+### Pieces that do not move with their record
+
+A record's +`$20`/+`$24` is not always where its pieces are drawn. Measured on the replays (level 4, the wall cannons:
+update `$56D1C`, draw `$56F6A`), the pieces of one object move three different ways:
+
+- the 48 x 28 sprite of a cannon leaving the wall slides 6 px per step while the record moves the same;
+- the 16 x 16 tiles drawn with it (`$19B2`, `$19E2`, `$1A12`, `$1A42` = one tile in the four planes) hide the sprite behind
+  the wall: they stay where they are, so moving them with the record made them slide and jump back at every step;
+- the record is in world coordinates, so on screen the whole object also scrolls one pixel per step that the record
+  does not show.
+
+`Interpolator::measure_parts` therefore measures each piece: a piece that draws the same graphic (routine, plane, source
+pointers, size) in both steps is matched with its partner, the one whose movement is closest to the record's (at most 8 px
+off), and moves as measured. Pieces without a partner (another animation frame, a piece that appears or vanishes) follow the
+record plus the offset all the matched pieces show beyond it on an axis where they agree (the scroll). Across the replays
+of levels 1, 2, 3 and 5 the picture is identical to before; only the level 4 cannons change. Other handlers whose parts differ
+from the record were looked for in every replay with the same measure: none.
+
+Test switches for this (environment variables, never set by the game; need `--modern interp`): `X2_SHOT_SEQ` (see
+`two-ships.md`) renders the presented pictures of a range of frames, repeatable run to run in `--headless`;
+`X2_STEP_LOG=first:last:file` writes the draw list of the steps swapped in in that range (`write_step_log` format).
+
+### Big objects at the top of the screen
+
+A boss is drawn with the tile routine, in rows of 16 lines, and its top row starts above the screen buffer. Those blits
+are placed from their address so that they are measured like the others; left out, they would move with the record
+while the rest moves with the record plus the scroll, and a gap would open between rows. The game also draws only the
+rows that are on screen, so in the step before a row appears there is nothing to shift into view: that row is taken
+from the other step of the pair.
+
+### The player's wide beams
+
+The draw handler `$64A0` blits the two ends of a beam and fills the body between them with CPU writes (`$6522-$6637`),
+the same masks on every line (table `$663A`, five longs per width). The record holds the bottom line (+$24), the length
+(+$28) and the width index (+$42). A beam grows 32 lines per step out of the ship, and from 65 lines on it has a lower
+end and flies at 32 lines per step. The interpolator moves each end as that end moves and fills the body between the
+interpolated ends; the captured body writes are not replayed. In the step where a beam leaves the ship, its lower end
+is taken from the next step, the first one that draws it.
+
+### Stars and their drawn line
+
+A star's position has a sub-line part (accumulator / $180) but it is drawn on a whole line. Its displacement is measured
+from the drawn line, `frac + f * d`: with `f * d` alone the star falls back to its drawn line at every step.
+
 ### Limits found
 
 - **Animation frames switch at the midpoint.** The object's gfx pointer changes per step, so this is the

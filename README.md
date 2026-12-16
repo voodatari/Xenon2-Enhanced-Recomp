@@ -9,6 +9,15 @@ recompilation, with **two real players at once**, the least input lag we could g
 Bomb the Bass *Megablast* soundtrack if you own it. It needs **your own copy of the Amiga disks** and a graphics
 card with Vulkan 1.1. This repository contains no data of the game.
 
+| | |
+|:---:|:---:|
+| ![Level 1, extended to 16:9](docs/images/gameplay.png) | ![The boss of level 1](docs/images/boss.png) |
+| Level 1, with the scenery extended to 16:9 | The boss of level 1 |
+| ![The shop](docs/images/shop.png) | ![The title sequence](docs/images/title.png) |
+| The shop | The title sequence, with the own starfield |
+
+![The options menu](docs/images/menu.png)
+
 ## Credit: where this comes from
 
 This project **starts from [xenon2-recomp](https://github.com/RetroRejuvenation/xenon2-recomp)** by RetroRejuvenation
@@ -19,6 +28,8 @@ that work. `docs/PROVENANCE.md` records, file by file, what in that code came fr
 
 What this version changes, and why:
 
+- **No hiccups, no judder.** Scroll and ships advance by the same amount at every refresh of the monitor, with the
+  presentation clock brought over from our port of *Gods* (see [No hiccups, no judder](#no-hiccups-no-judder)).
 - **Less latency.** Input is read as late as possible and the picture is shown on the next refresh of the monitor
   (see [Latency](#latency)).
 - **A better interface.** A new menu (keyboard, mouse and gamepad), profiles, a resolution selector, shaders,
@@ -53,6 +64,33 @@ accessories and shots; its explosions keep the game's colours.
 
 How it is built: [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md).
 
+### No hiccups, no judder
+
+With interpolation on, the game scrolls as one continuous movement: no frame repeated every now and then, no
+speeding up and slowing down, no small jumps. The presentation clock comes from the routines we wrote for our native
+port of **Gods** (also by the Bitmap Brothers). How it is done:
+
+1. **The problem.** The Amiga draws to a 50 Hz PAL rhythm and your monitor refreshes at 60, 120 or 144 Hz. Show the
+   last finished frame at each refresh and some frames stay on screen longer than others: that is judder. Pace the
+   game with the sound card instead and you get the other half, because audio devices ask for samples in bursts: the
+   scroll speeds up and slows down.
+2. **The monitor is measured.** The program times the real vertical syncs and takes the median interval, so it knows
+   the true refresh period (a "60 Hz" screen is rarely 60.000) and when the next picture will actually be seen.
+3. **One virtual clock, locked to that.** It advances in exact multiples of the measured period and leans only slowly
+   (5 % of the error) towards the system clock. A thread that wakes up 2 ms late does not move the picture 2 ms.
+4. **That clock drives both things at once:** how many frames of the game are emulated, and which instant of the game
+   is drawn. The time shown is a straight line, so every refresh moves the picture by the same amount.
+5. **The picture is drawn for that exact instant.** Scroll, sprites, stars, beams and the pieces of big objects are
+   placed between two steps of the game, with sub-pixel positions. The game's logic is untouched and runs at its own
+   speed.
+6. **Sound follows, it does not lead.** The audio queue is kept at its target by bending the speed by at most 0.2 %,
+   which nobody can see or hear, instead of letting the sound card decide when a frame runs.
+7. **A real stall is not "caught up".** If the system freezes for more than six refreshes (a window drag, a disk hitch),
+   the clock starts again from there; there is no burst of fast-forward afterwards.
+
+With **Low input latency** on (the default), the display itself clocks the emulation on the same measured grid: for
+each refresh the game is run up to the moment that picture will be seen, reading the stick just before.
+
 ### Latency
 
 Everything that costs input lag can be switched, and a first run starts with the choices that cost least (they are
@@ -86,14 +124,26 @@ title tune, made for this project) is included.
   effects), *Amiga Original* (as the Amiga did it) and *Custom*. The profile you leave is the one that opens next time.
 - **Video**: 16:9 extension of the scenery (repeat or mirror edges), fullscreen **resolution selector** (16:9 modes at
   60 Hz), eight output shaders (scanlines, CRT variants), smooth font gradient with more colours, zoom of the logos
-  exact on the original pixel grid, and an **own starfield** for the menus and banners that follows that grid.
+  exact on the original pixel grid, an **own starfield** for the menus and banners that follows that grid, and the
+  shop's animations blended at the monitor's rate.
 - **Sound**: 16 effect voices, positional sound, room reverb, "protect music" (the tune keeps its voices), Amiga output
   filters, separate volumes.
-- **Gameplay options**: autofire, original ship inertia, extra credits, a god mode and **infinite money** (cheats,
-  off by default).
+- **Gameplay options**: autofire, original ship inertia, extra credits, a god mode, **infinite money** and a choice of
+  **starting level** (cheats, off by default).
 - **Gamepads** with button mapping and an image of the pad; keys can be reassigned.
 - **Disk formats**: ADF, IPF, DMS, ZIP, LHA, flux images (SCP, KryoFlux, HFE) and several single-disk releases. The
   importer also reads the **CDTV release**; this program plays the disk version, the CDTV code is kept for later.
+
+## Bugs found along the way
+
+- **In Xenon 2 itself (1989):** selling or replacing a weapon leaves a pointer to the game's "draw nothing" routine
+  where a link to another record used to be, and the weapon clean-up then writes a zero over that routine. It could
+  break the game while loading the next level. Fixed here.
+- **In xenon2-recomp, the port we started from** (all three in its interpolation): the background stars stepped
+  backwards a little at every step, the body of the wide beams was not interpolated and jumped 32 pixels at a time, and
+  the tiles of the level 4 wall cannons slid and jumped back. Fixed here.
+
+Causes, addresses and fixes: [`docs/bugs-found.md`](docs/bugs-found.md).
 
 ## How to play
 
@@ -136,6 +186,7 @@ of any automatic check. See `tests/replays/README.md`.
 | [`docs/re-notes/`](docs/re-notes/README.md) | Notes on the game (disk layout, code, sound, timing) and on how this program reproduces it |
 | [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md) | How the second player is made |
 | [`docs/PROVENANCE.md`](docs/PROVENANCE.md) | What the code came from, file by file |
+| [`docs/bugs-found.md`](docs/bugs-found.md) | Bugs of the original game and of the original port, with their causes |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed |
 | [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | Components and licences |
 

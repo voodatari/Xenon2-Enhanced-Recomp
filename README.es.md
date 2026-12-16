@@ -9,6 +9,15 @@ recompilación estática, con **dos jugadores reales a la vez**, el menor retard
 conseguir, un menú nuevo y la banda sonora *Megablast* de Bomb the Bass si la tienes. Necesita **tu propia copia de los
 discos de Amiga** y una tarjeta gráfica con Vulkan 1.1. Este repositorio no contiene datos del juego.
 
+| | |
+|:---:|:---:|
+| ![Nivel 1, ampliado a 16:9](docs/images/gameplay.png) | ![El jefe del nivel 1](docs/images/boss.png) |
+| Nivel 1, con el escenario ampliado a 16:9 | El jefe del nivel 1 |
+| ![La tienda](docs/images/shop.png) | ![La secuencia de título](docs/images/title.png) |
+| La tienda | La secuencia de título, con el campo de estrellas propio |
+
+![El menú de opciones](docs/images/menu.es.png)
+
 ## Créditos: de dónde viene
 
 Este proyecto **parte de [xenon2-recomp](https://github.com/RetroRejuvenation/xenon2-recomp)**, de RetroRejuvenation y
@@ -20,6 +29,8 @@ otros proyectos.
 
 Qué cambia esta versión y para qué:
 
+- **Sin tirones ni judder.** El scroll y las naves avanzan lo mismo en cada refresco del monitor, con el reloj de
+  presentación que traemos de nuestro port de *Gods* (véase [Sin tirones ni judder](#sin-tirones-ni-judder)).
 - **Menos retardo.** La entrada se lee lo más tarde posible y la imagen sale en el siguiente refresco del monitor
   (véase [Retardo](#retardo)).
 - **Mejor interfaz.** Menú nuevo (teclado, ratón y mando), perfiles, selector de resolución, shaders, controles para
@@ -55,6 +66,35 @@ acompañantes, accesorios y disparos; sus explosiones conservan los colores del 
 
 Cómo está hecho: [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md).
 
+### Sin tirones ni judder
+
+Con la interpolación activada, el juego se mueve de forma continua: ni un fotograma repetido de vez en cuando, ni
+acelerones y frenazos, ni saltitos. El reloj de presentación viene de las rutinas que escribimos para nuestro port
+nativo de **Gods** (también de los Bitmap Brothers). Cómo se consigue:
+
+1. **El problema.** El Amiga dibuja al ritmo PAL de 50 Hz y tu monitor refresca a 60, 120 o 144 Hz. Si en cada refresco
+   enseñas el último fotograma terminado, unos se quedan en pantalla más que otros: eso es el judder. Y si marcas el
+   paso con la tarjeta de sonido tienes la otra mitad del problema, porque el audio pide muestras a ráfagas: el scroll
+   acelera y frena.
+2. **Se mide el monitor.** El programa cronometra los sincronismos verticales reales y toma la mediana, así que conoce
+   el periodo de refresco verdadero (una pantalla «de 60 Hz» rara vez va a 60,000) y cuándo se va a ver la siguiente
+   imagen.
+3. **Un solo reloj virtual, enganchado a ese periodo.** Avanza en múltiplos exactos del periodo medido y solo se acerca
+   poco a poco (un 5 % del error) al reloj del sistema. Si Windows nos despierta 2 ms tarde, la imagen no se mueve 2 ms.
+4. **Ese reloj manda en las dos cosas a la vez:** cuántos fotogramas del juego se emulan y qué instante del juego se
+   dibuja. El tiempo mostrado es una línea recta, así que en cada refresco la imagen avanza lo mismo.
+5. **La imagen se dibuja para ese instante exacto.** Scroll, sprites, estrellas, rayos y las piezas de los objetos
+   grandes se colocan entre dos pasos del juego, con posiciones por debajo del píxel. La lógica del juego no se toca y
+   va a su velocidad.
+6. **El sonido sigue, no manda.** La cola de audio se mantiene en su punto variando la velocidad un 0,2 % como mucho,
+   que ni se ve ni se oye, en vez de dejar que la tarjeta de sonido decida cuándo corre un fotograma.
+7. **Un parón de verdad no se «recupera».** Si el sistema se para más de seis refrescos (arrastrar la ventana, un tirón
+   del disco), el reloj vuelve a empezar desde ahí; no hay después una ráfaga a cámara rápida.
+
+Con **Baja latencia de entrada** activada (viene así), es la propia pantalla la que marca el paso de la emulación sobre
+la misma rejilla medida: para cada refresco se ejecuta el juego hasta el momento en que esa imagen se va a ver, leyendo
+el mando justo antes.
+
 ### Retardo
 
 Todo lo que añade retardo de control se puede ajustar, y el primer arranque empieza con las opciones que menos cuestan
@@ -89,16 +129,27 @@ que sus logos coincidan con la música. Elegir *Amiga* a mano mantiene la músic
   sales es el que se abre la vez siguiente.
 - **Vídeo**: extensión a 16:9 del escenario (repetir o reflejar los bordes), **selector de resolución** a pantalla
   completa (modos 16:9 a 60 Hz), ocho shaders de salida (scanlines, variantes CRT), degradado de letra suave con más
-  colores, zoom de los logotipos exacto en la rejilla original de píxeles y un **campo de estrellas propio** para menús y
-  carteles que sigue esa rejilla.
+  colores, zoom de los logotipos exacto en la rejilla original de píxeles, un **campo de estrellas propio** para menús y
+  carteles que sigue esa rejilla y las animaciones de la tienda fundidas a la frecuencia del monitor.
 - **Sonido**: 16 voces de efectos, sonido posicional, reverberación de sala, «proteger la música» (la melodía conserva
   sus voces), filtros de salida del Amiga y volúmenes separados.
-- **Opciones de juego**: disparo automático, inercia original de la nave, créditos extra, modo dios y **dinero
-  infinito** (trampas, desactivadas por defecto).
+- **Opciones de juego**: disparo automático, inercia original de la nave, créditos extra, modo dios, **dinero
+  infinito** y elección del **nivel de comienzo** (trampas, desactivadas por defecto).
 - **Mandos** con asignación de botones y una imagen del mando; las teclas se pueden cambiar.
 - **Formatos de disco**: ADF, IPF, DMS, ZIP, LHA, imágenes de flujo magnético (SCP, KryoFlux, HFE) y varias ediciones de
   un solo disco. El importador también lee la **edición CDTV**; este programa juega la versión de disco y el código del
   CDTV se conserva para más adelante.
+
+## Bugs encontrados por el camino
+
+- **En el propio Xenon 2 (1989):** al vender o sustituir un arma queda, donde había un enlace a otro registro, un
+  puntero a la rutina de «no dibujar nada» del juego, y la limpieza de armas escribe después un cero encima de esa
+  rutina. Podía romper el juego al cargar el nivel siguiente. Arreglado aquí.
+- **En xenon2-recomp, el port del que partimos** (los tres en su interpolación): las estrellas del fondo retrocedían un
+  poco en cada paso, el cuerpo de los rayos anchos no se interpolaba y saltaba 32 píxeles de golpe, y los tiles de los
+  cañones de pared del nivel 4 se deslizaban y volvían atrás de un salto. Arreglados aquí.
+
+Causas, direcciones y arreglos (en inglés): [`docs/bugs-found.md`](docs/bugs-found.md).
 
 ## Cómo jugar
 
@@ -142,6 +193,7 @@ forman parte de ninguna comprobación automática. Véase `tests/replays/README.
 | [`docs/re-notes/`](docs/re-notes/README.md) | Notas del juego (disposición de los discos, código, sonido, tiempos) y de cómo lo reproduce este programa |
 | [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md) | Cómo se hace el segundo jugador |
 | [`docs/PROVENANCE.md`](docs/PROVENANCE.md) | De dónde viene el código, archivo por archivo |
+| [`docs/bugs-found.md`](docs/bugs-found.md) | Bugs del juego original y del port original, con sus causas |
 | [`CHANGELOG.md`](CHANGELOG.md) | Qué ha cambiado |
 | [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | Componentes y licencias |
 

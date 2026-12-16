@@ -8,6 +8,11 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
+First release of this fork. Bugs of the original game and of the port it started from are described in
+`docs/bugs-found.md`.
+
 - The game's code is translated and compiled on the player's computer with a bundled Zig and Python; no interpreter is shipped.
 - The original intro of disk 1 runs before the game; a fire press skips it.
 - New menu with a Profiles tab (Amiga Enhanced, Amiga Original, Custom), titled sections, adjustable background opacity,
@@ -36,6 +41,11 @@ This project contains no game data. See `README.md` for the legal position.
   released power-ups themselves are not doubled.
 - Two ships: the second player's shop opens right after the first player's, with no starfield or loading text between them.
 - Two ships: collecting the "Z" pick-up (it destroys every enemy) no longer hangs the game when the second player takes it.
+- Fixed a bug of the original game that could stop it with "A part of the game still needs translating": removing the
+  weapons for a new level cleared the word behind a sold or replaced weapon's link, which is the game's "draw nothing"
+  routine (seen when loading level 2 after the shop).
+- Two ships: the second player's shop also follows the first one's directly in the shop after a boss.
+- With interpolation on, the shop's animations are blended between the game's pictures (it draws about 17 a second).
 - Controls tab: the keys of both players (player 1 on Amiga port 2, player 2 on port 1) can be set; each pair of
   sections lists its own up, down, left, right and fire.
 - New assist **Infinite money** (Gameplay tab and RecompLauncher): the money of both players stays full (99999). A cheat, off by default.
@@ -54,6 +64,19 @@ This project contains no game data. See `README.md` for the legal position.
   emulation and the time shown, so the picture advances by the same amount at every refresh (speed varies by 0.1 %).
 - Reverb has two settings, off and on; on includes the ship's own shots (the former "shots" setting reads as on).
 - The intro runs at a native 60 fps with its own zoom and starfield; its speed factor (`music/introspeed.txt`) keeps it in step with the music.
+- Cheats: a starting level for the next new game (Gameplay > Assists).
+- Experimental: "Pixel grid in gameplay" (Video > Motion) keeps the interpolated motion in whole pixels of the original
+  picture, as the Native zoom does.
+- Interpolation: no more flickering black lines across big objects made of tiles (the boss of level 1) while they move
+  up or down.
+- Interpolation: the player's wide beams move smoothly. The game blits their two ends and fills the body with CPU
+  writes, which were replayed in place, so the body jumped 32 pixels once per step.
+- Interpolation: the stars no longer fall back a fraction of a pixel at every step. They are now placed at their
+  sub-pixel position instead of on the line the game rounded them to.
+- Interpolation: the pieces of an object that do not move with its record are moved as they move. In level 4 the big
+  wall cannons slide their sprite out of the wall while the tiles that hide it stay in place, and scroll one pixel per
+  step without the record showing it; the tiles no longer slide and jump back, and the cannon scrolls smoothly
+  (`docs/re-notes/modernisation-design.md`).
 - Removed: asset packs, the launcher window, 4:3 aspect, surround, HD status panel, output filters, integer scaling,
   CRT curvature, window scale, keyboard grab, the open-data-folder option.
 
