@@ -51,6 +51,8 @@
   <s id="god">Infinite energy</s>
   <s id="two_ships">Two players at once</s>
   <s id="infinite_money">Infinite money</s>
+  <s id="start_level">Starting level</s>
+  <s id="pixel_grid">Pixel grid in gameplay (experimental)</s>
   <s id="section_player1">Player 1 keyboard</s>
   <s id="section_player2">Player 2 keyboard</s>
   <s id="section_pad">Gamepad</s>
@@ -129,6 +131,8 @@
   <s id="help_credits">Set the credits available when starting a new game.</s>
   <s id="help_two_ships">"2 PLAYER GAME" puts a second ship on screen (stick on port 1: W A S D and Left Shift, or a second pad). Each player has their own score, money, weapons and shop, one after the other.</s>
   <s id="help_god">Keep the ship's energy full. This marks the run as assisted.</s>
+  <s id="help_start_level">The level the next new game starts in. This marks the run as assisted.</s>
+  <s id="help_pixel_grid">The game still moves on every refresh, but only in whole pixels of the original picture, like the Native zoom. An experiment.</s>
   <s id="help_infinite_money">Keep the money of both players full, so the shop never runs short. This marks the run as assisted.</s>
   <s id="help_key0">Assign the keyboard key for up.</s>
   <s id="help_key1">Assign the keyboard key for down.</s>

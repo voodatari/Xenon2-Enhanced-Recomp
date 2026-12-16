@@ -30,8 +30,13 @@ int wrap192(int d) {
     return d;
 }
 
+// How far a star is below the line it is drawn on: its position has a sub-line part, its picture does not.
+float star_frac(const Step& s, int j) {
+    return float(s.stars[size_t(3 * j + 2)]) / 384.0f;
+}
+
 float star_line(const Step& s, int j) {
-    return float(s.stars[size_t(3 * j)] / kLineBytes) + float(s.stars[size_t(3 * j + 2)]) / 384.0f;
+    return float(s.stars[size_t(3 * j)] / kLineBytes) + star_frac(s, j);
 }
 
 int signed_line(const Step& s, uint32_t addr) {
@@ -230,6 +235,147 @@ bool Interpolator::gameplay(const Step& s) {
     return false;
 }
 
+// The movement a -> b of each piece (blit) of the objects that move. The game does not move all the pieces of an
+// object with its record: some are drawn at fixed places while the record moves (the tiles that hide a shot leaving
+// the wall), some at the record's world position, which scrolls without the record changing, some slide on their own
+// (a burst leaving a cannon). A piece that draws the same graphic (same routine, plane, source and size) in both steps
+// is matched with its partner, the one whose movement is closest to the record's, and moves as it measured. The pieces
+// without a partner (another animation frame, a piece that appears or vanishes) follow the record plus the offset
+// every matched piece shows beyond it on an axis where they all agree (the scroll). A partner more than kMaxSlide
+// from where the record says is no partner.
+void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) const {
+    constexpr float kMaxSlide = 8.0f;
+    // Where a piece is drawn. The top row of a big object starts above the screen buffer, so its blits are placed
+    // from their address: left out, that row would move differently from the rest and a gap would open under it.
+    struct Place {
+        int x, y, plane;
+    };
+    const auto place_of = [](const Step& s, const BlitCmd& c, Place& at) {
+        if (c.buffer == 0) {
+            at = {c.x, c.y, c.plane};
+            return true;
+        }
+        const int64_t off = int64_t(c.dpt) - int64_t(s.draw_buf);
+        constexpr int64_t kAbove = int64_t(kGutterLines + 64) * kLineBytes;
+        if (off >= 0 || off < -kAbove)
+            return false;
+        const int in_line = int((off + kAbove) % kLineBytes);
+        at = {(in_line % int(kRowBytes) & ~1) * 8 + c.ash(), signed_line(s, c.dpt), in_line / int(kRowBytes)};
+        return true;
+    };
+    const auto pieces = [&](const Step& s) {
+        std::unordered_map<uint32_t, std::vector<uint32_t>> m;
+        Place at;
+        for (uint32_t i = 0; i < s.blits.size(); ++i)
+            if (s.blits[i].obj && place_of(s, s.blits[i], at))
+                m[s.blits[i].obj].push_back(i);
+        return m;
+    };
+    const auto in_a = pieces(a), in_b = pieces(b);
+    mo.part_a.assign(a.blits.size(), {});
+    mo.part_b.assign(b.blits.size(), {});
+    const auto same_graphic = [](const BlitCmd& p, const BlitCmd& q) {
+        return p.pc == q.pc && p.apt == q.apt && p.bpt == q.bpt && p.w == q.w && p.h == q.h;
+    };
+    for (const auto& [record, move] : mo.objects) {
+        const auto pa = in_a.find(record), pb = in_b.find(record);
+        if (pa == in_a.end() || pb == in_b.end())
+            continue;
+        const std::vector<uint32_t>&A = pa->second, &B = pb->second;
+        std::vector<int> partner(A.size(), -1);
+        std::vector<char> taken(B.size(), 0);
+        bool common[2] = {true, true}, any = false;
+        float offset[2] = {0, 0};
+        for (size_t i = 0; i < A.size(); ++i) {
+            const BlitCmd& p = a.blits[A[i]];
+            Place pp, qp;
+            place_of(a, p, pp);
+            float best = 1e9f;
+            for (size_t j = 0; j < B.size(); ++j) {
+                const BlitCmd& q = b.blits[B[j]];
+                if (taken[j] || !same_graphic(p, q))
+                    continue;
+                place_of(b, q, qp);
+                if (qp.plane != pp.plane)
+                    continue;
+                const float ex = float(qp.x - pp.x) - move[0], ey = float(qp.y - pp.y) - move[1];
+                if (std::fabs(ex) > kMaxSlide || std::fabs(ey) > kMaxSlide)
+                    continue;
+                const float cost = std::fabs(ex) + std::fabs(ey);
+                if (cost < best) {
+                    best = cost;
+                    partner[i] = int(j);
+                }
+            }
+            if (partner[i] < 0)
+                continue;
+            taken[size_t(partner[i])] = 1;
+            place_of(b, b.blits[B[size_t(partner[i])]], qp);
+            const float extra[2] = {float(qp.x - pp.x) - move[0], float(qp.y - pp.y) - move[1]};
+            for (int axis = 0; axis < 2; ++axis) {
+                if (!any)
+                    offset[axis] = extra[axis];
+                else if (offset[axis] != extra[axis])
+                    common[axis] = false;
+            }
+            any = true;
+        }
+        if (!any)
+            continue;
+        const float rest[2] = {move[0] + (common[0] ? offset[0] : 0.0f), move[1] + (common[1] ? offset[1] : 0.0f)};
+        std::vector<char> used_b(B.size(), 0);
+        for (size_t i = 0; i < A.size(); ++i) {
+            if (partner[i] < 0) {
+                mo.part_a[A[i]] = {true, rest[0], rest[1], true};
+                continue;
+            }
+            Place p, q;
+            place_of(a, a.blits[A[i]], p);
+            place_of(b, b.blits[B[size_t(partner[i])]], q);
+            const PairMotion::PartMove m{true, float(q.x - p.x), float(q.y - p.y)};
+            mo.part_a[A[i]] = m;
+            mo.part_b[B[size_t(partner[i])]] = m;
+            used_b[size_t(partner[i])] = 1;
+        }
+        for (size_t j = 0; j < B.size(); ++j)
+            if (!used_b[j])
+                mo.part_b[B[j]] = {true, rest[0], rest[1], true};
+    }
+}
+
+// The movement of the player's wide beams. A beam first grows upwards out of the ship (its record stays, its length
+// grows) and then flies off (both ends move), 32 lines per step either way.
+void Interpolator::measure_beams(const Step& a, const Step& b, PairMotion& mo) const {
+    constexpr float kSpeed = 32.0f;
+    constexpr int kFull = 65; // from this length the game draws the lower end too, and the beam flies
+    const uint32_t draw = a.layout->beam_draw;
+    if (!draw)
+        return;
+    std::unordered_map<uint32_t, const ObjectSnap*> in_a;
+    for (const ObjectSnap& o : a.objects)
+        if (o.draw == draw)
+            in_a[o.addr] = &o;
+    for (const ObjectSnap& o : b.objects) {
+        if (o.draw != draw)
+            continue;
+        const auto it = in_a.find(o.addr);
+        if (it != in_a.end()) {
+            const ObjectSnap& p = *it->second;
+            const PairMotion::BeamMove m{float(o.x - p.x), float((o.y - o.length) - (p.y - p.length)),
+                                         float(o.y - p.y)};
+            // the same beam flies on; anything else is a new beam in a reused record
+            if (p.update == o.update && m.top <= 0 && m.bottom <= 0 && m.top >= -48 && m.bottom >= -48) {
+                mo.beams_a[o.addr] = mo.beams_b[o.addr] = m;
+                in_a.erase(it);
+                continue;
+            }
+        }
+        mo.beams_b[o.addr] = {0, -float(std::min(int(o.length), int(kSpeed))), o.length >= kFull ? -kSpeed : 0.0f};
+    }
+    for (const auto& [addr, p] : in_a)
+        mo.beams_a[addr] = {0, -kSpeed, p->length >= kFull ? -kSpeed : 0.0f};
+}
+
 PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) const {
     PairMotion mo;
     if (!gameplay(a) || !gameplay(b)) {
@@ -320,6 +466,8 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
         mo.objects.clear();
         return mo;
     }
+    measure_parts(a, b, mo);
+    measure_beams(a, b, mo);
 
     // Stars: continuous line position, wrapping at line 192.
     for (int j = 0; j < kStars; ++j) {
@@ -475,15 +623,45 @@ void Interpolator::replay_write(const Step& s, const CpuWrite& w, int ox, int oy
     }
 }
 
+void Interpolator::draw_body(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const {
+    const int S = opt.scale;
+    const Body& b = bodies_[size_t(c.body)];
+    const int ya = std::max({b.top[pass], y0, kGutterLines * S}),
+              yb = std::min({b.bottom[pass], y1, (kGutterLines + kPlayfieldLines) * S});
+    const int word = b.left & ~15, shift = b.left & 15;
+    uint32_t m[5];
+    for (int k = 0; k < 5; ++k)
+        m[k] = shift ? b.masks[size_t(k)] >> shift | b.masks[size_t(k)] << (32 - shift) : b.masks[size_t(k)];
+    for (int i = 0; i < 32; ++i) {
+        const uint32_t bit = 0x80000000u >> i;
+        uint8_t ink = 0;
+        for (int p = 0; p < kPlanes; ++p)
+            if (m[p + 1] & bit)
+                ink |= uint8_t(1 << p);
+        const uint8_t keep = m[0] & bit ? 15 : 0;
+        if ((keep == 15 && !ink) || word + i < 0 || word + i >= kWidth)
+            continue;
+        const int X0 = (word + i) * S + b.x[pass], xa = std::max(X0, 0), xb = std::min(X0 + S, w_);
+        for (int Y = ya; Y < yb; ++Y)
+            for (int X = xa; X < xb; ++X) {
+                const size_t at = size_t(Y) * size_t(w_) + size_t(X);
+                cv[at] = uint8_t((cv[at] & keep) | ink | c.layer);
+                wp[at] = c.w;
+            }
+    }
+}
+
 void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from_a, ShipInput ship) {
     const int S = opt.scale;
     // Motion of the far layer at this t, relative to this step's own position.
     const float t = from_a ? f : 1.0f + f;
     const float far = mo.far_from + (mo.far_to - mo.far_from) * t - (from_a ? 0.0f : float(mo.far_step));
     auto px = [&](float d) { return int(std::lround(d * float(S))); };
+    // On the pixel grid a displacement is whole Amiga pixels; halves round the same way from either step.
+    auto snap = [&](float d) { return opt.grid ? std::floor(d + 0.5f) : d; };
     // The place of a command: whole canvas pixels, and what is left over goes to the second pass as a weight.
     auto place = [&](Cmd& c, float dx, float dy) {
-        const float rx = dx * float(S), ry = dy * float(S);
+        const float rx = snap(dx) * float(S), ry = snap(dy) * float(S);
         const float fxw = std::floor(rx), fyw = std::floor(ry);
         int wx = int(std::lround((rx - fxw) * 128.0f)), wy = int(std::lround((ry - fyw) * 128.0f));
         c.ox = int(fxw) + (wx >= 128 ? 1 : 0);
@@ -518,7 +696,38 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         if (s.stars[size_t(3 * j + 1)])
             star_at[uint32_t(s.stars[size_t(3 * j)])] = j;
 
+    const std::vector<PairMotion::PartMove>& parts = from_a ? mo.part_a : mo.part_b;
+    const std::vector<PairMotion::PartMove>& other_parts = from_a ? mo.part_b : mo.part_a;
+    // A big object made of tiles gains and loses rows at the top of the screen as it moves, and the game only draws
+    // the rows that are on screen in each step. Moving this step's rows would leave the background showing where only
+    // the other step has a row, so that row is taken from there.
+    const auto edge_rows = [&](uint32_t obj) {
+        if (!other_)
+            return;
+        for (uint32_t i = 0; i < other_->blits.size() && i < other_parts.size(); ++i) {
+            const BlitCmd& t = other_->blits[i];
+            const PairMotion::PartMove& m = other_parts[i];
+            if (t.obj != obj || !m.alone || m.dy == 0 || !s.layout->tile_pc(t.pc) || signed_line(*other_, t.dpt) >= 3)
+                continue;
+            Cmd c{true, false, uint8_t(int(layer_of(t, *s.layout)) << 4), 0, 0, false, false, 0, i, -1, other_};
+            const float g = from_a ? f - 1.0f : f + 1.0f;
+            place(c, g * m.dx, g * m.dy);
+            cmds_.push_back(c);
+        }
+    };
+    const auto& beams = from_a ? mo.beams_a : mo.beams_b;
+    const auto beam_of = [&](uint32_t obj) -> const ObjectSnap* {
+        if (!obj || beams.find(obj) == beams.end())
+            return nullptr;
+        for (const ObjectSnap& o : s.objects)
+            if (o.addr == obj && o.draw == s.layout->beam_draw && o.width < 3)
+                return &o;
+        return nullptr;
+    };
+    bodies_.clear();
+    std::vector<uint32_t> filled; // beams whose body has its command already
     size_t bi = 0, wi = 0;
+    uint32_t tiled = 0; // the object being replayed, once it has drawn a tile
     while (bi < s.blits.size() || wi < s.writes.size()) {
         bool blit = wi >= s.writes.size() || (bi < s.blits.size() && s.blits[bi].seq < s.writes[wi].seq);
         float dx = 0, dy = 0;
@@ -530,6 +739,16 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                     if (auto it = mo.objects.find(b.obj); it != mo.objects.end()) {
                         dx = f * it->second[0];
                         dy = f * it->second[1];
+                    }
+                    if (bi < parts.size() && parts[bi].set) { // the piece's own movement
+                        dx = f * parts[bi].dx;
+                        dy = f * parts[bi].dy;
+                    }
+                    if (const ObjectSnap* beam = beam_of(b.obj)) { // each end of a beam moves as that end
+                        const PairMotion::BeamMove& m = beams.at(b.obj);
+                        const bool lower = beam->length >= 65 && b.y > beam->y - beam->length / 2;
+                        dx = f * m.dx;
+                        dy = f * (lower ? m.bottom : m.top);
                     }
                     if (ship.object && b.obj == ship.object) {
                         shifted_ship |= px(dx + ship_dx) != px(dx) || px(dy + ship_dy) != px(dy);
@@ -552,16 +771,78 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             if (layer == Layer::Far || layer == Layer::Tiles)
                 weight_[int(layer)] = c.w;
             cmds_.push_back(c);
+            if (b.obj) {
+                if (s.layout->tile_pc(b.pc))
+                    tiled = b.obj;
+                if (tiled == b.obj && (bi == s.blits.size() || s.blits[bi].obj != b.obj)) { // the object is complete
+                    edge_rows(b.obj);
+                    tiled = 0;
+                }
+            }
         } else {
             const CpuWrite& w = s.writes[wi];
+            if (const ObjectSnap* beam = w.buffer == 0 ? beam_of(w.obj) : nullptr) {
+                // The body is one fill between the two ends, wherever they are now; its single writes are not replayed.
+                ++wi;
+                if (std::find(filled.begin(), filled.end(), w.obj) != filled.end())
+                    continue;
+                filled.push_back(w.obj);
+                const PairMotion::BeamMove& m = beams.at(w.obj);
+                const float x = snap(f * m.dx) * float(S);
+                const float top = (float(kGutterLines + beam->y - beam->length + 1) + snap(f * m.top)) * float(S);
+                const float bottom = (float(kGutterLines + beam->y + 1) + snap(f * m.bottom)) * float(S);
+                const auto part = [](float v) { return int(std::lround((v - std::floor(v)) * 128.0f)); };
+                int wx = part(x), wt = part(top), wb = part(bottom);
+                const int fx = int(std::floor(x)) + wx / 128, ft = int(std::floor(top)) + wt / 128,
+                          fb = int(std::floor(bottom)) + wb / 128;
+                wx &= 127, wt &= 127, wb &= 127;
+                Body body{{fx, fx + (wx > 0)},
+                          {ft, ft + (wt > 0)},
+                          {fb, fb + (wb > 0)},
+                          beam->x + 4 - 2 * int(beam->width),
+                          beam->body};
+                const int wy = wt ? wt : wb;
+                Cmd c{false,
+                      false,
+                      uint8_t(int(w.p2 ? Layer::Object2 : Layer::Object) << 4),
+                      0,
+                      0,
+                      wx > 0,
+                      wt > 0 || wb > 0,
+                      uint8_t(wx && wy ? (wx + wy + 1) / 2
+                              : wx     ? wx
+                                       : wy),
+                      0,
+                      int(bodies_.size())};
+                bodies_.push_back(body);
+                cmds_.push_back(c);
+                // A beam that leaves the ship during this step has no lower end yet: it is the one the next step
+                // draws.
+                if (from_a && other_ && beam->length < 65 && m.bottom < 0)
+                    for (uint32_t i = 0; i < other_->blits.size(); ++i) {
+                        const BlitCmd& end = other_->blits[i];
+                        if (end.obj != w.obj || end.buffer != 0)
+                            continue;
+                        const auto rec = std::find_if(other_->objects.begin(), other_->objects.end(),
+                                                      [&](const ObjectSnap& o) { return o.addr == w.obj; });
+                        if (rec == other_->objects.end() || rec->length < 65 || end.y <= rec->y - rec->length / 2)
+                            continue;
+                        Cmd cap{true, false, c.layer, 0, 0, false, false, 0, i, -1, other_};
+                        place(cap, f * m.dx, (f - 1.0f) * m.bottom);
+                        cmds_.push_back(cap);
+                    }
+                continue;
+            }
             bool star = s.layout->star_pc(w.pc);
             if (star && w.buffer == 0) {
                 uint32_t off = w.addr - s.draw_buf;
                 for (uint32_t back : {0u, 0x28u, 0x50u}) {
                     auto it = star_at.find(off - back);
                     if (it != star_at.end() && (s.stars[size_t(3 * it->second + 1)] & (w.value & ~w.old))) {
+                        // From the line it was drawn on to where the star really is at this time. Without the
+                        // sub-line part the star would fall back to its drawn line at every step.
                         if (mo.star_ok[size_t(it->second)])
-                            dy = f * mo.star_dy[size_t(it->second)];
+                            dy = star_frac(s, it->second) + f * mo.star_dy[size_t(it->second)];
                         break;
                     }
                 }
@@ -607,7 +888,8 @@ void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8
     };
     auto draw_blit = [&](const Cmd& c) {
         const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0);
-        replay_blit(s, s.blits[c.index], ox, oy, ox || oy, c.layer, y0, y1, cv, wp, c.w);
+        const Step& from = c.from ? *c.from : s;
+        replay_blit(from, from.blits[c.index], ox, oy, ox || oy, c.layer, y0, y1, cv, wp, c.w);
     };
     const bool extend = opt.wide > 0 && opt.extension != SceneryExtension::Off;
     if (extend) {
@@ -628,7 +910,9 @@ void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8
             snapshot(y0, y1, cv, snap); // the background before the first star or object
             snapped = true;
         }
-        if (c.blit)
+        if (c.body >= 0)
+            draw_body(c, pass, y0, y1, cv, wp);
+        else if (c.blit)
             draw_blit(c);
         else {
             const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0);
@@ -729,7 +1013,9 @@ void Interpolator::place_side_stars(const Step& s, const PairMotion& mo, float f
             while (bit > 0 && !(mask & (1u << bit)))
                 --bit;
             const int x = int(off % kRowBytes) * 8 + (15 - bit), line = int(off / kLineBytes);
-            const float dy = mo.ok && mo.star_ok[size_t(j)] ? f * mo.star_dy[size_t(j)] : 0.0f;
+            float dy = mo.ok && mo.star_ok[size_t(j)] ? star_frac(s, j) + f * mo.star_dy[size_t(j)] : 0.0f;
+            if (opt.grid)
+                dy = std::floor(dy + 0.5f);
             const auto c = colour_at.find(off);
             const int xs = (x * 7 + k * 53 + side * 31) % opt.wide;
             side_stars_[side].push_back({xs * S, (line + kGutterLines) * S + int(std::lround(dy * float(S))),
@@ -808,6 +1094,10 @@ void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const 
                 }
             }
         }
+        if (opt.grid) {
+            x_pos = std::floor(x_pos + 0.5);
+            y_pos = std::floor(y_pos + 0.5);
+        }
         const int left = int(std::lround(x_pos * scale)), top = int(std::lround(y_pos * scale));
         if (!bob.retired_at_side && left >= 0 && left + bob.width * scale <= w_)
             continue;
@@ -862,6 +1152,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     std::fill(std::begin(weight_), std::end(weight_), 0);
     const float f = from_a ? t : t - 1.0f;
     // Without motion the commands are replayed in place when the surround needs them.
+    other_ = from_a ? &b : &a;
     if (mo.ok)
         build(s, mo, f, from_a, ship);
     else if (opt.wide > 0)

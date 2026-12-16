@@ -50,6 +50,7 @@ struct Settings {
                                  // pixels, exact on every refresh)
     bool font_smooth = true;     // the menu font's gradient in steps of one pixel
     bool starfield = true;       // the host's own starfield (denser, with streaks) in the menu scenes
+    bool pixel_grid = false;     // experimental: interpolated gameplay moves in whole Amiga pixels, as the native zoom
     // Sound
     int volume = 100, music_volume = 100, sfx_volume = 100;
     std::string music =
@@ -70,6 +71,7 @@ struct Settings {
     int credits = 3;
     bool god_mode = false;       // cheat
     bool infinite_money = false; // cheat: both players' money is always full
+    int start_level = 1;         // cheat: the level a new game starts in, 1..5
 };
 
 enum class Profile { Enhanced, Original, Custom };

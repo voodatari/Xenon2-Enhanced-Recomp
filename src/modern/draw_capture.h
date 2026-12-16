@@ -68,7 +68,9 @@ struct CpuWrite {
     uint32_t seq = 0;
     uint32_t pc = 0, addr = 0, value = 0, old = 0; // old = chip contents before the write
     uint8_t size = 0;
-    int buffer = -1; // as BlitCmd::buffer
+    int buffer = -1;  // as BlitCmd::buffer
+    uint32_t obj = 0; // the object being drawn, for the writes of a beam's body (CaptureLayout::beam_pc); else 0
+    bool p2 = false;  // as BlitCmd::p2
 };
 
 // One live object record at the end of a step (list head pointers at $A88/$AEA/$B4C/$BAE/$C10, next link at
@@ -78,6 +80,11 @@ struct ObjectSnap {
     uint8_t list = 0;
     uint32_t update = 0, draw = 0, hit = 0, gfx = 0; // +2, +6, +$A, +$16
     int16_t x = 0, y = 0;                            // +$20, +$24
+    // A wide beam (draw == CaptureLayout::beam_draw): its length in lines (+$28), its width index (+$42) and the masks
+    // of its body for that width.
+    int16_t length = 0;
+    uint16_t width = 0;
+    std::array<uint32_t, 5> body{};
 };
 
 struct EdgeBob {

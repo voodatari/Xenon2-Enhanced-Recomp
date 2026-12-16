@@ -39,6 +39,12 @@ struct CaptureLayout {
     // (their recorded interpolated-picture goldens depend on it).
     bool star_writes_exact;
 
+    // The player's wide beam: its draw handler blits the two ends and fills the body between them with CPU writes, the
+    // same masks on every line. `beam_masks` is the table of those masks (five longs per beam width: the pixels kept,
+    // then the bits set in each plane), [beam_lo, beam_hi) the code that writes the body. 0 = not mapped.
+    uint32_t beam_draw, beam_masks, beam_lo, beam_hi;
+
+    bool beam_pc(uint32_t pc) const { return pc >= beam_lo && pc < beam_hi; }
     bool far_copy_pc(uint32_t pc) const { return pc == far_copy_a || pc == far_copy_b; }
     bool far_pc(uint32_t pc) const { return far_copy_pc(pc) || pc == far_clear; }
     bool tile_pc(uint32_t pc) const { return pc >= tile_lo && pc < tile_hi; }

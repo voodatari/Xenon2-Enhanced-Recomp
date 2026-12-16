@@ -185,6 +185,8 @@ bool parse_modern(const std::string& spec, Options& o) {
             o.present.zoom = x2::modern::ZoomMode::Smooth;
         else if (item == "zoom=native")
             o.present.zoom = x2::modern::ZoomMode::Native;
+        else if (item == "grid")
+            o.present.grid = true;
         else if (item == "extend=edge")
             o.present.extension = x2::modern::SceneryExtension::Repeat;
         else if (item == "extend=mirror")

@@ -219,8 +219,10 @@ void Menu::refresh() {
             }
             section("section_motion");
             toggle("interp", s.interp);
-            if (s.interp)
+            if (s.interp) {
                 number("quality", s.interp_scale, 1, 4, 1, "x");
+                toggle("pixel_grid", s.pixel_grid);
+            }
             select("zoom", s.zoom, {"original", "smooth", "native"});
             toggle("font_smooth", s.font_smooth);
             toggle("starfield", s.starfield);
@@ -268,6 +270,7 @@ void Menu::refresh() {
             number("credits", s.credits, 1, 9);
             toggle("god", s.god_mode);
             toggle("infinite_money", s.infinite_money);
+            number("start_level", s.start_level, 1, 5);
             break;
         case kControlsTab:
             // The two players' keys: the actions of Amiga port 2 (the first player) and of port 1 (the second one).

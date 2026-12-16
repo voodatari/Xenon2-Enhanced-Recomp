@@ -42,7 +42,8 @@ struct PresentOptions {
     SceneryExtension extension = SceneryExtension::Off;
     bool font_smooth = true; // the menu font's gradient in steps of one pixel (modernised menu scenes only)
     bool starfield =
-        true; // the host's own, denser starfield with streaks in the menu scenes (the game's stars when off)
+        true;          // the host's own, denser starfield with streaks in the menu scenes (the game's stars when off)
+    bool grid = false; // experimental: interpolated motion in whole Amiga pixels
     int render_threads = 0; // bands of one picture drawn in parallel (0: one per core, at most 8); the picture is the
                             // same for any number
 };
@@ -95,6 +96,8 @@ public:
     // step picture for tau, else faithful(front). With the surround it is (kFrameWidth + 2 wide()) * scale
     // wide; without interpolation its centre is the faithful frame exactly.
     Canvas at(double tau, const std::vector<uint8_t>& front, ShipInput ship = {});
+    // After each emulated frame of the game, with the frame it produced: the shop's pictures, which at() blends in time.
+    void observe(const Machine& m, const std::vector<uint8_t>& front);
     // The video model whose front frame `at()` is given (its indexed frame feeds the menu starfield and zoom); null:
     // none. The caller turns on Video::set_index_capture. `in_game` (the game has ships) allows the status panel.
     void set_index_source(const Video* v) { video_ = v; }
@@ -180,6 +183,15 @@ private:
     uint64_t menu_zoom_frames_ = 0;
     uint64_t native_zoom_frames_ = 0;
     uint64_t ready_zoom_frames_ = 0;
+    // The shop animates by whole pictures, a new one every three frames: the last ones, each with the frame it
+    // appeared at.
+    struct ShopPicture {
+        double time = 0;
+        std::vector<uint8_t> rgba;
+    };
+    std::vector<ShopPicture> shop_;
+    std::vector<uint8_t> shop_mix_;
+    Canvas shop_at(double tau);
     PresentOptions eff_;
     IntroZoom intro_;
     int intro_scale_ = 1;

@@ -44,6 +44,7 @@ void for_each_option(S& s, F&& f) {
     f.choice("zoom", s.zoom, {"original", "smooth", "native"});
     f("font_smooth", s.font_smooth);
     f("starfield", s.starfield);
+    f("pixel_grid", s.pixel_grid);
     f("volume", s.volume, 0, 100);
     f("music_volume", s.music_volume, 0, 100);
     f("sfx_volume", s.sfx_volume, 0, 100);
@@ -70,6 +71,7 @@ void for_each_option(S& s, F&& f) {
     f("credits", s.credits, 1, 9);
     f("god_mode", s.god_mode);
     f("infinite_money", s.infinite_money);
+    f("start_level", s.start_level, 1, 5);
 }
 
 std::string quote(const std::string& s) {

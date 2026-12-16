@@ -297,6 +297,25 @@ struct Session {
         }
         if (window())
             install_late_input();
+        // A bug of the game: a weapon that is sold or replaced is left with the "draw nothing" routine ($3130) where its
+        // link to another record was, and both removal routines clear the word behind that link ($5C74, $5CD6). When the
+        // objects are cleared before the record has gone (leaving the shop for the next level), that word is the
+        // routine's RTS: the 68000 then runs on into other code, and here there is no translation of what it has become.
+        if (build.canonical_layout)
+            for (const uint32_t at : {0x5C74u, 0x5CD6u})
+                m.add_trap(at, [at](x2::Machine& mm) {
+                    if (mm.areg(2) == 0x3130 && mm.read16(at) == 0x4252)
+                        mm.set_pc(at + 2);
+                });
+        // The starting level: a new game has set level 1 ($7844) and is about to load the level in $E04 ($7852); the
+        // digit at $8C41 is the level number it shows.
+        if (window() && build.canonical_layout)
+            m.add_trap(0x7852, [this](x2::Machine& mm) {
+                if (set.start_level <= 1 || mm.read16(0xE04) != 1)
+                    return;
+                mm.write16(0xE04, uint16_t(set.start_level));
+                mm.write8(0x8C41, uint8_t('0' + set.start_level));
+            });
         if (build.canonical_layout) {
             std::string why;
             if (!two.install(m, why))
@@ -399,6 +418,7 @@ struct Session {
             p.scale = set.interp_scale;
             p.font_smooth = set.font_smooth;
             p.starfield = set.starfield;
+            p.grid = set.pixel_grid;
             p.extension = set.extend == "edge"     ? x2::modern::SceneryExtension::Repeat
                           : set.extend == "mirror" ? x2::modern::SceneryExtension::Mirror
                                                    : x2::modern::SceneryExtension::Off;
@@ -465,7 +485,8 @@ struct Session {
         if (hooked) {
             apply_effects();
             if (before.extend != set.extend || before.interp != set.interp || before.interp_scale != set.interp_scale ||
-                before.zoom != set.zoom || before.font_smooth != set.font_smooth || before.starfield != set.starfield)
+                before.zoom != set.zoom || before.font_smooth != set.font_smooth || before.starfield != set.starfield ||
+                before.pixel_grid != set.pixel_grid)
                 configure_picture();
         }
     }
@@ -1106,8 +1127,10 @@ int run(Session& s) {
         m.run_frame();
         if (window)
             present_clock.frame_done(SDL_GetTicksNS(), double(m.frame)); // paces pictures without low latency
-        if (!s.in_intro)
+        if (!s.in_intro) {
             s.effects.after_frame();
+            s.presenter.observe(m, s.video.front());
+        }
         // The part of the intro that runs faster plays its music at the normal speed: some frames make no sound.
         bool sound = true;
         if (intro_rate != 1.0) {
@@ -1168,6 +1191,20 @@ int run(Session& s) {
                     std::snprintf(name, sizeof name, "%s_%05u_%u.png", prefix, f, k);
                     x2::write_image(name, rgba, c.w, c.h);
                 }
+        }
+        if (const char* lg = std::getenv("X2_STEP_LOG");
+            lg && s.presenter.interp()) { // test only: "first:last:file" draw lists of the steps swapped in then
+            static uint32_t logged = 0;
+            unsigned first = 0, last = 0;
+            char path[512] = {};
+            if (std::sscanf(lg, "%u:%u:%511s", &first, &last, path) == 3 && f >= first && f <= last) {
+                static std::FILE* out = std::fopen(path, "w");
+                for (const x2::modern::Step& st : s.presenter.interp()->capture.steps())
+                    if (out && st.index >= logged && st.swap_frame >= first && st.swap_frame <= last) {
+                        x2::modern::write_step_log(out, st);
+                        logged = st.index + 1;
+                    }
+            }
         }
         present_hashes(s, f, modern_host_frame);
         if (!s.in_intro)

@@ -42,6 +42,7 @@ struct InterpOptions {
     int scale = 1;            // canvas pixels per Amiga pixel on each axis
     int max_object_jump = 48; // a larger per-step move of an object is a cut for that object
     int threads = 1;          // render bands in parallel (0 = one per core, at most 8)
+    bool grid = false;        // motion in whole Amiga pixels
     int wide = 0;             // surround: Amiga pixels of scenery added on each side (see render())
     SceneryExtension extension = SceneryExtension::Off;
 };
@@ -58,6 +59,22 @@ struct PairMotion {
     int far_step = 0;               // ring rows moved a -> b (screen down)
     int fg_dy = 0;                  // foreground tile layer, screen y
     std::unordered_map<uint32_t, std::array<float, 2>> objects; // record -> (dx, dy)
+    // The pieces of an object do not always move with its record: the game draws some of them at fixed places while
+    // the record moves (the tiles that hide a shot leaving the wall), others at the record's world position, which
+    // scrolls (one pixel per step) without the record changing, others slide on their own (a cannon's burst). Per blit
+    // of a and of b (indexes into Step::blits), the movement a -> b measured on the piece itself.
+    struct PartMove {
+        bool set = false;
+        float dx = 0, dy = 0;
+        bool alone = false; // no partner in the other step
+    };
+    std::vector<PartMove> part_a, part_b;
+    // The player's wide beams, by record: movement a -> b of x and of each end (they differ while the beam grows out
+    // of the ship). A beam that only exists in one of the steps is here too, with the movement it has or will have.
+    struct BeamMove {
+        float dx = 0, top = 0, bottom = 0;
+    };
+    std::unordered_map<uint32_t, BeamMove> beams_a, beams_b;
     std::array<float, kStars> star_dy{};
     std::array<bool, kStars> star_ok{};
 };
@@ -111,12 +128,25 @@ private:
         int ox, oy;  // whole canvas pixels of its motion; a fraction of a pixel (w, of 128) is left to the second pass
         bool fx, fy; // the second pass draws it one pixel further on this axis
         uint8_t w;
-        uint32_t index; // into Step::blits or Step::writes
+        uint32_t index;             // into Step::blits or Step::writes
+        int body = -1;              // or a beam's body: index into bodies_
+        const Step* from = nullptr; // a blit taken from the other step of the pair
     };
+    const Step* other_ = nullptr; // the other step of the pair while building
+    // The body of a wide beam, to fill between its interpolated ends. Canvas coordinates, one value per pass.
+    struct Body {
+        int x[2], top[2], bottom[2];
+        int left; // the body's 32-pixel window in the step's own coordinates
+        std::array<uint32_t, 5> masks;
+    };
+    std::vector<Body> bodies_;
+    void draw_body(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const;
+    void measure_beams(const Step& a, const Step& b, PairMotion& mo) const;
     struct SideStar {
         int x, y; // x: canvas pixels from the playfield edge outwards; y: canvas row
         uint8_t colour;
     };
+    void measure_parts(const Step& a, const Step& b, PairMotion& mo) const;
     void build(const Step& s, const PairMotion& mo, float f, bool from_a, ShipInput ship = {});
     void base(const Step& s);
     // One band of a render: the replay of the commands into the canvas, then the picture of the band (palette,

@@ -51,6 +51,8 @@
   <s id="god">Energía infinita</s>
   <s id="two_ships">Dos jugadores a la vez</s>
   <s id="infinite_money">Dinero infinito</s>
+  <s id="start_level">Nivel de comienzo</s>
+  <s id="pixel_grid">Rejilla de píxeles en el juego (experimental)</s>
   <s id="section_player1">Teclado del jugador 1</s>
   <s id="section_player2">Teclado del jugador 2</s>
   <s id="section_pad">Mando</s>
@@ -129,6 +131,8 @@
   <s id="help_credits">Ajusta los créditos disponibles al empezar una partida.</s>
   <s id="help_two_ships">"2 PLAYER GAME" saca una segunda nave a la pantalla (mando del puerto 1: W A S D y Mayús izquierdo, o un segundo mando). Cada jugador tiene su puntuación, dinero, armas y tienda, una detrás de otra.</s>
   <s id="help_god">Mantiene llena la energía de la nave y marca la partida como asistida.</s>
+  <s id="help_start_level">El nivel en el que empieza la próxima partida nueva. Marca la partida como asistida.</s>
+  <s id="help_pixel_grid">El juego se sigue moviendo en cada refresco, pero solo en píxeles enteros de la imagen original, como el zoom Nativo. Es un experimento.</s>
   <s id="help_infinite_money">Mantiene lleno el dinero de los dos jugadores para que la tienda nunca se quede corta, y marca la partida como asistida.</s>
   <s id="help_key0">Asigna la tecla para subir.</s>
   <s id="help_key1">Asigna la tecla para bajar.</s>

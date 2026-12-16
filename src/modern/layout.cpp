@@ -21,6 +21,10 @@ const CaptureLayout kDiskLayout{
     0x23EE,
     {0x2370, 0x2398, 0x23C2},
     false,
+    0x64A0,
+    0x663A,
+    0x6522,
+    0x6638,
 };
 
 // Mapped from the disk build by instruction shape (tools/modern/map_cdtv.py), every value voted by 3 to 38 aligned
@@ -43,6 +47,10 @@ const CaptureLayout kCdtvLayout{
     0x35318,
     {0x3529A, 0x352C2, 0x352EC},
     true,
+    0,
+    0,
+    0,
+    0,
 };
 
 const AudioLayout& audio_layout_for(const std::string& build) {

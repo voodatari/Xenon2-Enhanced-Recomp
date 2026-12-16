@@ -263,7 +263,12 @@ void DrawCapture::cpu_write(Machine& m, uint32_t addr, uint32_t value, int size)
         cur_.first_frame = m.frame;
     }
     uint32_t old = size == 1 ? m.chip[addr] : (uint32_t(m.chip[addr]) << 8) | m.chip[(addr + 1) & m.chip_mask];
-    cur_.writes.push_back(CpuWrite{seq_++, cpu::cpu.ppc & 0xFFFFFF, addr, value, old, uint8_t(size), buf});
+    CpuWrite w{seq_++, cpu::cpu.ppc & 0xFFFFFF, addr, value, old, uint8_t(size), buf};
+    if (layout->beam_pc(w.pc)) {
+        w.obj = find_object(m);
+        w.p2 = w.obj && is_second_ship && is_second_ship(w.obj);
+    }
+    cur_.writes.push_back(w);
 }
 
 void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_line) {
@@ -289,6 +294,13 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             s.gfx = long_at(m, o + 0x16) & 0xFFFFFF;
             s.x = int16_t(w16(o + 0x20));
             s.y = int16_t(w16(o + 0x24));
+            if (layout->beam_draw && s.draw == layout->beam_draw) {
+                s.length = int16_t(w16(o + 0x28));
+                s.width = w16(o + 0x42);
+                if (s.width < 3)
+                    for (size_t k = 0; k < s.body.size(); ++k)
+                        s.body[k] = long_at(m, layout->beam_masks + uint32_t(20 * s.width + 4 * k));
+            }
             cur_.objects.push_back(s);
             o = long_at(m, o + 0x12) & m.chip_mask;
         }

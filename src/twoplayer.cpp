@@ -569,7 +569,7 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
         }
         if (!active_ || in_p2_ || p1_out_ || p2_out_ || shop_p2_)
             return;
-        if (u8(0x8FEC) || u8(0xA07)) // the ending: no shop
+        if (u8(0x8FEC)) // the ending: no shop ($A07 alone is a finished level, whose shop both players get)
             return;
         p2_shop_done_ = true;
         shop_p2_ = true;

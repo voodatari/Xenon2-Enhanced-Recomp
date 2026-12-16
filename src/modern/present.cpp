@@ -674,6 +674,7 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
     if (ip_) {
         ip_->interp.opt.scale = scale_;
         ip_->interp.opt.threads = eff_.render_threads;
+        ip_->interp.opt.grid = eff_.grid;
         ip_->interp.opt.wide = wide_px_;
         ip_->interp.opt.extension = extend ? eff_.extension : SceneryExtension::Off;
         ip_->capture.edge_width = extend ? wide_px_ : 0;
@@ -686,9 +687,54 @@ void Presenter::reset() {
         ip_->capture.reset();
     menu_frames_ = {};
     drawing_menu_ = {};
+    shop_.clear();
     field_time_ = -1;
     pending_zoom_ = {};
     zoom_image_.reset();
+}
+
+void Presenter::observe(const Machine& m, const std::vector<uint8_t>& front) {
+    auto long_at = [&m](uint32_t a) {
+        return uint32_t(m.chip[a]) << 24 | uint32_t(m.chip[a + 1]) << 16 | uint32_t(m.chip[a + 2]) << 8 | m.chip[a + 3];
+    };
+    // The shop module is running: its music driver is installed, and this is not the ending, which shares the module.
+    const bool shop = eff_.interp && layout_ == &kDiskLayout && m.chip.size() > 0x649CA && long_at(0x2090) == 0x6477C &&
+                      long_at(0x649C6) == 0x08F90001 && !m.chip[0x8FEC];
+    if (!shop) {
+        shop_.clear();
+        return;
+    }
+    if (!shop_.empty() && shop_.back().rgba == front)
+        return;
+    if (shop_.size() == 6)
+        shop_.erase(shop_.begin());
+    shop_.push_back({double(m.frame), front});
+}
+
+// The newest picture that had appeared by tau, faded in from the one before it over the time that one had lasted: one
+// picture of latency, as gameplay has one step.
+Canvas Presenter::shop_at(double tau) {
+    if (shop_.size() < 2)
+        return {};
+    size_t k = shop_.size();
+    while (k > 1 && shop_[k - 1].time > tau)
+        --k;
+    const ShopPicture& b = shop_[k - 1];
+    if (k == 1)
+        return {b.rgba.data(), kFrameWidth, kFrameHeight, 1};
+    const ShopPicture& a = shop_[k - 2];
+    double span = b.time - a.time;
+    if (span > 6) // after a still stretch: the usual pace
+        span = 3;
+    const int w = int(std::clamp((tau - b.time) / std::max(span, 1.0), 0.0, 1.0) * 256 + 0.5);
+    if (w >= 256)
+        return {b.rgba.data(), kFrameWidth, kFrameHeight, 1};
+    if (w <= 0)
+        return {a.rgba.data(), kFrameWidth, kFrameHeight, 1};
+    shop_mix_.resize(a.rgba.size());
+    for (size_t i = 0; i < shop_mix_.size(); ++i)
+        shop_mix_[i] = uint8_t((a.rgba[i] * (256 - w) + b.rgba[i] * w + 128) >> 8);
+    return {shop_mix_.data(), kFrameWidth, kFrameHeight, 1};
 }
 
 Canvas Presenter::faithful(const std::vector<uint8_t>& front) {
@@ -717,6 +763,8 @@ Canvas Presenter::at(double tau, const std::vector<uint8_t>& front, ShipInput sh
     if (intro_.active() && video_)
         return {intro_.render(tau, front, video_->front_palettes(), intro_scale_), kFrameWidth * intro_scale_,
                 kFrameHeight * intro_scale_, intro_scale_};
+    if (auto shop = shop_at(tau); shop.rgba)
+        return shop;
     if (auto menu = menu_stars(tau, front); menu.rgba)
         return menu;
     const bool replay = ip_ && (eff_.interp || wide_px_ > 0);
