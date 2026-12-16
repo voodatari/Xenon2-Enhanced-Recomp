@@ -31,6 +31,9 @@ Qué cambia esta versión y para qué:
 
 - **Sin tirones ni judder.** El scroll y las naves avanzan lo mismo en cada refresco del monitor, con el reloj de
   presentación que traemos de nuestro port de *Gods* (véase [Sin tirones ni judder](#sin-tirones-ni-judder)).
+- **La tienda, fluida.** El port original solo interpola la partida y enseña la tienda como la dibuja el Amiga, a unas
+  17 imágenes por segundo. Aquí sus animaciones (los artículos, el tendero, el cursor, el texto) se funden a la
+  frecuencia del monitor.
 - **Menos retardo.** La entrada se lee lo más tarde posible y la imagen sale en el siguiente refresco del monitor
   (véase [Retardo](#retardo)).
 - **Mejor interfaz.** Menú nuevo (teclado, ratón y mando), perfiles, selector de resolución, shaders, controles para

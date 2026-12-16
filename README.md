@@ -30,6 +30,9 @@ What this version changes, and why:
 
 - **No hiccups, no judder.** Scroll and ships advance by the same amount at every refresh of the monitor, with the
   presentation clock brought over from our port of *Gods* (see [No hiccups, no judder](#no-hiccups-no-judder)).
+- **A smooth shop.** The original port interpolates gameplay only and shows the shop as the Amiga draws it, about 17
+  pictures a second. Here its animations (the items, the shopkeeper, the cursor, the text) are blended at the
+  monitor's refresh rate.
 - **Less latency.** Input is read as late as possible and the picture is shown on the next refresh of the monitor
   (see [Latency](#latency)).
 - **A better interface.** A new menu (keyboard, mouse and gamepad), profiles, a resolution selector, shaders,
