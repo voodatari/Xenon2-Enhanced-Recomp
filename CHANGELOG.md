@@ -19,6 +19,8 @@ This project contains no game data. See `README.md` for the legal position.
 - The scroll behind the status panel no longer goes black for a moment after closing the menu.
 - Zooms of the intro: a logo or a letter that starts to shrink moves from its first frame (it stood still and then
   jumped), and a side logo no longer vanishes for two frames before shrinking.
+- GET READY: the starfield starts as soon as the game cuts to it after a ship is lost (the last picture of the game
+  froze first), and the level no longer flashes for two frames before it fades in.
 - Fire while a line of the credits is zooming no longer shows that line with the wrong colours for a frame.
 - Starfield: it keeps going through the black frames between LOADING and READY and until the level fades in, and the
   game's own one-pixel stars no longer show through for a frame.
