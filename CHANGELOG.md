@@ -27,6 +27,8 @@ This project contains no game data. See `README.md` for the legal position.
 - A dropout in the sound makes the audio buffer a little longer for the rest of the session.
 - With low latency the ship no longer jerks back by a pixel several times a second while moving and firing, and its
   lead towards the stick changes smoothly.
+- Gamepad: a diagonal held with the left stick no longer flickers (the ship stopped for a frame on one axis now and
+  then). The stick gives eight directions by its angle, like a joystick.
 - When the system holds the display up for longer than a refresh, the game and the sound keep running, so the sound
   no longer drops out. `session.log` reports any refresh that could not be shown in time.
 - Fire while a line of the credits is zooming no longer shows that line with the wrong colours for a frame.
