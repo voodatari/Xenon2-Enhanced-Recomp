@@ -8,6 +8,17 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+- **The program is portable.** Everything it writes (imported game, options, saved games, high scores, logs) goes in the
+  `recompdata` folder next to `Xenon2.exe`, or in the folder RecompLauncher gives it. Nothing is stored in the user
+  profile any more. Coming from 0.4.0: copy what is in `%APPDATA%\VooD\Xenon2-Astra` to `recompdata` to keep your
+  saved games.
+- New option **Scroll behind the status panel**: the level and the sprites go on behind the empty parts of the panel.
+- New option **Fade texts**: lines of text in the menus and the credits fade in and out.
+- New option **Ships on top**: the ship's accessories are drawn over the guardians and the explosions, like the ship.
+- New option **Frosted glass menu**: the game behind the options menu is blurred.
+- New defaults for the *Amiga Enhanced* profile.
 - 16:9: a sprite crossing the right edge of the original picture was drawn twice for a few frames (a stutter), and some
   vanished inside the border; they are drawn once and keep their last movement until they are off the screen.
 - Last guardian: with the ship at the top of the scene, the background and the stars stop like the foreground (the game

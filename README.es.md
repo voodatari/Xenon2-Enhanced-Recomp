@@ -2,46 +2,67 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-![Dos jugadores a la vez: la primera nave con sus colores y la segunda con el cuerpo más oscuro y acentos cian](docs/images/two-ships.png)
+<p align="center"><img src="docs/images/two-ships.png" alt="Dos jugadores a la vez: la primera nave con sus colores y la segunda con el cuerpo más oscuro y acentos cian"></p>
 
 Versión nativa para Windows del juego de Amiga **Xenon 2 Megablast** (The Bitmap Brothers, 1989), hecha por
 recompilación estática, con **dos jugadores reales a la vez**, el menor retardo de control que hemos podido
 conseguir, un menú nuevo y la banda sonora *Megablast* de Bomb the Bass si la tienes. Necesita **tu propia copia de los
 discos de Amiga** y una tarjeta gráfica con Vulkan 1.1. Este repositorio no contiene datos del juego.
 
-![El menú de opciones](docs/images/menu.es.png)
+<p align="center"><img src="docs/images/menu.es.png" alt="El menú de opciones"></p>
 
 ## El original y esta versión
 
 Cada clip es la misma escena, capturada con este programa: como la dibuja el Amiga y con las mejoras puestas. Son WebP
-animados a 60 fps, en tiempo real.
+animados a 60 fps, en tiempo real (el del fundido de textos, a media velocidad).
 
 ### Movimiento fluido
 
 El juego dibuja unas 17 imágenes por segundo, así que en el Amiga el scroll, los enemigos y los disparos avanzan a
 saltos. Con la interpolación, todo se mueve en cada refresco de una pantalla de 60 Hz.
 
-![Nivel 2 lado a lado: a la izquierda el scroll y los enemigos se mueven a saltos, a la derecha a 60 fps](docs/images/compare-motion.webp)
+<p align="center"><img src="docs/images/compare-motion.webp" alt="Nivel 2 lado a lado: a la izquierda el scroll y los enemigos se mueven a saltos, a la derecha a 60 fps"></p>
 
 ### 16:9, sin nada cortado
 
 En una pantalla 16:9 el original deja una barra negra a cada lado. Aquí el escenario las rellena, y los enemigos las
 cruzan enteros: fíjate en los bordes.
 
-![Nivel 3, arriba con barras negras a los lados y abajo en 16:9, con escenario y enemigos sobre los nuevos laterales](docs/images/compare-widescreen.webp)
+<p align="center"><img src="docs/images/compare-widescreen.webp" alt="Nivel 3, arriba con barras negras a los lados y abajo en 16:9, con escenario y enemigos sobre los nuevos laterales"></p>
 
 ### Dos jugadores a la vez
 
 En el Amiga, dos jugadores se turnan. Aquí vuelan juntos.
 
-![Nivel 1 lado a lado: a la izquierda una nave mientras el segundo jugador espera, a la derecha las dos naves volando y disparando](docs/images/compare-two-players.webp)
+<p align="center"><img src="docs/images/compare-two-players.webp" alt="Nivel 1 lado a lado: a la izquierda una nave mientras el segundo jugador espera, a la derecha las dos naves volando y disparando"></p>
 
 ### Créditos y estrellas
 
 El logo y los textos hacen el zoom de forma continua en vez de en dieciséis pasos, y los menús tienen un campo de
 estrellas propio y más denso.
 
-![Los créditos lado a lado: a la izquierda los zooms avanzan a pasos sobre unos pocos puntos, a la derecha son suaves sobre un campo de estrellas con profundidad y estelas](docs/images/compare-title.webp)
+<p align="center"><img src="docs/images/compare-title.webp" alt="Los créditos lado a lado: a la izquierda los zooms avanzan a pasos sobre unos pocos puntos, a la derecha son suaves sobre un campo de estrellas con profundidad y estelas"></p>
+
+### Letras con más colores
+
+La fuente del juego degrada sus letras de arriba abajo con unos pocos colores, en bandas que se ven. Aquí el mismo
+degradado tiene un color para cada línea.
+
+<p align="center"><img src="docs/images/compare-letters.png" alt="Las mismas letras ampliadas: en el Amiga el color cambia a bandas, aquí cambia de forma continua"></p>
+
+### Textos con fundido
+
+En los menús y en los créditos, el Amiga hace aparecer y desaparecer las líneas de texto de una imagen a la siguiente.
+Con **Fundido en los textos** tardan una quinta de segundo.
+
+<p align="center"><img src="docs/images/compare-fade.webp" alt="El menú principal lado a lado, a media velocidad: a la izquierda el texto aparece y desaparece de golpe, a la derecha entra y sale con un fundido"></p>
+
+### El scroll sigue por detrás del marcador
+
+Abajo, el Amiga reserva ocho líneas negras para el marcador. Con **Scroll bajo el marcador** el nivel y los sprites
+siguen moviéndose por detrás de sus partes vacías, un poco más oscuros para que las cifras se lean bien.
+
+<p align="center"><img src="docs/images/compare-panel.png" alt="La parte de abajo del nivel 1, arriba con el marcador sobre negro y abajo con el nivel siguiendo por detrás"></p>
 
 ## Créditos: de dónde viene
 
@@ -81,20 +102,21 @@ El código 68000 del juego se traduce a C++ y se compila **en tu ordenador, la p
 segundos** (unos 15 en el PC donde se probó, con los discos incluidos). El programa que se ejecuta después es código
 nativo: **no hay intérprete de CPU** (el intérprete Musashi del proyecto original ya no está). El traductor, un
 compilador Zig y un Python embebido vienen en la carpeta `compiler`; no hay que instalar nada. El código traducido se
-hace a partir de tus discos, se queda en tu carpeta de datos y nunca se comparte ni se publica.
+hace a partir de tus discos, se queda en la carpeta `recompdata` y nunca se comparte ni se publica.
 
 ### Dos jugadores reales a la vez
 
 Elige «2 PLAYER GAME» y las dos naves vuelan juntas en el mismo nivel (opción **Dos jugadores a la vez**, activada en el
 perfil *Amiga Enhanced*). La segunda nave se dibuja con el cuerpo más oscuro y acentos cian, y lo mismo sus
-acompañantes, accesorios y disparos; sus explosiones conservan los colores del juego.
+acompañantes, accesorios y misiles; sus balas y sus explosiones conservan los colores del juego.
 
 - Cada jugador tiene su energía, naves, puntuación, dinero, armas y tienda (primero la del jugador 1 y luego la del 2;
   lo que compra cada uno va a su jugador, y cada uno solo puede vender sus armas).
 - Una nave perdida vuelve al momento, parpadeando e inmune dos segundos, sin mundo nuevo ni cartel, así que el otro
   jugador nunca se detiene. La partida empieza con «READY PLAYER 1 AND 2».
-- Cada contenedor (la cápsula que suelta un potenciador) tiene un gemelo 2 segundos después, 20 píxeles más abajo, que
-  pertenece al otro jugador, para que los dos consigan uno.
+- **Con dos jugadores los ítems salen duplicados. Es a propósito.** El juego reparte sus potenciadores para una sola
+  nave, así que cada contenedor (la cápsula que suelta un potenciador) tiene un gemelo 2 segundos después, 20 píxeles
+  más abajo, que pertenece al otro jugador. Verás cada cápsula y su ítem dos veces: uno es para cada uno.
 - Controles: primer jugador, flechas y Z / X / Ctrl, o el primer mando; segundo jugador, W A S D y Shift izquierdo, o
   el segundo mando. Las dos series de teclas se cambian en la pestaña de controles.
 
@@ -146,7 +168,7 @@ Todo lo que añade retardo de control se puede ajustar, y el primer arranque emp
 
 ### Música
 
-Los archivos de música van en la **carpeta `music`**, junto a `Xenon2.exe` (o en `music` dentro de la carpeta de datos).
+Los archivos de música van en la **carpeta `music`**, junto a `Xenon2.exe` (o en `recompdata/music`).
 El programa los reconoce por su nombre:
 
 | Archivo | Dónde suena |
@@ -192,6 +214,9 @@ con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre
   completa (modos 16:9 a 60 Hz), ocho shaders de salida (scanlines, variantes CRT), degradado de letra suave con más
   colores, zoom de los logotipos (original, suave o suave en baja resolución), un **campo de estrellas mejorado** para
   menús y carteles (también en baja resolución) y las puertas y persianas de la tienda interpoladas en su recorrido.
+- **Naves por encima**: la nave y todo lo que lleva montado se dibujan por encima de los jefes y de las explosiones.
+  El Amiga dibuja antes los accesorios, así que se meten por debajo de un jefe; desmárcalo para tenerlo así.
+- **Menú de cristal esmerilado**: el juego se ve desenfocado por detrás del menú de opciones (pestaña Sistema).
 - **Sonido**: 16 voces de efectos, sonido posicional, reverberación de sala, «proteger la música» (la melodía conserva
   sus voces), filtros de salida del Amiga y volúmenes separados.
 - **Opciones de juego**: disparo automático, inercia original de la nave, créditos extra, modo dios, **dinero
@@ -202,12 +227,20 @@ con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre
 
 ## Bugs encontrados por el camino
 
-- **En el propio Xenon 2 (1989):** al vender o sustituir un arma queda, donde había un enlace a otro registro, un
-  puntero a la rutina de «no dibujar nada» del juego, y la limpieza de armas escribe después un cero encima de esa
-  rutina. Podía romper el juego al cargar el nivel siguiente. Arreglado aquí.
+- **En el propio Xenon 2 (1989):**
+  - Al vender o sustituir un arma queda, donde había un enlace a otro registro, un puntero a la rutina de «no dibujar
+    nada» del juego, y la limpieza de armas escribe después un cero encima de esa rutina. Podía romper el juego al cargar
+    el nivel siguiente. Arreglado aquí.
+  - Arriba del todo en la escena del último guardián, el primer plano se para, pero el código del guardián sigue moviendo
+    el fondo y las estrellas. Arreglado aquí con la interpolación puesta.
+  - Una línea de los créditos que empieza a encogerse se ve dos veces durante tres fotogramas: su primer paso pequeño se
+    dibuja encima de la línea a tamaño completo, sin borrarla. Arreglado aquí con el zoom suave.
 - **En xenon2-recomp, el port del que partimos** (los tres en su interpolación): las estrellas del fondo retrocedían un
   poco en cada paso, el cuerpo de los rayos anchos no se interpolaba y saltaba 32 píxeles de golpe, y los tiles de los
   cañones de pared del nivel 4 se deslizaban y volvían atrás de un salto. Arreglados aquí.
+- **En las mejoras (el original no los tiene):** en 16:9, los sprites tartamudeaban al cruzar el antiguo borde derecho y
+  algunos desaparecían dentro del lateral; con el zoom suave, el logo saltaba a tamaño completo y los zooms se quedaban
+  congelados al aparecer o desaparecer. Arreglados.
 
 Causas, direcciones y arreglos (en inglés): [`docs/bugs-found.md`](docs/bugs-found.md).
 
@@ -221,8 +254,9 @@ Causas, direcciones y arreglos (en inglés): [`docs/bugs-found.md`](docs/bugs-fo
    resolución 16:9 que tenga tu monitor a 60 Hz; en el menú puedes elegir otra.
 
 Menú: F1, Escape o Start. En el juego: F7 / F8 volumen, F9 pausa, F10 salir, F11 pantalla completa, F12 reiniciar.
-Las opciones se guardan en `options.json`, en la carpeta de datos (`%APPDATA%\VooD\Xenon2-Astra`, o la que le dé
-RecompLauncher).
+El programa es **portable**: todo lo que escribe (el juego importado, opciones, controles, partidas guardadas, récords,
+registros) va en la carpeta `recompdata`, junto a `Xenon2.exe`, la misma que usa RecompLauncher. No guarda nada en tu
+perfil de usuario. Para llevarte el juego, mueve su carpeta.
 
 ## Qué versiones de Xenon 2 valen
 
@@ -244,7 +278,7 @@ así que no se prometen. Ante la duda, la original PAL.
 
 `recomplauncher.json` describe las entradas (dos discos y la banda sonora opcional), el paso de preparación
 (`Xenon2.exe --prepare`), los ajustes que aparecen en la página del juego, las partidas guardadas y los códigos de
-salida. La carpeta de datos es la que diga `RECOMPLAUNCHER_DATA`. Sin el launcher el programa funciona exactamente como
+salida. La carpeta de datos es `recompdata` (o la que diga `RECOMPLAUNCHER_DATA`). Sin el launcher el programa funciona exactamente como
 antes, con su propio selector.
 
 ## Compilar
@@ -271,7 +305,7 @@ forman parte de ninguna comprobación automática. Véase `tests/replays/README.
 | [`docs/re-notes/`](docs/re-notes/README.md) | Notas del juego (disposición de los discos, código, sonido, tiempos) y de cómo lo reproduce este programa |
 | [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md) | Cómo se hace el segundo jugador |
 | [`docs/PROVENANCE.md`](docs/PROVENANCE.md) | De dónde viene el código, archivo por archivo |
-| [`docs/bugs-found.md`](docs/bugs-found.md) | Bugs del juego original y del port original, con sus causas |
+| [`docs/bugs-found.md`](docs/bugs-found.md) | Bugs del juego original, del port original y de las mejoras, con sus causas |
 | [`CHANGELOG.md`](CHANGELOG.md) | Qué ha cambiado |
 | [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | Componentes y licencias |
 

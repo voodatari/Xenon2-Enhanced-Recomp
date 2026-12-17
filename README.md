@@ -2,45 +2,66 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-![Two players at once: the first ship in its own colours, the second with a darker body and cyan accents](docs/images/two-ships.png)
+<p align="center"><img src="docs/images/two-ships.png" alt="Two players at once: the first ship in its own colours, the second with a darker body and cyan accents"></p>
 
 A native Windows version of the Amiga game **Xenon 2 Megablast** (The Bitmap Brothers, 1989), made by static
 recompilation, with **two real players at once**, the least input lag we could get, a new menu and the
 Bomb the Bass *Megablast* soundtrack if you own it. It needs **your own copy of the Amiga disks** and a graphics
 card with Vulkan 1.1. This repository contains no data of the game.
 
-![The options menu](docs/images/menu.png)
+<p align="center"><img src="docs/images/menu.png" alt="The options menu"></p>
 
 ## The original and this version
 
 Each clip is the same scene, captured with this program: as the Amiga draws it, and with the enhancements on. They are
-animated WebP at 60 fps, in real time.
+animated WebP at 60 fps, in real time (the text fade is shown at half speed).
 
 ### Smooth motion
 
 The game draws about 17 pictures a second, so on the Amiga the scroll, the enemies and the shots advance in jumps.
 Interpolated, everything moves at every refresh of a 60 Hz screen.
 
-![Level 2 side by side: on the left the scroll and the enemies move in jumps, on the right they move at 60 fps](docs/images/compare-motion.webp)
+<p align="center"><img src="docs/images/compare-motion.webp" alt="Level 2 side by side: on the left the scroll and the enemies move in jumps, on the right they move at 60 fps"></p>
 
 ### 16:9, with nothing cut off
 
 On a 16:9 screen the original leaves a black bar on each side. Here the scenery fills them, and the enemies fly across
 them whole: look at the edges.
 
-![Level 3, above with black bars at the sides and below in 16:9, with scenery and enemies over the new side areas](docs/images/compare-widescreen.webp)
+<p align="center"><img src="docs/images/compare-widescreen.webp" alt="Level 3, above with black bars at the sides and below in 16:9, with scenery and enemies over the new side areas"></p>
 
 ### Two players at once
 
 On the Amiga, two players take turns. Here they fly together.
 
-![Level 1 side by side: on the left one ship while the second player waits, on the right both ships flying and shooting](docs/images/compare-two-players.webp)
+<p align="center"><img src="docs/images/compare-two-players.webp" alt="Level 1 side by side: on the left one ship while the second player waits, on the right both ships flying and shooting"></p>
 
 ### Credits and stars
 
 The logo and the text zoom continuously instead of in sixteen steps, and the menus get a denser starfield of their own.
 
-![The credits side by side: on the left the zooms advance in steps over a few dots, on the right they are smooth over a starfield with depth and streaks](docs/images/compare-title.webp)
+<p align="center"><img src="docs/images/compare-title.webp" alt="The credits side by side: on the left the zooms advance in steps over a few dots, on the right they are smooth over a starfield with depth and streaks"></p>
+
+### Letters with more colours
+
+The game's font shades its letters from top to bottom with a handful of colours, in visible bands. Here the same
+gradient has a colour for every line.
+
+<p align="center"><img src="docs/images/compare-letters.png" alt="The same letters enlarged: on the Amiga the colour changes in bands, here it changes smoothly"></p>
+
+### Texts that fade
+
+In the menus and the credits the Amiga makes lines of text appear and disappear from one picture to the next. With
+**Fade texts** they take a fifth of a second.
+
+<p align="center"><img src="docs/images/compare-fade.webp" alt="The main menu side by side at half speed: on the left the text appears and disappears at once, on the right it fades in and out"></p>
+
+### The scroll goes on behind the score
+
+At the bottom the Amiga keeps eight black lines for the status panel. With **Scroll behind the status panel** the level
+and the sprites go on moving behind its empty parts, a little darker so the figures stay easy to read.
+
+<p align="center"><img src="docs/images/compare-panel.png" alt="The bottom of level 1, above with the status panel on black and below with the level going on behind it"></p>
 
 ## Credit: where this comes from
 
@@ -77,21 +98,22 @@ What this version changes, and why:
 The game's 68000 code is translated to C++ and compiled **on your computer, the first time you start it, in a few
 seconds** (about 15 on the PC it was tested on, disks included). The program that then runs is native code: **there is no CPU interpreter** in it (the Musashi interpreter
 of the original project is gone). The translator, a Zig compiler and an embedded Python come in the `compiler` folder;
-nothing has to be installed. The translated code is made from your disks, stays in your data folder and is never
+nothing has to be installed. The translated code is made from your disks, stays in the `recompdata` folder and is never
 shared or published.
 
 ### Two real players at once
 
 Choose "2 PLAYER GAME" and both ships fly together in the same level (option **Two players at once**, on in the
 *Amiga Enhanced* profile). The second ship is drawn with a darker body and cyan accents, and so are its companions,
-accessories and shots; its explosions keep the game's colours.
+accessories and missiles; its bullets and explosions keep the game's colours.
 
 - Each player has their own energy, ships, score, money, weapons and shop (first player's shop, then the second's;
   what each buys goes to that player, and each can only sell their own weapons).
 - A lost ship comes back at once, blinking and immune for two seconds, without a new world or banner, so the other
   player never stops. The game starts with "READY PLAYER 1 AND 2".
-- Every carrier (the capsule that releases a power-up) has a twin 2 seconds later, 20 pixels lower, that belongs to
-  the other player, so both can get one.
+- **With two players the items come out twice. It is on purpose.** The game hands out its power-ups for one ship, so
+  every carrier (the capsule that releases a power-up) has a twin 2 seconds later, 20 pixels lower, that belongs to the
+  other player. You will see each capsule and its item twice: one is for each of you.
 - Controls: first player, arrows and Z / X / Ctrl, or the first pad; second player, W A S D and Left Shift, or the
   second pad. Both sets of keys can be changed in the Controls tab.
 
@@ -142,7 +164,7 @@ not part of the profiles, so changing profile never changes them):
 
 ### Music
 
-The music files go in the **`music` folder**, next to `Xenon2.exe` (or in `music` inside the data folder). The program
+The music files go in the **`music` folder**, next to `Xenon2.exe` (or in `recompdata/music`). The program
 recognises them by their names:
 
 | File | Where it plays |
@@ -187,6 +209,9 @@ Choosing *Amiga* by hand keeps the Amiga music for good.
   60 Hz), eight output shaders (scanlines, CRT variants), smooth font gradient with more colours, zoom of the logos
   (original, smooth, or smooth in low resolution), an **enhanced starfield** for the menus and banners (also in low
   resolution), and the shop's doors and shutters interpolated along their path.
+- **Ships on top**: the ship and everything mounted on it are drawn over the guardians and the explosions. The Amiga
+  draws the accessories first, so they slide underneath a boss; untick it to have that back.
+- **Frosted glass menu**: the game behind the options menu is blurred (System tab).
 - **Sound**: 16 effect voices, positional sound, room reverb, "protect music" (the tune keeps its voices), Amiga output
   filters, separate volumes.
 - **Gameplay options**: autofire, original ship inertia, extra credits, a god mode, **infinite money** and a choice of
@@ -197,12 +222,20 @@ Choosing *Amiga* by hand keeps the Amiga music for good.
 
 ## Bugs found along the way
 
-- **In Xenon 2 itself (1989):** selling or replacing a weapon leaves a pointer to the game's "draw nothing" routine
-  where a link to another record used to be, and the weapon clean-up then writes a zero over that routine. It could
-  break the game while loading the next level. Fixed here.
+- **In Xenon 2 itself (1989):**
+  - Selling or replacing a weapon leaves a pointer to the game's "draw nothing" routine where a link to another record
+    used to be, and the weapon clean-up then writes a zero over that routine. It could break the game while loading the
+    next level. Fixed here.
+  - At the top of the last guardian's scene the foreground stops, but the guardian's code keeps scrolling the background
+    and the stars. Fixed here with interpolation on.
+  - A line of the credits that starts to zoom out shows twice for three frames: its first smaller step is drawn over the
+    full-size line without clearing it. Fixed here with the smooth zoom.
 - **In xenon2-recomp, the port we started from** (all three in its interpolation): the background stars stepped
   backwards a little at every step, the body of the wide beams was not interpolated and jumped 32 pixels at a time, and
   the tiles of the level 4 wall cannons slid and jumped back. Fixed here.
+- **In the enhancements (the original does not have them):** in 16:9, sprites stuttered when crossing the old right edge
+  and some vanished inside the border; with the smooth zoom, the logo jumped to full size and zooms froze as they
+  appeared or disappeared. Fixed.
 
 Causes, addresses and fixes: [`docs/bugs-found.md`](docs/bugs-found.md).
 
@@ -216,8 +249,9 @@ Causes, addresses and fixes: [`docs/bugs-found.md`](docs/bugs-found.md).
    monitor has at 60 Hz; the menu lets you choose another.
 
 Menu: F1, Escape or Start. Game: F7 / F8 volume, F9 pause, F10 quit, F11 fullscreen, F12 restart.
-Options are saved in `options.json` in the data folder (`%APPDATA%\VooD\Xenon2-Astra`, or the folder RecompLauncher
-gives it).
+The program is **portable**: everything it writes (the imported game, options, controls, saved games, high scores,
+logs) goes in the `recompdata` folder next to `Xenon2.exe`, the same folder RecompLauncher uses. Nothing is stored in
+your user profile. To move the game, move its folder.
 
 ## Which versions of Xenon 2 work
 
@@ -239,7 +273,7 @@ this recompiled version**, so they are not promised. If in doubt, use the PAL or
 
 `recomplauncher.json` describes the inputs (two disks and the optional soundtrack), the preparation step
 (`Xenon2.exe --prepare`), the settings that appear on the game's page, the saves and the exit codes. The data folder is
-whatever `RECOMPLAUNCHER_DATA` says. Without the launcher the program works exactly as before, with its own picker.
+`recompdata` (or whatever `RECOMPLAUNCHER_DATA` says). Without the launcher the program works exactly as before, with its own picker.
 
 ## Building
 
@@ -265,7 +299,7 @@ of any automatic check. See `tests/replays/README.md`.
 | [`docs/re-notes/`](docs/re-notes/README.md) | Notes on the game (disk layout, code, sound, timing) and on how this program reproduces it |
 | [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md) | How the second player is made |
 | [`docs/PROVENANCE.md`](docs/PROVENANCE.md) | What the code came from, file by file |
-| [`docs/bugs-found.md`](docs/bugs-found.md) | Bugs of the original game and of the original port, with their causes |
+| [`docs/bugs-found.md`](docs/bugs-found.md) | Bugs of the original game, of the original port and of the enhancements, with their causes |
 | [`CHANGELOG.md`](CHANGELOG.md) | What changed |
 | [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | Components and licences |
 
