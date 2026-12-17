@@ -25,6 +25,10 @@ This project contains no game data. See `README.md` for the legal position.
   seconds of a level), and the ship no longer moves in jerks while firing many weapons with autofire.
 - Interpolation: enemies that turn round on a ledge no longer jump as they turn.
 - A dropout in the sound makes the audio buffer a little longer for the rest of the session.
+- With low latency the ship no longer jerks back by a pixel several times a second while moving and firing, and its
+  lead towards the stick changes smoothly.
+- When the system holds the display up for longer than a refresh, the game and the sound keep running, so the sound
+  no longer drops out. `session.log` reports any refresh that could not be shown in time.
 - Fire while a line of the credits is zooming no longer shows that line with the wrong colours for a frame.
 - Starfield: it keeps going through the black frames between LOADING and READY and until the level fades in, and the
   game's own one-pixel stars no longer show through for a frame.
