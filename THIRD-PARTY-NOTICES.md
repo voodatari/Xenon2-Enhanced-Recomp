@@ -18,7 +18,7 @@ upstream project, whose CPU emulator (Musashi) is no longer part of this version
 Output shaders (`shaders/`): `crt-pi.glsl` (davej, GPL v2 or later); `fakelottes*.glsl` (hunterk, Rogalian),
 `fake-CRT-Geom.glsl` and `crt-nes-mini.glsl`, from libretro/glsl-shaders.
 
-`music/ost2.mp3` was made with Suno for this port. `music/ost.mp3` is not distributed: `music/ost.ref` only holds two
+`music/02-Remix.mp3` was made with Suno for this port. `music/01-Megablast.mp3` is not distributed: `music/ost.ref` only holds two
 energy envelopes of it, to recognise the player's own copy.
 
 `packaging/icon.png`, `packaging/ship.png` and `packaging/xenon2.ico` (the icon of the program) are the first player's ship of

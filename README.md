@@ -9,14 +9,38 @@ recompilation, with **two real players at once**, the least input lag we could g
 Bomb the Bass *Megablast* soundtrack if you own it. It needs **your own copy of the Amiga disks** and a graphics
 card with Vulkan 1.1. This repository contains no data of the game.
 
-| | |
-|:---:|:---:|
-| ![Level 1, extended to 16:9](docs/images/gameplay.png) | ![The boss of level 1](docs/images/boss.png) |
-| Level 1, with the scenery extended to 16:9 | The boss of level 1 |
-| ![The shop](docs/images/shop.png) | ![The title sequence](docs/images/title.png) |
-| The shop | The title sequence, with the own starfield |
-
 ![The options menu](docs/images/menu.png)
+
+## The original and this version
+
+Each clip is the same scene, captured with this program: as the Amiga draws it, and with the enhancements on. They are
+animated WebP at 60 fps, in real time.
+
+### Smooth motion
+
+The game draws about 17 pictures a second, so on the Amiga the scroll, the enemies and the shots advance in jumps.
+Interpolated, everything moves at every refresh of a 60 Hz screen.
+
+![Level 2 side by side: on the left the scroll and the enemies move in jumps, on the right they move at 60 fps](docs/images/compare-motion.webp)
+
+### 16:9, with nothing cut off
+
+On a 16:9 screen the original leaves a black bar on each side. Here the scenery fills them, and the enemies fly across
+them whole: look at the edges.
+
+![Level 3, above with black bars at the sides and below in 16:9, with scenery and enemies over the new side areas](docs/images/compare-widescreen.webp)
+
+### Two players at once
+
+On the Amiga, two players take turns. Here they fly together.
+
+![Level 1 side by side: on the left one ship while the second player waits, on the right both ships flying and shooting](docs/images/compare-two-players.webp)
+
+### Credits and stars
+
+The logo and the text zoom continuously instead of in sixteen steps, and the menus get a denser starfield of their own.
+
+![The credits side by side: on the left the zooms advance in steps over a few dots, on the right they are smooth over a starfield with depth and streaks](docs/images/compare-title.webp)
 
 ## Credit: where this comes from
 
@@ -31,8 +55,14 @@ What this version changes, and why:
 - **No hiccups, no judder.** Scroll and ships advance by the same amount at every refresh of the monitor, with the
   presentation clock brought over from our port of *Gods* (see [No hiccups, no judder](#no-hiccups-no-judder)).
 - **A smooth shop.** The original port interpolates gameplay only and shows the shop as the Amiga draws it, about 17
-  pictures a second. Here its animations (the items, the shopkeeper, the cursor, the text) are blended at the
-  monitor's refresh rate.
+  pictures a second, with the doors jumping 4 pixels at a time. Here the shopkeeper's doors and the shutters of the
+  item cells are interpolated along their path, like the ships in gameplay. What has no path (the face, the items'
+  animations, the text) changes when the game changes it.
+- **16:9 with nothing cut off.** When the picture is extended to fill a 16:9 screen, enemies and shots are drawn over
+  the new side areas too: they fly in and out across them instead of being cut at the edge of the original 320-pixel
+  screen, as in the original port.
+- **Circles are circles.** The picture is always shown with square pixels (a 1:1 pixel aspect ratio), the only one that
+  keeps the game's circles round instead of turning them into ovals. It is never stretched to fit the screen.
 - **Less latency.** Input is read as late as possible and the picture is shown on the next refresh of the monitor
   (see [Latency](#latency)).
 - **A better interface.** A new menu (keyboard, mouse and gamepad), profiles, a resolution selector, shaders,
@@ -57,7 +87,7 @@ Choose "2 PLAYER GAME" and both ships fly together in the same level (option **T
 accessories and shots; its explosions keep the game's colours.
 
 - Each player has their own energy, ships, score, money, weapons and shop (first player's shop, then the second's;
-  what each buys goes to that player).
+  what each buys goes to that player, and each can only sell their own weapons).
 - A lost ship comes back at once, blinking and immune for two seconds, without a new world or banner, so the other
   player never stops. The game starts with "READY PLAYER 1 AND 2".
 - Every carrier (the capsule that releases a power-up) has a twin 2 seconds later, 20 pixels lower, that belongs to
@@ -77,10 +107,12 @@ port of **Gods** (also by the Bitmap Brothers). How it is done:
    last finished frame at each refresh and some frames stay on screen longer than others: that is judder. Pace the
    game with the sound card instead and you get the other half, because audio devices ask for samples in bursts: the
    scroll speeds up and slows down.
-2. **The monitor is measured.** The program times the real vertical syncs and takes the median interval, so it knows
-   the true refresh period (a "60 Hz" screen is rarely 60.000) and when the next picture will actually be seen.
-3. **One virtual clock, locked to that.** It advances in exact multiples of the measured period and leans only slowly
-   (5 % of the error) towards the system clock. A thread that wakes up 2 ms late does not move the picture 2 ms.
+2. **Each picture waits for the monitor.** The program waits for the display's real vertical blank before it prepares
+   the next picture (with low input latency on, the default), so every refresh gets one new picture: none repeated, none
+   skipped. A timer is not enough for this, however good: it drifts against the screen (a "60 Hz" screen is rarely
+   60.000) and every time it does, a picture is shown twice.
+3. **One virtual clock, locked to those blanks.** It advances by the refresh period measured from them and leans only
+   slowly (5 % of the error) towards each new one. A thread that wakes up 2 ms late does not move the picture 2 ms.
 4. **That clock drives both things at once:** how many frames of the game are emulated, and which instant of the game
    is drawn. The time shown is a straight line, so every refresh moves the picture by the same amount.
 5. **The picture is drawn for that exact instant.** Scroll, sprites, stars, beams and the pieces of big objects are
@@ -108,34 +140,60 @@ not part of the profiles, so changing profile never changes them):
 - **Interpolated motion** at the monitor's refresh rate (the game's logic keeps its own PAL speed), so movement is
   smooth at 60, 120 or 144 Hz.
 
-### The Megablast soundtrack
+### Music
 
-If you own the Bomb the Bass *Megablast* recording, add it (in RecompLauncher it is the **Extra** of the game page;
-otherwise drop the MP3 on the window while the menu is open, or use `--prepare --soundtrack=FILE`). The program
-**recognises it by itself**: it compares the file with a reference of two energy envelopes (`music/ost.ref`, not the
-music), finds how much the recording is shifted, and copies it as it is or cuts it to line up with the loop points in
-`music/ost.txt`. Anything that is not that recording is refused with a message, and setup goes on without it.
+The music files go in the **`music` folder**, next to `Xenon2.exe` (or in `music` inside the data folder). The program
+recognises them by their names:
 
-The **Soundtrack** option is *Automatic* by default: the Amiga music, with the intro at its own speed, until the MP3
-is added; from then on the MP3, and the first part of the intro runs a little faster (`music/introspeed.txt`) so
-that its logos meet the music. Choosing *Amiga* by hand keeps the Amiga music for good. `music/ost2.mp3` (the shop and
-title tune, made for this project) is included.
+| File | Where it plays |
+|---|---|
+| `01-Megablast.mp3` | The intro and the levels: the Bomb the Bass *Megablast* recording, if you own it (not included) |
+| `02-Remix.mp3` | The title and the menu (included, made for this project) |
+| `03-Level1.mp3` | Level 1, in place of *Megablast* |
+| `04-Level2.mp3` | Level 2 |
+| `05-Level3.mp3` | Level 3 |
+| `06-Level4.mp3` | Level 4 |
+| `07-Level5.mp3` | Level 5 |
+
+All of them are optional. A level plays its own file if it is there, *Megablast* if not, and the Amiga music if there
+is neither. The names used up to 0.4.0 (`ost.mp3`, `ost2.mp3`) still work.
+
+**Loop points and volume** are in `music/ost.txt`, a text file with one line per screen:
+
+    # screen, file,          start, loop at, loop back to, volume
+    level1,   03-Level1.mp3, 0,     0,       0,            100%
+
+`start`, `loop at` and `loop back to` are positions in samples at 44100 Hz (seconds x 44100): the music starts at
+`start` and, on reaching `loop at`, goes on from `loop back to`; a `loop at` of 0 is the end of the file. `volume` is
+for that line alone: `100%` is the file as it is, `60%` is quieter, `150%` louder (0% to 400%). The file is read when
+the game starts.
+
+**Adding Megablast.** You can copy the MP3 to the `music` folder as `01-Megablast.mp3`, or let the program do it: in
+RecompLauncher it is the **Extra** of the game page; otherwise drop the MP3 on the window while the menu is open, or use
+`--prepare --soundtrack=FILE`. Added this way the program **recognises the recording by itself**, whatever the file is
+called: it compares it with a reference of two energy envelopes (`music/ost.ref`, not the music), finds how much the
+recording is shifted, and copies it as it is or cuts it to line up with the loop points. Anything that is not that
+recording is refused with a message.
+
+The **Soundtrack** option is *Automatic* by default: the MP3s that are there, and the Amiga music for the rest. With
+*Megablast*, the first part of the intro runs a little faster (`music/introspeed.txt`) so that its logos meet the music.
+Choosing *Amiga* by hand keeps the Amiga music for good.
 
 ### And also
 
-- **Profiles**: *Amiga Enhanced* (two players, interpolation, 16:9, font gradient, pixel-grid zoom, soundtrack, richer
+- **Profiles**: *Amiga Enhanced* (two players, interpolation, 16:9, font gradient, smooth low-res zoom, soundtrack, richer
   effects), *Amiga Original* (as the Amiga did it) and *Custom*. The profile you leave is the one that opens next time.
 - **Video**: 16:9 extension of the scenery (repeat or mirror edges), fullscreen **resolution selector** (16:9 modes at
   60 Hz), eight output shaders (scanlines, CRT variants), smooth font gradient with more colours, zoom of the logos
-  exact on the original pixel grid, an **own starfield** for the menus and banners that follows that grid, and the
-  shop's animations blended at the monitor's rate.
+  (original, smooth, or smooth in low resolution), an **enhanced starfield** for the menus and banners (also in low
+  resolution), and the shop's doors and shutters interpolated along their path.
 - **Sound**: 16 effect voices, positional sound, room reverb, "protect music" (the tune keeps its voices), Amiga output
   filters, separate volumes.
 - **Gameplay options**: autofire, original ship inertia, extra credits, a god mode, **infinite money** and a choice of
   **starting level** (cheats, off by default).
 - **Gamepads** with button mapping and an image of the pad; keys can be reassigned.
-- **Disk formats**: ADF, IPF, DMS, ZIP, LHA, flux images (SCP, KryoFlux, HFE) and several single-disk releases. The
-  importer also reads the **CDTV release**; this program plays the disk version, the CDTV code is kept for later.
+- **Disk formats** the importer reads: ADF, IPF, DMS, ZIP, LHA and flux images (SCP, KryoFlux, HFE). The format is not
+  the version: see [Which versions of Xenon 2 work](#which-versions-of-xenon-2-work).
 
 ## Bugs found along the way
 
@@ -151,13 +209,31 @@ Causes, addresses and fixes: [`docs/bugs-found.md`](docs/bugs-found.md).
 ## How to play
 
 1. Get `Xenon2` from [RecompLauncher](https://recomplauncher.com) or from a release of this repository, and unzip it.
-2. Run `Xenon2.exe`, pick disk 1 (or a complete archive, and disk 2 if it is a separate image) and, if you have it, the
-   *Megablast* MP3. Wait while the game is translated and compiled.
-3. Play. The intro runs first; fire skips it.
+2. Put your Amiga disks of Xenon 2 in the **`originals` folder**, next to `Xenon2.exe` (the two disk images, or the LHA
+   or ZIP that holds them), and run `Xenon2.exe`. They are imported by themselves. With the folder empty, the program
+   asks you for them instead. Wait while the game is translated and compiled.
+3. Play. The intro runs first; fire skips it. The first start is full screen at the largest 16:9 resolution your
+   monitor has at 60 Hz; the menu lets you choose another.
 
 Menu: F1, Escape or Start. Game: F7 / F8 volume, F9 pause, F10 quit, F11 fullscreen, F12 restart.
 Options are saved in `options.json` in the data folder (`%APPDATA%\VooD\Xenon2-Astra`, or the folder RecompLauncher
 gives it).
+
+## Which versions of Xenon 2 work
+
+This program recompiles the game, so what matters is which release your disks are. Checked with real copies:
+
+| Version | Result |
+|---|---|
+| **Amiga PAL, original two-disk release**, first pressing (SPS 0297), for example the usual WHDLoad `Xenon 2.lha` (`Disk.1` + `Disk.2`) | **Works.** Imported and compiled in about 15 seconds; the test replays cover levels 1 to 5, the shop, the ending and two players |
+| Amiga NTSC WHDLoad `Xenon 2.lha` | **Does not work.** Its disk 1 belongs to the *Bombuzal + Xenon 2* compilation and its disk 2 to a build that is not recognised; the import is refused |
+| Amiga CDTV (also distributed as the "CD32" WHDLoad install) | **Does not work.** It is a different executable; the import is refused |
+| "Xenon 2 Audio" WHDLoad | Not the game |
+| Atari ST, DOS, Mega Drive and other machines | Do not work: this is the Amiga game's code |
+
+The importer, inherited from xenon2-recomp, also recognises other Amiga releases (the second pressing SPS 2874, the
+Bitmap Brothers "4 Others" compilation, The Power Pack and several cracked copies). **They have not been tested with
+this recompiled version**, so they are not promised. If in doubt, use the PAL original.
 
 ## RecompLauncher
 

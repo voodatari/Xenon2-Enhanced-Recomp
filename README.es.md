@@ -9,14 +9,39 @@ recompilación estática, con **dos jugadores reales a la vez**, el menor retard
 conseguir, un menú nuevo y la banda sonora *Megablast* de Bomb the Bass si la tienes. Necesita **tu propia copia de los
 discos de Amiga** y una tarjeta gráfica con Vulkan 1.1. Este repositorio no contiene datos del juego.
 
-| | |
-|:---:|:---:|
-| ![Nivel 1, ampliado a 16:9](docs/images/gameplay.png) | ![El jefe del nivel 1](docs/images/boss.png) |
-| Nivel 1, con el escenario ampliado a 16:9 | El jefe del nivel 1 |
-| ![La tienda](docs/images/shop.png) | ![La secuencia de título](docs/images/title.png) |
-| La tienda | La secuencia de título, con el campo de estrellas propio |
-
 ![El menú de opciones](docs/images/menu.es.png)
+
+## El original y esta versión
+
+Cada clip es la misma escena, capturada con este programa: como la dibuja el Amiga y con las mejoras puestas. Son WebP
+animados a 60 fps, en tiempo real.
+
+### Movimiento fluido
+
+El juego dibuja unas 17 imágenes por segundo, así que en el Amiga el scroll, los enemigos y los disparos avanzan a
+saltos. Con la interpolación, todo se mueve en cada refresco de una pantalla de 60 Hz.
+
+![Nivel 2 lado a lado: a la izquierda el scroll y los enemigos se mueven a saltos, a la derecha a 60 fps](docs/images/compare-motion.webp)
+
+### 16:9, sin nada cortado
+
+En una pantalla 16:9 el original deja una barra negra a cada lado. Aquí el escenario las rellena, y los enemigos las
+cruzan enteros: fíjate en los bordes.
+
+![Nivel 3, arriba con barras negras a los lados y abajo en 16:9, con escenario y enemigos sobre los nuevos laterales](docs/images/compare-widescreen.webp)
+
+### Dos jugadores a la vez
+
+En el Amiga, dos jugadores se turnan. Aquí vuelan juntos.
+
+![Nivel 1 lado a lado: a la izquierda una nave mientras el segundo jugador espera, a la derecha las dos naves volando y disparando](docs/images/compare-two-players.webp)
+
+### Créditos y estrellas
+
+El logo y los textos hacen el zoom de forma continua en vez de en dieciséis pasos, y los menús tienen un campo de
+estrellas propio y más denso.
+
+![Los créditos lado a lado: a la izquierda los zooms avanzan a pasos sobre unos pocos puntos, a la derecha son suaves sobre un campo de estrellas con profundidad y estelas](docs/images/compare-title.webp)
 
 ## Créditos: de dónde viene
 
@@ -32,8 +57,14 @@ Qué cambia esta versión y para qué:
 - **Sin tirones ni judder.** El scroll y las naves avanzan lo mismo en cada refresco del monitor, con el reloj de
   presentación que traemos de nuestro port de *Gods* (véase [Sin tirones ni judder](#sin-tirones-ni-judder)).
 - **La tienda, fluida.** El port original solo interpola la partida y enseña la tienda como la dibuja el Amiga, a unas
-  17 imágenes por segundo. Aquí sus animaciones (los artículos, el tendero, el cursor, el texto) se funden a la
-  frecuencia del monitor.
+  17 imágenes por segundo, con las puertas saltando de 4 en 4 píxeles. Aquí las puertas del tendero y las persianas de
+  las casillas se interpolan a lo largo de su recorrido, como las naves en la partida. Lo que no tiene recorrido (la
+  cara, las animaciones de los artículos, el texto) cambia cuando lo cambia el juego.
+- **16:9 sin nada cortado.** Cuando la imagen se amplía para llenar una pantalla 16:9, los enemigos y los disparos se
+  dibujan también sobre los nuevos bordes: entran y salen por ellos en vez de cortarse en el borde de la pantalla
+  original de 320 píxeles, como pasa en el port original.
+- **Los círculos son círculos.** Se fuerza una relación de aspecto de píxel 1:1 (píxeles cuadrados), la única que
+  conserva los círculos del juego como círculos y no como óvalos. La imagen nunca se estira para llenar la pantalla.
 - **Menos retardo.** La entrada se lee lo más tarde posible y la imagen sale en el siguiente refresco del monitor
   (véase [Retardo](#retardo)).
 - **Mejor interfaz.** Menú nuevo (teclado, ratón y mando), perfiles, selector de resolución, shaders, controles para
@@ -59,7 +90,7 @@ perfil *Amiga Enhanced*). La segunda nave se dibuja con el cuerpo más oscuro y 
 acompañantes, accesorios y disparos; sus explosiones conservan los colores del juego.
 
 - Cada jugador tiene su energía, naves, puntuación, dinero, armas y tienda (primero la del jugador 1 y luego la del 2;
-  lo que compra cada uno va a su jugador).
+  lo que compra cada uno va a su jugador, y cada uno solo puede vender sus armas).
 - Una nave perdida vuelve al momento, parpadeando e inmune dos segundos, sin mundo nuevo ni cartel, así que el otro
   jugador nunca se detiene. La partida empieza con «READY PLAYER 1 AND 2».
 - Cada contenedor (la cápsula que suelta un potenciador) tiene un gemelo 2 segundos después, 20 píxeles más abajo, que
@@ -79,11 +110,12 @@ nativo de **Gods** (también de los Bitmap Brothers). Cómo se consigue:
    enseñas el último fotograma terminado, unos se quedan en pantalla más que otros: eso es el judder. Y si marcas el
    paso con la tarjeta de sonido tienes la otra mitad del problema, porque el audio pide muestras a ráfagas: el scroll
    acelera y frena.
-2. **Se mide el monitor.** El programa cronometra los sincronismos verticales reales y toma la mediana, así que conoce
-   el periodo de refresco verdadero (una pantalla «de 60 Hz» rara vez va a 60,000) y cuándo se va a ver la siguiente
-   imagen.
-3. **Un solo reloj virtual, enganchado a ese periodo.** Avanza en múltiplos exactos del periodo medido y solo se acerca
-   poco a poco (un 5 % del error) al reloj del sistema. Si Windows nos despierta 2 ms tarde, la imagen no se mueve 2 ms.
+2. **Cada imagen espera al monitor.** El programa espera al blanco vertical real de la pantalla antes de preparar la
+   siguiente imagen (con la baja latencia activada, que es como viene), así que cada refresco recibe una imagen nueva:
+   ninguna repetida, ninguna saltada. Para esto no basta un temporizador, por bueno que sea: se descuelga de la pantalla
+   (una «de 60 Hz» rara vez va a 60,000) y cada vez que lo hace, una imagen sale dos veces.
+3. **Un solo reloj virtual, enganchado a esos blancos.** Avanza con el periodo de refresco medido en ellos y solo se
+   acerca poco a poco (un 5 % del error) a cada uno nuevo. Si Windows nos despierta 2 ms tarde, la imagen no se mueve 2 ms.
 4. **Ese reloj manda en las dos cosas a la vez:** cuántos fotogramas del juego se emulan y qué instante del juego se
    dibuja. El tiempo mostrado es una línea recta, así que en cada refresco la imagen avanza lo mismo.
 5. **La imagen se dibuja para ese instante exacto.** Scroll, sprites, estrellas, rayos y las piezas de los objetos
@@ -112,36 +144,61 @@ Todo lo que añade retardo de control se puede ajustar, y el primer arranque emp
 - **Movimiento interpolado** a la frecuencia del monitor (la lógica del juego conserva su velocidad PAL), así que se ve
   suave a 60, 120 o 144 Hz.
 
-### La banda sonora Megablast
+### Música
 
-Si tienes la grabación de *Megablast* de Bomb the Bass, añádela (en RecompLauncher es el **Extra** de la página del
-juego; si no, arrastra el MP3 a la ventana con el menú abierto, o usa `--prepare --soundtrack=ARCHIVO`). El programa **la
-reconoce solo**: compara el archivo con una referencia de dos envolventes de energía (`music/ost.ref`, que no es la
-música), averigua cuánto está desplazada la grabación y la copia tal cual o la recorta para que case con los puntos de
-bucle de `music/ost.txt`. Lo que no sea esa grabación se rechaza con un mensaje, y la preparación sigue sin ella.
+Los archivos de música van en la **carpeta `music`**, junto a `Xenon2.exe` (o en `music` dentro de la carpeta de datos).
+El programa los reconoce por su nombre:
 
-La opción **Banda sonora** es *Automático* por defecto: la música del Amiga, con la intro a su velocidad, hasta que se
-añade el MP3; desde entonces el MP3, y la primera parte de la intro va un poco más rápida (`music/introspeed.txt`) para
-que sus logos coincidan con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre.
-`music/ost2.mp3` (la melodía de la tienda y del título, hecha para este proyecto) viene incluida.
+| Archivo | Dónde suena |
+|---|---|
+| `01-Megablast.mp3` | La intro y los niveles: la grabación *Megablast* de Bomb the Bass, si la tienes (no se incluye) |
+| `02-Remix.mp3` | El título y el menú (incluido, hecho para este proyecto) |
+| `03-Level1.mp3` | El nivel 1, en lugar de *Megablast* |
+| `04-Level2.mp3` | El nivel 2 |
+| `05-Level3.mp3` | El nivel 3 |
+| `06-Level4.mp3` | El nivel 4 |
+| `07-Level5.mp3` | El nivel 5 |
+
+Todos son opcionales. Cada nivel pone su propio archivo si está, *Megablast* si no está, y la música del Amiga si no hay
+ninguno de los dos. Los nombres que se usaban hasta la 0.4.0 (`ost.mp3`, `ost2.mp3`) siguen valiendo.
+
+**Puntos de bucle y volumen** están en `music/ost.txt`, un archivo de texto con una línea por pantalla:
+
+    # pantalla, archivo,     comienzo, bucle en, vuelve a, volumen
+    level1,   03-Level1.mp3, 0,        0,        0,        100%
+
+`comienzo`, `bucle en` y `vuelve a` son posiciones en muestras a 44100 Hz (segundos x 44100): la música empieza en
+`comienzo` y, al llegar a `bucle en`, sigue desde `vuelve a`; un `bucle en` de 0 es el final del archivo. El `volumen`
+es solo el de esa línea: `100%` es el archivo tal cual, `60%` más bajo, `150%` más alto (de 0% a 400%). El archivo se lee
+al arrancar el juego.
+
+**Cómo añadir Megablast.** Puedes copiar el MP3 a la carpeta `music` con el nombre `01-Megablast.mp3`, o dejar que lo
+haga el programa: en RecompLauncher es el **Extra** de la página del juego; si no, arrastra el MP3 a la ventana con el
+menú abierto, o usa `--prepare --soundtrack=ARCHIVO`. Añadido así, el programa **reconoce la grabación solo**, se llame
+como se llame el archivo: la compara con una referencia de dos envolventes de energía (`music/ost.ref`, que no es la
+música), averigua cuánto está desplazada y la copia tal cual o la recorta para que case con los puntos de bucle. Lo que
+no sea esa grabación se rechaza con un mensaje.
+
+La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la música del Amiga para el resto. Con
+*Megablast*, la primera parte de la intro va un poco más rápida (`music/introspeed.txt`) para que sus logos coincidan
+con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre.
 
 ### Y además
 
-- **Perfiles**: *Amiga Enhanced* (dos jugadores, interpolación, 16:9, degradado de letra, zoom en la rejilla de píxeles,
+- **Perfiles**: *Amiga Enhanced* (dos jugadores, interpolación, 16:9, degradado de letra, zoom suave en baja resolución,
   banda sonora, efectos más ricos), *Amiga Original* (como lo hacía el Amiga) y *Personalizado*. El perfil con el que
   sales es el que se abre la vez siguiente.
 - **Vídeo**: extensión a 16:9 del escenario (repetir o reflejar los bordes), **selector de resolución** a pantalla
   completa (modos 16:9 a 60 Hz), ocho shaders de salida (scanlines, variantes CRT), degradado de letra suave con más
-  colores, zoom de los logotipos exacto en la rejilla original de píxeles, un **campo de estrellas propio** para menús y
-  carteles que sigue esa rejilla y las animaciones de la tienda fundidas a la frecuencia del monitor.
+  colores, zoom de los logotipos (original, suave o suave en baja resolución), un **campo de estrellas mejorado** para
+  menús y carteles (también en baja resolución) y las puertas y persianas de la tienda interpoladas en su recorrido.
 - **Sonido**: 16 voces de efectos, sonido posicional, reverberación de sala, «proteger la música» (la melodía conserva
   sus voces), filtros de salida del Amiga y volúmenes separados.
 - **Opciones de juego**: disparo automático, inercia original de la nave, créditos extra, modo dios, **dinero
   infinito** y elección del **nivel de comienzo** (trampas, desactivadas por defecto).
 - **Mandos** con asignación de botones y una imagen del mando; las teclas se pueden cambiar.
-- **Formatos de disco**: ADF, IPF, DMS, ZIP, LHA, imágenes de flujo magnético (SCP, KryoFlux, HFE) y varias ediciones de
-  un solo disco. El importador también lee la **edición CDTV**; este programa juega la versión de disco y el código del
-  CDTV se conserva para más adelante.
+- **Formatos de disco** que lee el importador: ADF, IPF, DMS, ZIP, LHA e imágenes de flujo magnético (SCP, KryoFlux,
+  HFE). El formato no es la versión: véase [Qué versiones de Xenon 2 valen](#qué-versiones-de-xenon-2-valen).
 
 ## Bugs encontrados por el camino
 
@@ -157,13 +214,31 @@ Causas, direcciones y arreglos (en inglés): [`docs/bugs-found.md`](docs/bugs-fo
 ## Cómo jugar
 
 1. Consigue `Xenon2` en [RecompLauncher](https://recomplauncher.com) o en una release de este repositorio y descomprímelo.
-2. Abre `Xenon2.exe`, elige el disco 1 (o un archivo completo, y el disco 2 si es una imagen aparte) y, si lo tienes, el
-   MP3 de *Megablast*. Espera mientras se traduce y compila el juego.
-3. Juega. Primero va la intro; disparo la salta.
+2. Deja tus discos de Amiga de Xenon 2 en la **carpeta `originals`**, junto a `Xenon2.exe` (las dos imágenes de disco, o
+   el LHA o ZIP que las contiene), y abre `Xenon2.exe`. Se importan solos. Con la carpeta vacía, el programa te los
+   pide. Espera mientras se traduce y se compila el juego.
+3. A jugar. Primero sale la intro; el disparo la salta. El primer arranque es a pantalla completa, con la mayor
+   resolución 16:9 que tenga tu monitor a 60 Hz; en el menú puedes elegir otra.
 
-Menú: F1, Escape o Start. Juego: F7 / F8 volumen, F9 pausa, F10 salir, F11 pantalla completa, F12 reiniciar.
-Las opciones se guardan en `options.json` en la carpeta de datos (`%APPDATA%\VooD\Xenon2-Astra`, o la que le dé
+Menú: F1, Escape o Start. En el juego: F7 / F8 volumen, F9 pausa, F10 salir, F11 pantalla completa, F12 reiniciar.
+Las opciones se guardan en `options.json`, en la carpeta de datos (`%APPDATA%\VooD\Xenon2-Astra`, o la que le dé
 RecompLauncher).
+
+## Qué versiones de Xenon 2 valen
+
+Este programa recompila el juego, así que lo que importa es de qué edición son tus discos. Comprobado con copias reales:
+
+| Versión | Resultado |
+|---|---|
+| **Amiga PAL, original de dos discos**, primera tirada (SPS 0297), por ejemplo el `Xenon 2.lha` habitual de WHDLoad (`Disk.1` + `Disk.2`) | **Funciona.** Se importa y compila en unos 15 segundos; las partidas de prueba recorren los niveles 1 a 5, la tienda, el final y el modo de dos jugadores |
+| `Xenon 2.lha` NTSC de WHDLoad | **No vale.** Su disco 1 es el de la recopilación *Bombuzal + Xenon 2* y su disco 2, de una compilación que no se reconoce; la importación se rechaza |
+| Amiga CDTV (circula también como la instalación WHDLoad de «CD32») | **No vale.** Es otro ejecutable; la importación se rechaza |
+| «Xenon 2 Audio» de WHDLoad | No es el juego |
+| Atari ST, DOS, Mega Drive y otras máquinas | No valen: esto es el código del juego de Amiga |
+
+El importador, heredado de xenon2-recomp, reconoce además otras ediciones de Amiga (la segunda tirada SPS 2874, la
+recopilación «4 Others», The Power Pack y varias copias crackeadas). **No están probadas con esta versión recompilada**,
+así que no se prometen. Ante la duda, la original PAL.
 
 ## RecompLauncher
 

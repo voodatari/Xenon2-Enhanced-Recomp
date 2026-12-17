@@ -8,6 +8,46 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+- 16:9: a sprite crossing the right edge of the original picture was drawn twice for a few frames (a stutter), and some
+  vanished inside the border; they are drawn once and keep their last movement until they are off the screen.
+- Last guardian: with the ship at the top of the scene, the background and the stars stop like the foreground (the game
+  kept scrolling them) until the player scrolls back.
+- Credits, smooth logo zoom: each zoom starts from nothing and finishes its own movement (the logo jumped to full size,
+  and zooms froze as they appeared or vanished before reaching zero), and the game's uneven steps are evened out. A line
+  that starts to shrink no longer shows a full-size copy of itself (the game draws its first smaller step on top of it).
+- Two ships: the first player's ship is drawn over the second player's, and a new option **Ships collide** (off by
+  default) makes them solid to each other.
+- With low latency, what is mounted on the first player's ship moves with it (it lagged a pixel behind the live stick).
+- Interpolation: enemies that come out of the walls are smooth from their first frame, the tank's beam is interpolated
+  whole, sprites are no longer cut off in the 16:9 borders, and two jumps were fixed (the last guardian appearing, and
+  the background at the top of the last guardian).
+- Shop: it is drawn at the same resolution whether something moves or not (it turned softer each time its doors
+  stopped), and the shop of the ending is interpolated too.
+- The dot left on the screen after the shop is centred.
+- A fire press that skips the intro stops at the credits; the next one goes to the menu.
+- Loading a save starts the MP3 of its level, from the point its loop returns to.
+- The recomp's menus are drawn at the screen's resolution (their text was blurred).
+- Options: **Enhanced starfield** has three positions (off, on, on in low resolution), the logo zoom modes are named
+  Original / Smooth / Smooth low-res, and the pixel grid and the second player's shot tint options are gone.
+- Shop: the shopkeeper's doors and the cells' shutters are interpolated along their path, instead of blending one
+  picture of the game into the next. They are not shown ahead of the emulation, which made them jerk with low latency.
+- Two ships: the shop's sell screen only lists the weapons of the player who is shopping.
+- Two ships: the second player's "Super Nashwan Power" bought in the shop is theirs (it was lost on the way back to the
+  level, which left that player with no weapons); each player's weapons are put aside and given back separately.
+- Two ships: each player's accessories are drawn in the same plane as their ship (the first player's were drawn over
+  the second player's ship).
+- The "Z" pick-up flashes the screen again: the interpolated picture draws each of its frames with the game's colours,
+  and with two ships the flash is no longer skipped when the second player takes it.
+- On Windows the pictures are paced by the display's vertical blank (with low latency). They were paced by a clock that
+  drifted against the refresh, which repeated a picture now and then: a small judder in the scroll.
+- The first start uses the largest 16:9 full screen mode at 60 Hz.
+- Disks left in an `originals` folder next to the program (or in the data folder) are imported by themselves.
+- The music files are now `01-Megablast.mp3` and `02-Remix.mp3` (the old names still work).
+- Each level can have its own music: `03-Level1.mp3` to `07-Level5.mp3` in the `music` folder, with their start and loop
+  points in `music/ost.txt`.
+- Every line of `music/ost.txt` has its own volume, as a percentage.
+- Documentation: which versions of the game work, the music folder, 16:9 sprites and square pixels.
+
 ## [0.4.0] - 2026-12-16
 
 First release of this fork. Bugs of the original game and of the port it started from are described in
