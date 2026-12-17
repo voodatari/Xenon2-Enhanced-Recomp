@@ -22,7 +22,7 @@ Output shaders (`shaders/`): `crt-pi.glsl` (davej, GPL v2 or later); `fakelottes
 energy envelopes of it, to recognise the player's own copy.
 
 `packaging/icon.png`, `packaging/ship.png` and `packaging/xenon2.ico` (the icon of the program) are the first player's ship of
-Xenon 2 Megablast, taken from a screenshot of the game; `docs/images/two-ships.png` is a screenshot of it. They are the
+Xenon 2 Megablast, taken from a screenshot of the game; the pictures and animations in `docs/images` are captures of it. They are the
 only pieces of the game's graphics in this repository, belong to their owners, and are here only to identify the program.
 
 The program contains no data of Xenon 2 Megablast. It runs only from disk images you own.

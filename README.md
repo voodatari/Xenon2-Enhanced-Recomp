@@ -2,7 +2,7 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-<p align="center"><img src="docs/images/two-ships.png" alt="Two players at once: the first ship in its own colours, the second with a darker body and cyan accents"></p>
+<p align="center"><img src="docs/images/gameplay.webp" alt="Two players at once in levels 3 and 4, at 60 fps and in 16:9, with the scenery going on behind the score"></p>
 
 A native Windows version of the Amiga game **Xenon 2 Megablast** (The Bitmap Brothers, 1989), made by static
 recompilation, with **two real players at once**, very low input lag, a new menu and the Bomb the Bass *Megablast*
