@@ -5,11 +5,29 @@
 <p align="center"><img src="docs/images/two-ships.png" alt="Dos jugadores a la vez: la primera nave con sus colores y la segunda con el cuerpo más oscuro y acentos cian"></p>
 
 Versión nativa para Windows del juego de Amiga **Xenon 2 Megablast** (The Bitmap Brothers, 1989), hecha por
-recompilación estática, con **dos jugadores reales a la vez**, el menor retardo de control que hemos podido
-conseguir, un menú nuevo y la banda sonora *Megablast* de Bomb the Bass si la tienes. Necesita **tu propia copia de los
-discos de Amiga** y una tarjeta gráfica con Vulkan 1.1. Este repositorio no contiene datos del juego.
+recompilación estática, con **dos jugadores reales a la vez**, muy poco retardo de control, un menú nuevo y la banda
+sonora *Megablast* de Bomb the Bass si la tienes, [reconocida y sincronizada con el juego
+automáticamente](#megablast-reconocida-y-sincronizada). Necesita **tu propia copia de los discos de Amiga** y una tarjeta
+gráfica con Vulkan 1.1. Este repositorio no contiene datos del juego.
 
 <p align="center"><img src="docs/images/menu.es.png" alt="El menú de opciones"></p>
+
+## Megablast, reconocida y sincronizada
+
+Dale al programa tu MP3 de *Megablast*, el tema de Bomb the Bass, y se encarga de todo:
+
+- **Reconoce la canción**, se llame como se llame el archivo, comparando su audio con una referencia (que no es la
+  música). Un archivo que no sea esa grabación se rechaza.
+- **La alinea.** Si tu copia empieza un poco antes o un poco después, mide la diferencia y recorta o rellena el
+  principio, para que todos los puntos de abajo caigan en su sitio.
+- **Ajusta la intro a la canción.** La canción empieza con la intro, y la primera parte de la intro va un poco más rápida
+  para que el logo de Xenon 2 y los dos logos laterales salgan con la música.
+- **Hace el bucle donde toca.** En los niveles la música entra en el 0:22 y, al llegar al 3:35, vuelve al 0:22 sin cortes,
+  todo lo que dure el nivel.
+
+No hay nada que editar ni que configurar. En RecompLauncher, añade el MP3 como **Extra** en la página del juego; sin el
+launcher, arrástralo a la ventana con el menú abierto. El MP3 no se incluye. Nombres de archivo y cómo cambiar los puntos
+de bucle: [Música](#música).
 
 ## El original y esta versión
 
@@ -76,7 +94,7 @@ otros proyectos.
 Qué cambia esta versión y para qué:
 
 - **Sin tirones ni judder.** El scroll y las naves avanzan lo mismo en cada refresco del monitor, con el reloj de
-  presentación que traemos de nuestro port de *Gods* (véase [Sin tirones ni judder](#sin-tirones-ni-judder)).
+  presentación de un port nativo de *Gods* (véase [Sin tirones ni judder](#sin-tirones-ni-judder)).
 - **La tienda, fluida.** El port original solo interpola la partida y enseña la tienda como la dibuja el Amiga, a unas
   17 imágenes por segundo, con las puertas saltando de 4 en 4 píxeles. Aquí las puertas del tendero y las persianas de
   las casillas se interpolan a lo largo de su recorrido, como las naves en la partida. Lo que no tiene recorrido (la
@@ -125,7 +143,7 @@ Cómo está hecho: [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md).
 ### Sin tirones ni judder
 
 Con la interpolación activada, el juego se mueve de forma continua: ni un fotograma repetido de vez en cuando, ni
-acelerones y frenazos, ni saltitos. El reloj de presentación viene de las rutinas que escribimos para nuestro port
+acelerones y frenazos, ni saltitos. El reloj de presentación viene de las rutinas de un port
 nativo de **Gods** (también de los Bitmap Brothers). Cómo se consigue:
 
 1. **El problema.** El Amiga dibuja al ritmo PAL de 50 Hz y tu monitor refresca a 60, 120 o 144 Hz. Si en cada refresco
@@ -137,7 +155,7 @@ nativo de **Gods** (también de los Bitmap Brothers). Cómo se consigue:
    ninguna repetida, ninguna saltada. Para esto no basta un temporizador, por bueno que sea: se descuelga de la pantalla
    (una «de 60 Hz» rara vez va a 60,000) y cada vez que lo hace, una imagen sale dos veces.
 3. **Un solo reloj virtual, enganchado a esos blancos.** Avanza con el periodo de refresco medido en ellos y solo se
-   acerca poco a poco (un 5 % del error) a cada uno nuevo. Si Windows nos despierta 2 ms tarde, la imagen no se mueve 2 ms.
+   acerca poco a poco (un 5 % del error) a cada uno nuevo. Si Windows despierta al programa 2 ms tarde, la imagen no se mueve 2 ms.
 4. **Ese reloj manda en las dos cosas a la vez:** cuántos fotogramas del juego se emulan y qué instante del juego se
    dibuja. El tiempo mostrado es una línea recta, así que en cada refresco la imagen avanza lo mismo.
 5. **La imagen se dibuja para ese instante exacto.** Scroll, sprites, estrellas, rayos y las piezas de los objetos
@@ -235,7 +253,7 @@ con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre
     el fondo y las estrellas. Arreglado aquí con la interpolación puesta.
   - Una línea de los créditos que empieza a encogerse se ve dos veces durante tres fotogramas: su primer paso pequeño se
     dibuja encima de la línea a tamaño completo, sin borrarla. Arreglado aquí con el zoom suave.
-- **En xenon2-recomp, el port del que partimos** (los tres en su interpolación): las estrellas del fondo retrocedían un
+- **En xenon2-recomp, el port del que parte este proyecto** (los tres en su interpolación): las estrellas del fondo retrocedían un
   poco en cada paso, el cuerpo de los rayos anchos no se interpolaba y saltaba 32 píxeles de golpe, y los tiles de los
   cañones de pared del nivel 4 se deslizaban y volvían atrás de un salto. Arreglados aquí.
 - **En las mejoras (el original no los tiene):** en 16:9, los sprites tartamudeaban al cruzar el antiguo borde derecho y

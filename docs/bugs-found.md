@@ -4,7 +4,7 @@ Bugs found and fixed while working on this port, with their cause and where they
 the game or on another port can use them:
 
 - [in Xenon 2 Megablast itself](#in-xenon-2-megablast-1989): they are in the original 1989 code;
-- [in xenon2-recomp](#in-xenon2-recomp-the-port-we-started-from), the port this project started from;
+- [in xenon2-recomp](#in-xenon2-recomp-the-port-this-project-started-from), the port this project started from;
 - [in the enhancements](#in-the-enhancements-not-in-the-original-game): interpolation, 16:9 or the smooth zoom caused
   them, and the original game does not have them.
 
@@ -14,7 +14,7 @@ the game or on another port can use them:
 
 - **Symptom.** Sell or replace a weapon in the shop and finish the level: while the next level loads, the game
   overwrites part of its own code. In this port it showed up as *"A part of the game still needs translating"* when
-  level 2 loaded, and translating again could never help. We reproduced it here; the code involved is the original,
+  level 2 loaded, and translating again could never help. It has been reproduced here; the code involved is the original,
   unmodified, so the same write takes place on an Amiga, where what follows depends on what runs next.
 - **Cause.** A weapon record keeps at offset `+$A` a link to another record. When a weapon is sold or replaced, `$5C3E`
   turns its record into a dying object and stores `$3130` there, the address of the "draw nothing" routine (a single
@@ -56,14 +56,14 @@ the game or on another port can use them:
   the screen with a smaller copy of itself drawn on top.
 - **Cause.** The first smaller step is drawn into a buffer that still holds the full-size line, and that line is not
   cleared first. The same frames come out with the logo zoom set to Original, which runs the game's own routine.
-  (Checked in this recompilation; we have not filmed it on a real Amiga.)
+  (Checked in this recompilation; it has not been filmed on a real Amiga.)
 - **Fix here.** With the smooth zoom modes, the row is cleared before that step is drawn (`Presenter::draw_menu_zoom`).
   The Original zoom mode leaves it as it is.
 
 The steps of those zooms also take uneven times, from two to seven frames each. That is the original's timing and not
 really a bug, but it shows once the zoom is smooth, so the smooth modes even it out.
 
-## In xenon2-recomp, the port we started from
+## In xenon2-recomp, the port this project started from
 
 Found in the motion interpolation, checked against upstream commit `187f799`. They only show with interpolation on;
 the emulated game is not affected.

@@ -5,11 +5,29 @@
 <p align="center"><img src="docs/images/two-ships.png" alt="Two players at once: the first ship in its own colours, the second with a darker body and cyan accents"></p>
 
 A native Windows version of the Amiga game **Xenon 2 Megablast** (The Bitmap Brothers, 1989), made by static
-recompilation, with **two real players at once**, the least input lag we could get, a new menu and the
-Bomb the Bass *Megablast* soundtrack if you own it. It needs **your own copy of the Amiga disks** and a graphics
-card with Vulkan 1.1. This repository contains no data of the game.
+recompilation, with **two real players at once**, very low input lag, a new menu and the Bomb the Bass *Megablast*
+soundtrack if you own it, [recognised and synchronised with the game by itself](#megablast-recognised-and-in-sync).
+It needs **your own copy of the Amiga disks** and a graphics card with Vulkan 1.1. This repository contains no data of
+the game.
 
 <p align="center"><img src="docs/images/menu.png" alt="The options menu"></p>
+
+## Megablast, recognised and in sync
+
+Give the program your MP3 of *Megablast*, the Bomb the Bass track, and it does the rest:
+
+- **It recognises the song**, whatever the file is called, by comparing its audio with a reference (which is not the
+  music). A file that is not that recording is refused.
+- **It lines the song up.** If your copy starts a little earlier or later, it measures the difference and trims or pads
+  the start, so that every point below falls in its place.
+- **It times the intro to it.** The song starts with the intro, and the first part of the intro runs a little faster so
+  that the Xenon 2 logo and the two side logos appear with the music.
+- **It loops the song where it should.** In the levels the music comes in at 0:22 and, on reaching 3:35, goes back to
+  0:22 without a break, for as long as the level lasts.
+
+There is nothing to edit or configure. In RecompLauncher, add the MP3 as the **Extra** of the game page; without the
+launcher, drop it on the window while the menu is open. The MP3 is not included. File names and how to change the loop
+points: [Music](#music).
 
 ## The original and this version
 
@@ -74,7 +92,7 @@ that work. `docs/PROVENANCE.md` records, file by file, what in that code came fr
 What this version changes, and why:
 
 - **No hiccups, no judder.** Scroll and ships advance by the same amount at every refresh of the monitor, with the
-  presentation clock brought over from our port of *Gods* (see [No hiccups, no judder](#no-hiccups-no-judder)).
+  presentation clock of a native port of *Gods* (see [No hiccups, no judder](#no-hiccups-no-judder)).
 - **A smooth shop.** The original port interpolates gameplay only and shows the shop as the Amiga draws it, about 17
   pictures a second, with the doors jumping 4 pixels at a time. Here the shopkeeper's doors and the shutters of the
   item cells are interpolated along their path, like the ships in gameplay. What has no path (the face, the items'
@@ -122,8 +140,8 @@ How it is built: [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md).
 ### No hiccups, no judder
 
 With interpolation on, the game scrolls as one continuous movement: no frame repeated every now and then, no
-speeding up and slowing down, no small jumps. The presentation clock comes from the routines we wrote for our native
-port of **Gods** (also by the Bitmap Brothers). How it is done:
+speeding up and slowing down, no small jumps. The presentation clock comes from the routines of a native port of
+**Gods** (also by the Bitmap Brothers). How it is done:
 
 1. **The problem.** The Amiga draws to a 50 Hz PAL rhythm and your monitor refreshes at 60, 120 or 144 Hz. Show the
    last finished frame at each refresh and some frames stay on screen longer than others: that is judder. Pace the
@@ -230,7 +248,7 @@ Choosing *Amiga* by hand keeps the Amiga music for good.
     and the stars. Fixed here with interpolation on.
   - A line of the credits that starts to zoom out shows twice for three frames: its first smaller step is drawn over the
     full-size line without clearing it. Fixed here with the smooth zoom.
-- **In xenon2-recomp, the port we started from** (all three in its interpolation): the background stars stepped
+- **In xenon2-recomp, the port this project starts from** (all three in its interpolation): the background stars stepped
   backwards a little at every step, the body of the wide beams was not interpolated and jumped 32 pixels at a time, and
   the tiles of the level 4 wall cannons slid and jumped back. Fixed here.
 - **In the enhancements (the original does not have them):** in 16:9, sprites stuttered when crossing the old right edge
