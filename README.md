@@ -70,14 +70,15 @@ gradient has a colour for every line.
 ### Texts that fade
 
 In the menus and the credits the Amiga makes lines of text appear and disappear from one picture to the next. With
-**Fade texts** they take a fifth of a second.
+**Fade texts** they take a third of a second.
 
 <p align="center"><img src="docs/images/compare-fade.webp" alt="The main menu side by side at half speed: on the left the text appears and disappears at once, on the right it fades in and out"></p>
 
 ### The scroll goes on behind the score
 
 At the bottom the Amiga keeps eight black lines for the status panel. With **Scroll behind the status panel** the level
-and the sprites go on moving behind its empty parts, a little darker so the figures stay easy to read.
+and the sprites go on moving behind its empty parts, a little darker so the figures stay easy to read, or at full
+brightness with **Semi-transparent status panel** unticked.
 
 <p align="center"><img src="docs/images/compare-panel.png" alt="The bottom of level 1, above with the status panel on black and below with the level going on behind it"></p>
 

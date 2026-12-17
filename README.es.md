@@ -71,14 +71,15 @@ degradado tiene un color para cada línea.
 ### Textos con fundido
 
 En los menús y en los créditos, el Amiga hace aparecer y desaparecer las líneas de texto de una imagen a la siguiente.
-Con **Fundido en los textos** tardan una quinta de segundo.
+Con **Fundido en los textos** tardan un tercio de segundo.
 
 <p align="center"><img src="docs/images/compare-fade.webp" alt="El menú principal lado a lado, a media velocidad: a la izquierda el texto aparece y desaparece de golpe, a la derecha entra y sale con un fundido"></p>
 
 ### El scroll sigue por detrás del marcador
 
 Abajo, el Amiga reserva ocho líneas negras para el marcador. Con **Scroll bajo el marcador** el nivel y los sprites
-siguen moviéndose por detrás de sus partes vacías, un poco más oscuros para que las cifras se lean bien.
+siguen moviéndose por detrás de sus partes vacías, un poco más oscuros para que las cifras se lean bien, o con todo su
+brillo si desmarcas **Marcador semitransparente**.
 
 <p align="center"><img src="docs/images/compare-panel.png" alt="La parte de abajo del nivel 1, arriba con el marcador sobre negro y abajo con el nivel siguiendo por detrás"></p>
 

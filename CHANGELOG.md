@@ -10,6 +10,13 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [0.5.0] - 2026-12-17
 
+- The scroll behind the status panel can be shown at full brightness (**Semi-transparent status panel**), and no longer
+  trembles at the line where it starts.
+- Texts fade in a third of a second.
+- Fire with the three logos of the intro on screen gives the intro's own exit again: the side logos zoom out and
+  LOADING comes up. Before the logos it still skips the intro.
+- The menu changes tab several times faster, and the frosted glass no longer costs GPU time while the menu is open.
+
 - **The program is portable.** Everything it writes (imported game, options, saved games, high scores, logs) goes in the
   `recompdata` folder next to `Xenon2.exe`, or in the folder RecompLauncher gives it. Nothing is stored in the user
   profile any more. Coming from 0.4.0: copy what is in `%APPDATA%\VooD\Xenon2-Astra` to `recompdata` to keep your
