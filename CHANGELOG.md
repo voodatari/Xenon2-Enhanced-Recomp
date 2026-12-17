@@ -31,6 +31,9 @@ This project contains no game data. See `README.md` for the legal position.
   then). The stick gives eight directions by its angle, like a joystick.
 - When the system holds the display up for longer than a refresh, the game and the sound keep running, so the sound
   no longer drops out. `session.log` reports any refresh that could not be shown in time.
+- Without low latency, after a few slow pictures the game could settle at about 59.1 pictures a second on a 60 Hz
+  display and show one picture twice every second. The refresh period is now measured only from the display's real
+  vertical blanks.
 - Fire while a line of the credits is zooming no longer shows that line with the wrong colours for a frame.
 - Starfield: it keeps going through the black frames between LOADING and READY and until the level fades in, and the
   game's own one-pixel stars no longer show through for a frame.
