@@ -582,6 +582,15 @@ Canvas Presenter::dark_stars(double tau, const std::vector<uint32_t>& palette) {
     return {full_.data(), width, height, scale};
 }
 
+Canvas Presenter::between_scenes(double tau) {
+    if (eff_.starfield && !stars_palette_.empty())
+        return dark_stars(tau, stars_palette_);
+    const int S = scale_, W = (kFrameWidth + 2 * wide_px_) * S, H = kFrameHeight * S;
+    full_.resize(size_t(W) * size_t(H) * 4);
+    std::fill_n(reinterpret_cast<uint32_t*>(full_.data()), size_t(W) * size_t(H), 0xFF000000u);
+    return {full_.data(), W, H, S};
+}
+
 Canvas Presenter::menu_stars(double tau, const std::vector<uint8_t>& front) {
     if (!menu_stars_active() || !video_ || (wide_px_ && eff_.extension == SceneryExtension::Off)) {
         return {};
@@ -696,6 +705,9 @@ Canvas Presenter::menu_stars(double tau, const std::vector<uint8_t>& front) {
         }
     }
     const auto erased_end = erased.begin() + erased_count;
+    // None of its stars is up and no line is zooming: what is on the screen is the next level being drawn.
+    if (eff_.starfield && in_game_ && !visible && !erased_count && !stars_palette_.empty() && tau <= stars_seen_ + 40)
+        return dark_stars(tau, stars_palette_);
     // With most of the game's stars on the screen the palette is the scene's own; while the screen is being cleared
     // it is already going, and the starfield keeps the last one.
     const bool whole = erased_count >= 24 || stars_palette_.empty() || tau > stars_seen_ + 40;
@@ -1000,7 +1012,7 @@ void Presenter::reset() {
     pending_zoom_ = {};
     zoom_image_.reset();
     zoom_runs_ = {};
-    stars_seen_ = -1;
+    stars_seen_ = stars_shown_ = -1;
     stars_palette_.clear();
 }
 
@@ -1240,11 +1252,30 @@ Canvas Presenter::at(double tau, const std::vector<uint8_t>& front, ShipInput sh
         return dot;
     if (auto shop = shop_at(tau); shop.rgba)
         return shop;
-    if (auto menu = menu_stars(tau, front); menu.rgba)
+    if (auto menu = menu_stars(tau, front); menu.rgba) {
+        stars_shown_ = tau;
         return menu;
+    }
     const bool replay = ip_ && (eff_.interp || wide_px_ > 0);
     if (!replay)
         return faithful(front);
+    if (eff_.interp && in_game_ && menu_stars_active()) {
+        // The game cuts to black when a ship is lost, and draws its stars for a few frames before the starfield has two
+        // redraws to go by. The last step of the game is not held over either.
+        size_t lit = 0;
+        for (size_t i = 0; i < front.size() && lit < 600; i += 4)
+            lit += (front[i] | front[i + 1] | front[i + 2]) != 0;
+        const auto& first = menu_frames_[0];
+        const bool stars_coming = first.valid && double(first.frame) >= tau - 8;
+        if (!lit || (stars_coming && lit < 600)) {
+            if (stars_coming)
+                return between_scenes(tau);
+            const int S = scale_, W = (kFrameWidth + 2 * wide_px_) * S, H = kFrameHeight * S;
+            full_.resize(size_t(W) * size_t(H) * 4);
+            std::fill_n(reinterpret_cast<uint32_t*>(full_.data()), size_t(W) * size_t(H), 0xFF000000u);
+            return {full_.data(), W, H, S};
+        }
+    }
     const int S = scale_, WS = wide_px_ * S, Wc = kFrameWidth * S, W = Wc + 2 * WS, H = kFrameHeight * S;
     full_.resize(size_t(W) * size_t(H) * 4);
     uint32_t* out = reinterpret_cast<uint32_t*>(full_.data());
@@ -1255,8 +1286,12 @@ Canvas Presenter::at(double tau, const std::vector<uint8_t>& front, ShipInput sh
     // is.
     if (!have && replay && wide_px_ > 0 && ip_->held() && held_matches(*ip_->held(), front))
         have = ip_->frame_held(centre + size_t(kFrameTop * S) * size_t(W), size_t(W));
-    if (!have)
+    if (!have) {
+        // After GET READY the level is in the picture, at full brightness, a couple of frames before its fade starts.
+        if (eff_.interp && in_game_ && stars_shown_ >= 0 && tau >= stars_shown_ && tau <= stars_shown_ + 8)
+            return between_scenes(tau);
         return faithful(front);
+    }
     // The faithful frame outside the display window, where there is no step picture, and in the whole centre
     // unless interpolation changes it (the surround alone keeps the frame exact).
     // Without interpolation the status panel is the frame's too: the CPU updates it in place after the swap.
