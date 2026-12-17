@@ -51,6 +51,7 @@ struct Settings {
                                   // pixels, exact on every refresh)
     bool ships_on_top = true;     // the ship and its accessories are drawn above the enemies
     bool extend_bottom = true;    // the scroll goes on behind the status panel
+    bool bottom_shade = true;     // semi-transparent there: the scroll is darkened
     bool text_fade = true;        // the menu scenes' texts fade in and out
     bool font_smooth = true;      // the menu font's gradient in steps of one pixel
     std::string starfield = "on"; // the enhanced starfield of the menu scenes: off, on or lowres (on the 320 grid)

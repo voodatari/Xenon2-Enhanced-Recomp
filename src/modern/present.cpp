@@ -503,7 +503,7 @@ void Presenter::seed_field(const MenuStarFrame& from) {
 void Presenter::fade_menu_text(double tau, uint32_t* out, int width, int border, const std::vector<uint8_t>& index,
                                const std::vector<uint32_t>& palette, const std::array<size_t, 48>& erased,
                                size_t erased_count) {
-    constexpr double kFadeFrames = 10, kZoomHold = 14;
+    constexpr double kFadeFrames = 16, kZoomHold = 14;
     constexpr size_t kPixels = size_t(kFrameWidth) * kFrameHeight;
     const bool fresh = fade_level_.size() != kPixels || fade_time_ < 0 || tau < fade_time_ || tau > fade_time_ + 8;
     fade_level_.resize(kPixels);
@@ -901,6 +901,7 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
         ip_->interp.opt.extension = extend ? eff_.extension : SceneryExtension::Off;
         ip_->capture.edge_width = extend ? wide_px_ : 0;
         ip_->interp.opt.bottom = eff_.bottom && eff_.interp && layout_ == &kDiskLayout;
+        ip_->interp.opt.shade = eff_.bottom_shade;
         ip_->capture.below = ip_->interp.opt.bottom;
         ip_->interpolate = eff_.interp;
     }

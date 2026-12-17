@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
@@ -31,9 +32,10 @@ Menu::Menu(MenuHooks h, std::string data_dir) : hooks(std::move(h)), dir(std::mo
 Menu::~Menu() {
     if (controller)
         SDL_DestroyTexture(controller);
-    if (image)
+    if (frost)
         SDL_DestroyTexture(frost);
-    SDL_DestroyTexture(image);
+    if (image)
+        SDL_DestroyTexture(image);
 }
 
 void Menu::language() {
@@ -57,6 +59,7 @@ std::string Menu::tr(const std::string& id) const {
 
 void Menu::open(int, int, const input::Bindings& b) {
     opened = true;
+    frost_stale = true;
     keys = b;
     s = hooks.current();
     message.clear();
@@ -228,6 +231,8 @@ void Menu::refresh() {
             toggle("ships_on_top", s.ships_on_top);
             toggle("text_fade", s.text_fade);
             toggle("extend_bottom", s.extend_bottom);
+            if (s.extend_bottom)
+                toggle("bottom_shade", s.bottom_shade);
             select("starfield", s.starfield, {"off", "on", "lowres"});
             break;
         case 3:
@@ -339,6 +344,8 @@ void Menu::dispatch(int d) {
     if (!opened)
         return;
     hooks.apply(s);
+    if (tab == 2 || tab == kProfilesTab)
+        frost_stale = true; // the shader or the picture behind the menu may be another now
     refresh();
 }
 
@@ -506,7 +513,7 @@ void Menu::handle(const SDL_Event& e) {
     }
 }
 
-void Menu::draw_pad(SDL_Renderer* renderer, const SDL_FRect& area) {
+void Menu::draw_pad(SDL_Renderer* renderer, const SDL_FRect* area) {
     if (!controller || !(mapped == keys.pad) || mapped_language != s.language) {
         PadLabel labels[PAD_COUNT]{};
         auto word = [&](const char* id) {
@@ -556,18 +563,17 @@ void Menu::draw_pad(SDL_Renderer* renderer, const SDL_FRect& area) {
         }
         std::free(pixels);
     }
-    if (controller)
-        SDL_RenderTexture(renderer, controller, nullptr, &area);
+    if (controller && area)
+        SDL_RenderTexture(renderer, controller, nullptr, area);
 }
 
 // Frosted glass: a small copy of what is behind the panel, blurred and lightened, stretched back over the panel's
-// rounded shape. It is taken again a few times a second, not on every picture.
+// rounded shape. The game stands still under the menu, so it is made when the menu opens and when an option changes
+// the picture: reading the screen back from the GPU is far too dear to do while nothing moves.
 void Menu::draw_frost(SDL_Renderer* r, const SDL_FRect& panel, float radius) {
     constexpr int kWidth = 240, kPasses = 3, kRadius = 3;
-    constexpr uint64_t kRefreshMs = 100;
     const int fw = kWidth, fh = std::max(1, int(std::lround(kWidth * panel.h / panel.w)));
-    const uint64_t now = SDL_GetTicks();
-    if (!frost || fw != frost_w || fh != frost_h || dirty || now - frost_at >= kRefreshMs) {
+    if (!frost || fw != frost_w || fh != frost_h || frost_stale) {
         const SDL_Rect area{int(panel.x), int(panel.y), int(panel.w), int(panel.h)};
         SDL_Surface* read = SDL_RenderReadPixels(r, &area);
         if (!read)
@@ -636,7 +642,7 @@ void Menu::draw_frost(SDL_Renderer* r, const SDL_FRect& panel, float radius) {
             frost_w = fw, frost_h = fh;
         }
         SDL_UpdateTexture(frost, nullptr, px.data(), fw * 4);
-        frost_at = now;
+        frost_stale = false;
     }
     // A fan of triangles over the rounded rectangle.
     constexpr int kArc = 8;
@@ -662,18 +668,48 @@ void Menu::draw_frost(SDL_Renderer* r, const SDL_FRect& panel, float radius) {
     SDL_RenderGeometry(r, frost, points.data(), int(points.size()), indices.data(), int(indices.size()));
 }
 
+void Menu::make_panel(int pw, int ph, int alpha) {
+    if (pw == panel_w && ph == panel_h && alpha == panel_alpha)
+        return;
+    Ui2d* u = ui2d_new(pw, ph);
+    if (!u)
+        return;
+    const double k = pw / double(W);
+    ui2d_rrect_fill_alpha(u, 2 * k, 2 * k, (W - 4) * k, (H - 4) * k, 23 * k, 0x081323, alpha);
+    ui2d_rrect(u, 2 * k, 2 * k, (W - 4) * k, (H - 4) * k, 23 * k, UI2D_NONE, 0x365574, 2 * k);
+    const Uint8* px = ui2d_px(u, nullptr, nullptr);
+    panel_px.assign(px, px + size_t(pw) * size_t(ph) * 4);
+    panel_w = pw, panel_h = ph, panel_alpha = alpha;
+    ui2d_free(u);
+}
+
 void Menu::draw(SDL_Renderer* r, int w, int h) {
-    if (!opened || w <= 0 || h <= 0)
+    if (w <= 0 || h <= 0)
         return;
     const float z = std::min(w / float(W), h / float(H)) * .965f;
     const SDL_FRect dst{(w - W * z) * .5f, (h - H * z) * .5f, W * z, H * z};
+    const int pw = std::max(1, int(std::lround(dst.w))), ph = std::max(1, int(std::lround(dst.h)));
+    if (!opened) {
+        // Made ready while the game loads, and again once a new window size has settled.
+        wanted_for = pw == wanted_w && ph == wanted_h ? wanted_for + 1 : 0;
+        wanted_w = pw, wanted_h = ph;
+        if ((panel_alpha < 0 || wanted_for == 30) && (pw != panel_w || ph != panel_h)) {
+            s = hooks.current();
+            make_panel(pw, ph, s.menu_opacity * (s.menu_frosted ? 190 : 255) / 100);
+            if (!controller) { // the picture of the pad, as it is with the usual buttons
+                language();
+                keys = input::default_bindings();
+                draw_pad(r, nullptr);
+            }
+        }
+        return;
+    }
     int logicalW = w, logicalH = h;
     SDL_GetWindowSize(SDL_GetRenderWindow(r), &logicalW, &logicalH);
     bounds = {dst.x * logicalW / w, dst.y * logicalH / h, dst.w * logicalW / w, dst.h * logicalH / h};
     if (s.menu_frosted) // before anything of the menu is drawn: it blurs what is there
         draw_frost(r, {std::round(dst.x) + 2 * z, std::round(dst.y) + 2 * z, dst.w - 4 * z, dst.h - 4 * z}, 23 * z);
     // Drawn at the size it is shown, so the text is as sharp as the screen.
-    const int pw = std::max(1, int(std::lround(dst.w))), ph = std::max(1, int(std::lround(dst.h)));
     if (image && (pw != image_w || ph != image_h)) {
         SDL_DestroyTexture(image);
         image = nullptr;
@@ -688,11 +724,15 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
         SDL_SetTextureScaleMode(image, SDL_SCALEMODE_LINEAR);
     }
     if (dirty) {
+        // The panel lets the game through as much as the option says.
+        make_panel(pw, ph, s.menu_opacity * (s.menu_frosted ? 190 : 255) / 100);
         Ui2d* u = ui2d_new(pw, ph);
         if (!u)
             return;
+        if (panel_w == pw && panel_h == ph)
+            std::memcpy(ui2d_px(u, nullptr, nullptr), panel_px.data(), panel_px.size());
         const double k = pw / double(W); // everything below is laid out on W x H
-        constexpr long cyan = 0x65efde, white = 0xf1f6ff, muted = 0xb3c4dc, gold = 0xffbc62, navy = 0x081323;
+        constexpr long cyan = 0x65efde, white = 0xf1f6ff, muted = 0xb3c4dc, gold = 0xffbc62;
         auto rect = [&](double x, double y, double a, double b, long c) {
             ui2d_rect_fill(u, x * k, y * k, std::max(1.0, a * k), std::max(1.0, b * k), c, 255);
         };
@@ -709,10 +749,6 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
                 f = ui2d_font_px(--px * k, bold);
             ui2d_text(u, f, txt.c_str(), x * k, y * k, color, centre);
         };
-        // The panel lets the game through as much as the option says.
-        ui2d_rrect_fill_alpha(u, 2 * k, 2 * k, (W - 4) * k, (H - 4) * k, 23 * k, navy,
-                              s.menu_opacity * (s.menu_frosted ? 190 : 255) / 100);
-        rrect(2, 2, W - 4, H - 4, 23, UI2D_NONE, 0x365574, 2);
         // Twin chevrons echo the ship's silhouette without depending on imported graphics.
         for (int i = 0; i < 2; ++i) {
             const double b = 41 + i * 18;
@@ -797,8 +833,10 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
     SDL_RenderFillRect(r, nullptr);
     const SDL_FRect whole{std::round(dst.x), std::round(dst.y), float(pw), float(ph)}; // pixel for pixel
     SDL_RenderTexture(r, image, nullptr, &whole);
-    if (tab == kControlsTab)
-        draw_pad(r, {dst.x + 424 * z, dst.y + 166 * z, 740 * z, 450 * z});
+    if (tab == kControlsTab) {
+        const SDL_FRect area{dst.x + 424 * z, dst.y + 166 * z, 740 * z, 450 * z};
+        draw_pad(r, &area);
+    }
 }
 
 } // namespace x2::astra

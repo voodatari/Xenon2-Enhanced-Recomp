@@ -57,11 +57,17 @@ private:
     SDL_FRect bounds{};
     SDL_Texture* frost = nullptr; // what is behind the panel, blurred
     int frost_w = 0, frost_h = 0;
-    uint64_t frost_at = 0;
+    bool frost_stale = true; // what is behind the panel may have changed
     void draw_frost(SDL_Renderer* r, const SDL_FRect& panel, float radius);
+    // The empty panel (its fill and border) takes most of the time a page takes to draw and is the same on every
+    // page: it is kept, and made before the menu is first opened.
+    std::vector<Uint8> panel_px;
+    int panel_w = 0, panel_h = 0, panel_alpha = -1;
+    int wanted_w = 0, wanted_h = 0, wanted_for = 0; // the size seen while closed, and for how many pictures
+    void make_panel(int pw, int ph, int alpha);
     std::map<std::string, std::string> strings;
 
-    void draw_pad(SDL_Renderer* r, const SDL_FRect& area);
+    void draw_pad(SDL_Renderer* r, const SDL_FRect* area); // no area: only get its picture ready
     void refresh();
     void language();
     void close();

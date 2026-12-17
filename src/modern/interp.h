@@ -46,6 +46,7 @@ struct InterpOptions {
     int wide = 0;             // surround: Amiga pixels of scenery added on each side (see render())
     SceneryExtension extension = SceneryExtension::Off;
     bool bottom = false; // the scenery and the sprites go on behind the free parts of the status panel
+    bool shade = true;   // and that scenery is darkened
 };
 
 // Which part of the picture a draw command belongs to (how it is moved).

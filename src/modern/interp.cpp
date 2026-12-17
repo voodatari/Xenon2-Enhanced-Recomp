@@ -1132,8 +1132,9 @@ void Interpolator::sides(const uint32_t* pal, uint32_t* out, size_t stride, int 
     }
 }
 
-// The lines of the status panel: the scenery that has scrolled off the playfield, darkened so the panel stays readable,
-// and the sprites that reach there, over the parts of the panel that are empty (and over its sides).
+// The lines of the status panel: the scenery that has scrolled off the playfield, darkened if asked so the panel stays
+// readable, and the sprites that reach there, over the parts of the panel that are empty (and over its sides). It also
+// completes the last lines of the playfield, which scenery moved up between two steps does not reach.
 void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo, float t, const Step& s, float f,
                               bool from_a, const uint32_t* palette, uint32_t* out, size_t stride) {
     constexpr int kKept = 40; // lines above the playfield's end that are remembered
@@ -1162,28 +1163,95 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
         tiles_step_ = mo.ok ? mo.fg_dy : 0;
         far_rows_ = mo.ok ? mo.far_step : 0;
     }
-    const float u = mo.ok ? t : 0.0f;
-    const int64_t tiles_pos = std::llround((tiles_at_ + u * tiles_step_) * S);
-    const int64_t far_pos = std::llround((far_at_ + (mo.ok ? mo.far_from + u * (mo.far_to - mo.far_from) : 0)) * S);
+    // Where each layer is, exactly as build() places it on the playfield: whole canvas pixels from the step that is
+    // drawn, and the weight of the second pass, one pixel further down.
+    struct Shift {
+        int64_t at;
+        int w;
+    };
+    const auto shift_of = [&](double own, float moved) {
+        const float r = (opt.grid ? std::floor(moved + 0.5f) : moved) * float(S), whole = std::floor(r);
+        Shift sh{std::llround(own * S) + int64_t(whole), int(std::lround((r - whole) * 128.0f))};
+        if (sh.w >= 128) {
+            ++sh.at;
+            sh.w = 0;
+        }
+        return sh;
+    };
+    const Shift tiles = shift_of(tiles_at_ + (from_a ? 0.0 : tiles_step_), mo.ok ? f * float(mo.fg_dy) : 0.0f);
+    const Shift far =
+        shift_of(far_at_ + (from_a ? 0 : far_rows_),
+                 mo.ok ? mo.far_from + (mo.far_to - mo.far_from) * t - (from_a ? 0.0f : float(mo.far_step)) : 0.0f);
     auto slot = [&](int64_t row) { return size_t((row % slots + slots) % slots); };
     // Not the last two lines: scenery drawn between two steps can leave them uncovered.
     for (int y = (kPlayfieldLines - kKept) * S; y < (kPlayfieldLines - 2) * S; ++y) {
         const uint8_t* src = &scenery_[size_t(G + y) * size_t(w_)];
-        const int64_t tr = y - tiles_pos, fr = y - far_pos;
+        const int64_t tr = y - tiles.at, fr = y - far.at;
         const size_t ts = slot(tr), fs = slot(fr);
         uint8_t* td = &tiles_below_.pixels[ts * size_t(w_)];
         uint8_t* fd = &far_below_.pixels[fs * size_t(w_)];
-        if (tiles_below_.rows[ts] != tr)
+        if (tiles_below_.rows[ts] != tr) {
             tiles_below_.rows[ts] = tr;
+            std::memset(td, 0xFF, size_t(w_));
+        }
         if (far_below_.rows[fs] != fr) {
             far_below_.rows[fs] = fr;
             std::memset(fd, 0xFF, size_t(w_));
         }
         for (int x = 0; x < w_; ++x) {
             const int layer = src[x] >> 4;
-            td[x] = layer == int(Layer::Tiles) ? src[x] : 0xFF;
-            if (layer == int(Layer::Far))
-                fd[x] = src[x]; // what the tiles cover keeps what was seen there before
+            if (layer == int(Layer::Tiles))
+                td[x] = src[x];
+            else if (layer == int(Layer::Far)) { // what the tiles cover keeps what was seen there before
+                td[x] = 0xFF;
+                fd[x] = src[x];
+            }
+        }
+    }
+    // The remembered scenery at a canvas row, blended between the two passes like the playfield's own.
+    const auto seen = [&](int y, int c, int pass) -> uint8_t {
+        const int64_t tr = y - tiles.at - (pass && tiles.w ? 1 : 0), fr = y - far.at - (pass && far.w ? 1 : 0);
+        const size_t ts = slot(tr), fs = slot(fr);
+        uint8_t v = tiles_below_.rows[ts] == tr ? tiles_below_.pixels[ts * size_t(w_) + size_t(c)] : 0xFF;
+        if (v == 0xFF && far_below_.rows[fs] == fr)
+            v = far_below_.pixels[fs * size_t(w_) + size_t(c)];
+        return v;
+    };
+    const auto scenery_at = [&](int y, int c, uint32_t& colour) {
+        uint8_t v0 = seen(y, c, 0), v1 = seen(y, c, 1);
+        if (v0 == 0xFF)
+            v0 = v1;
+        if (v1 == 0xFF)
+            v1 = v0;
+        if (v0 == 0xFF)
+            return false;
+        const bool near = (v0 >> 4) == int(Layer::Tiles) || (v1 >> 4) == int(Layer::Tiles);
+        const int w = near ? tiles.w : far.w;
+        colour = v0 == v1 || !w ? palette[v0] : lerp_pixel(palette[v0], palette[v1], w);
+        return true;
+    };
+
+    const bool extend = opt.wide > 0 && opt.extension != SceneryExtension::Off;
+    const int border = extend ? opt.wide * S : 0;
+    auto column = [&](int x) { // the playfield column a column of the sides shows
+        if (x >= 0 && x < w_)
+            return x;
+        const int distance = std::min(x < 0 ? -1 - x : x - w_, w_ - 1);
+        return opt.extension == SceneryExtension::Repeat ? (x < 0 ? 0 : w_ - 1) : x < 0 ? distance : w_ - 1 - distance;
+    };
+    for (int y = (kPlayfieldLines - 8) * S; mo.ok && y < kPlayfieldLines * S; ++y) {
+        uint32_t* dst = out + size_t(y) * stride;
+        for (int x = -border; x < w_ + border; ++x) {
+            const int c = column(x);
+            const size_t at = size_t(G + y) * size_t(w_) + size_t(c);
+            const int drawn = scenery_[at] >> 4;
+            if (drawn == int(Layer::Far) || drawn == int(Layer::Tiles))
+                continue;
+            if (c == x && (canvas_[at] != base_[at] || (two_passes_ && (canvas2_[at] >> 4) >= int(Layer::Stars))))
+                continue; // a star or an object is there
+            uint32_t colour;
+            if (scenery_at(y, c, colour))
+                dst[x] = colour;
         }
     }
 
@@ -1220,31 +1288,18 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
         visit(x, y + 1);
     }
 
-    const bool extend = opt.wide > 0 && opt.extension != SceneryExtension::Off;
-    const int border = extend ? opt.wide * S : 0;
-    auto shade = [](uint32_t c) {
+    auto shade = [&](uint32_t c) {
+        if (!opt.shade)
+            return c;
         return 0xFF000000u | ((c & 255) * 5 / 8) | (((c >> 8) & 255) * 5 / 8) << 8 | (((c >> 16) & 255) * 5 / 8) << 16;
     };
     for (int y = kPlayfieldLines * S; y < kLines * S; ++y) {
-        const int64_t tr = y - tiles_pos, fr = y - far_pos;
-        const size_t ts = slot(tr), fs = slot(fr);
-        const uint8_t* td = tiles_below_.rows[ts] == tr ? &tiles_below_.pixels[ts * size_t(w_)] : nullptr;
-        const uint8_t* fd = far_below_.rows[fs] == fr ? &far_below_.pixels[fs * size_t(w_)] : nullptr;
         uint32_t* dst = out + size_t(y) * stride;
         for (int x = -border; x < w_ + border; ++x) {
-            int c = x;
-            if (x < 0 || x >= w_) {
-                const int distance = std::min(x < 0 ? -1 - x : x - w_, w_ - 1);
-                c = opt.extension == SceneryExtension::Repeat ? (x < 0 ? 0 : w_ - 1)
-                    : x < 0                                   ? distance
-                                                              : w_ - 1 - distance;
-            } else if (!open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)]) {
+            if (x >= 0 && x < w_ && !open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)])
                 continue;
-            }
-            uint8_t v = td ? td[c] : 0xFF;
-            if (v == 0xFF)
-                v = fd ? fd[c] : 0xFF;
-            dst[x] = v == 0xFF ? 0xFF000000u : shade(palette[v]);
+            uint32_t colour = 0xFF000000u;
+            dst[x] = scenery_at(y, column(x), colour) ? shade(colour) : colour;
         }
     }
 
@@ -1460,9 +1515,9 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
         job(0);
     else
         pool_->run(bands, job);
-    draw_edge_bobs(s, from_a ? b : a, mo, f, from_a, pal, out, stride);
     if (opt.bottom)
         draw_below(a, b, mo, t, s, f, from_a, pal, out, stride);
+    draw_edge_bobs(s, from_a ? b : a, mo, f, from_a, pal, out, stride);
 }
 
 void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, float t, std::vector<uint8_t>& rgba) {

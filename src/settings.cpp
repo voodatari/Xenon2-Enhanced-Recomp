@@ -48,6 +48,7 @@ void for_each_option(S& s, F&& f) {
     f("ships_on_top", s.ships_on_top);
     f("text_fade", s.text_fade);
     f("extend_bottom", s.extend_bottom);
+    f("bottom_shade", s.bottom_shade);
     f.choice("starfield", s.starfield, {"off", "on", "lowres"});
     f("volume", s.volume, 0, 100);
     f("music_volume", s.music_volume, 0, 100);

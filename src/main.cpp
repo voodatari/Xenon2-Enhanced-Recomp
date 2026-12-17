@@ -60,7 +60,7 @@ constexpr uint16_t kEnergyFull = 0x27;
 constexpr int kGameCredits = 3, kMaxCredits = 9;
 // The disk's intro program (import/retail.h), loaded at $400 before the game: its stack, and the address it leaves by
 // (the game loader it would run next).
-constexpr uint32_t kIntroSp = 0x64E52, kIntroExit = 0x64194;
+constexpr uint32_t kIntroSp = 0x64E52, kIntroExit = 0x64194, kIntroWait = 0x1418;
 
 x2::modern::ZoomMode zoom_mode(const std::string& name) {
     return name == "original" ? x2::modern::ZoomMode::Original
@@ -232,6 +232,13 @@ struct Session {
         m.restart_pc = 0;
         m.start_cpu(x2::kGameBase, kIntroSp, 0x2700);
         in_intro = true;
+        intro_waiting = false;
+        // With the three logos up the intro waits for fire ($1418), and answers it itself: the side logos zoom out and
+        // LOADING comes up. Only before that does fire skip the intro.
+        m.add_trap(kIntroWait, [this](x2::Machine& mm) {
+            if (in_intro && mm.read32(kIntroWait) == 0x08390007 && mm.read32(kIntroWait + 4) == 0x00BFE001)
+                intro_waiting = true;
+        });
         if (window() || !opt.modern_out.empty())
             presenter.begin_intro(m, window() ? set.interp_scale : opt.present.scale,
                                   window() ? zoom_mode(set.zoom) : opt.present.zoom);
@@ -245,7 +252,7 @@ struct Session {
             music->start_intro(m);
         return true;
     }
-    bool intro_left = false;
+    bool intro_left = false, intro_waiting = false;
     bool first_start = false; // there were no saved options: the full screen mode is chosen
 
     // Boots the game and, the first time, installs everything that watches it (these sit at game addresses, so never
@@ -444,6 +451,7 @@ struct Session {
             p.ships_on_top = set.ships_on_top;
             p.text_fade = set.text_fade;
             p.bottom = set.extend_bottom;
+            p.bottom_shade = set.bottom_shade;
             p.starfield = set.starfield != "off";
             p.starfield_lowres = set.starfield == "lowres";
             p.extension = set.extend == "edge"     ? x2::modern::SceneryExtension::Repeat
@@ -516,7 +524,8 @@ struct Session {
             if (before.extend != set.extend || before.interp != set.interp || before.interp_scale != set.interp_scale ||
                 before.zoom != set.zoom || before.font_smooth != set.font_smooth ||
                 before.ships_on_top != set.ships_on_top || before.text_fade != set.text_fade ||
-                before.extend_bottom != set.extend_bottom || before.starfield != set.starfield)
+                before.extend_bottom != set.extend_bottom || before.bottom_shade != set.bottom_shade ||
+                before.starfield != set.starfield)
                 configure_picture();
         }
     }
@@ -1150,7 +1159,7 @@ int run(Session& s) {
         if (window) {
             // A fire press skips the intro (a button already held when it started does not).
             const bool held = m.fire_held();
-            if (s.in_intro && held && !intro_fire_held) {
+            if (s.in_intro && !s.intro_waiting && held && !intro_fire_held) {
                 std::printf("intro: skipped at frame %u\n", m.frame - intro_frame0);
                 end_intro();
                 s.input->release_all("intro skipped");
@@ -1214,6 +1223,7 @@ int run(Session& s) {
             s.intro_left = false;
             if (s.in_intro) {
                 end_intro();
+                skip_press = window && m.fire_held(); // a button still down from the intro is not for the credits
                 if (!window)
                     s.configure_picture();
             }

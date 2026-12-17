@@ -46,6 +46,7 @@ struct PresentOptions {
     bool starfield_lowres = false; // ... drawn in whole Amiga pixels
     bool grid = false;             // experimental: interpolated motion in whole Amiga pixels
     bool bottom = false;           // the scroll goes on behind the status panel (needs interp)
+    bool bottom_shade = true;      // darkened there
     bool text_fade = false;        // texts of the menu scenes fade in and out instead of popping
     bool ships_on_top = false;     // the ships and their accessories are drawn above the enemies (TwoPlayer)
     int render_threads = 0; // bands of one picture drawn in parallel (0: one per core, at most 8); the picture is the
