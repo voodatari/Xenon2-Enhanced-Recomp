@@ -12,7 +12,7 @@ This project contains no game data. See `README.md` for the legal position.
 
 - The scroll behind the status panel can be shown at full brightness (**Semi-transparent status panel**), and no longer
   trembles at the line where it starts.
-- Texts fade in a third of a second.
+- Texts fade in a third of a second. The countdown of CONTINUE GAME does not fade.
 - Fire with the three logos of the intro on screen gives the intro's own exit again: the side logos zoom out and
   LOADING comes up. Before the logos it still skips the intro.
 - The menu changes tab several times faster, and the frosted glass no longer costs GPU time while the menu is open.
