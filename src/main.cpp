@@ -1438,6 +1438,8 @@ int run(Session& s) {
                         "held the program up\n",
                         (unsigned long long)watch.refreshes, (unsigned long long)watch.missed,
                         (unsigned long long)rescued);
+        std::printf("input: a direction of port 2 went off for 3 frames or less %llu times\n",
+                    (unsigned long long)s.input->short_gaps());
         s.audio_out.close();
         s.save_settings();
         menu.reset();

@@ -5,6 +5,7 @@
 #include "machine.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -25,7 +26,8 @@ std::string trim(const std::string& s) {
     return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
-constexpr int16_t kStickThreshold = 16000;
+constexpr float kStickOn = 16000.0f / 32767.0f, kStickOff = 12800.0f / 32767.0f; // how far the stick is pushed
+constexpr float kSectorMargin = 10.0f; // degrees past its sector before a direction changes
 
 unsigned ticks_ms() {
     return unsigned(SDL_GetTicks() & 0xFFFFFFFFu);
@@ -947,6 +949,24 @@ HostCommand InputManager::handle_event(const SDL_Event& e) {
     }
 }
 
+// The stick works as a joystick with eight directions, chosen by its angle. Each axis on its own against a threshold
+// made a held diagonal flicker: near 30 degrees the weaker axis sits on the threshold and goes on and off, and the
+// ship stops for a frame on that axis. A direction now changes only when the angle is 10 degrees past its sector, and
+// the stick centres a little inside the distance that moves it.
+int InputManager::stick_sector(size_t pad, int16_t ax, int16_t ay) const {
+    int& cur = stick_sector_[std::min<size_t>(pad, 1)];
+    const float x = float(ax) / 32767.0f, y = float(ay) / 32767.0f;
+    if (std::sqrt(x * x + y * y) < (cur < 0 ? kStickOn : kStickOff))
+        return cur = -1;
+    const float angle = std::atan2(y, x) * 57.29578f; // 0 = right, 90 = down
+    if (cur >= 0) {
+        float d = std::fabs(std::remainder(angle - 45.0f * float(cur), 360.0f));
+        if (d <= 22.5f + kSectorMargin)
+            return cur;
+    }
+    return cur = (int(std::lround(angle / 45.0f)) % 8 + 8) % 8;
+}
+
 JoyState InputManager::port(int amiga_port, bool include_taps) const {
     int base = amiga_port == 2 ? P2Up : P1Up;
     JoyState j{action_held(base), action_held(base + 1), action_held(base + 2), action_held(base + 3),
@@ -954,11 +974,12 @@ JoyState InputManager::port(int amiga_port, bool include_taps) const {
     size_t pad = amiga_port == 2 ? 0 : 1;
     if (pad < pads_.size()) {
         SDL_Gamepad* p = pads_[pad];
-        int16_t ax = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX), ay = SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY);
-        j.up |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_UP) || ay < -kStickThreshold;
-        j.down |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || ay > kStickThreshold;
-        j.left |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || ax < -kStickThreshold;
-        j.right |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || ax > kStickThreshold;
+        const int s = stick_sector(pad, SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTX),
+                                   SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFTY));
+        j.up |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_UP) || s == 5 || s == 6 || s == 7;
+        j.down |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || s == 1 || s == 2 || s == 3;
+        j.left |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || s == 3 || s == 4 || s == 5;
+        j.right |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || s == 7 || s == 0 || s == 1;
         j.fire |= pad_any_held(p, bindings_.pad.fire);
     }
     if (include_taps) {
@@ -996,6 +1017,12 @@ FrameInput InputManager::collect(uint32_t frame) {
         std::printf("[input] %u frame %u p2=%s p1=%s keys=%zu%s%s%s\n", ticks_ms(), frame, text(bits(p2)).c_str(),
                     text(bits(p1)).c_str(), keys_.size(), tapped.empty() ? "" : " tap=", tapped.c_str(),
                     autofire_[0].engaged() || autofire_[1].engaged() ? " autofire" : "");
+    }
+    for (int b = 0; b < 4; ++b) {
+        if ((last_joy_ >> b & 1) && !(now >> b & 1))
+            off_at_[size_t(b)] = frame;
+        else if (!(last_joy_ >> b & 1) && (now >> b & 1) && off_at_[size_t(b)] && frame - off_at_[size_t(b)] <= 3)
+            ++short_gaps_;
     }
     last_joy_ = now;
     latched_.fill(false);

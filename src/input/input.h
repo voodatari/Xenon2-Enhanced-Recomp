@@ -268,6 +268,8 @@ public:
     // Autofire for both joystick ports. The caller keeps them in step with the settings and tells them
     // whether a game is running; apply() consults them.
     AutofirePolicy& autofire(int amiga_port) { return autofire_[amiga_port == 2 ? 0 : 1]; }
+    // How many times a direction of port 2 went off for 3 frames or less and came back (for session.log).
+    uint64_t short_gaps() const { return short_gaps_; }
 
 private:
     bool action_held(int action) const;
@@ -275,6 +277,8 @@ private:
     // Focus change: drop the held keys and release the ones the game was told about. drop_taps also discards
     // a press that has not reached a frame yet.
     void forget_held(const char* why, bool drop_taps);
+    // The direction of a gamepad's left stick: 0 = right, then every 45 degrees clockwise; -1 = centred.
+    int stick_sector(size_t pad, int16_t ax, int16_t ay) const;
     Bindings bindings_;
     std::vector<SDL_Scancode> held_;
     std::array<bool, kJoystickActionCount> latched_{}; // tapped since the last apply()
@@ -283,6 +287,9 @@ private:
     std::array<AutofirePolicy, 2> autofire_; // [0] = port 2, [1] = port 1
     uint16_t last_joy_ = 0;                  // --input-debug: both ports as bits, to log only the frames that change
     bool debug_ = false, focused_ = true;
+    mutable std::array<int, 2> stick_sector_{-1, -1}; // per gamepad, kept from call to call (see stick_sector())
+    std::array<uint32_t, 4> off_at_{};                // the frame each direction of port 2 last went off
+    uint64_t short_gaps_ = 0;
 };
 
 } // namespace x2::input
