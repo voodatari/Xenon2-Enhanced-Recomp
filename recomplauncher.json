@@ -113,18 +113,18 @@
         "audio_filter": "none",
         "stereo_separation": "1",
         "volume": "100",
-        "audio_latency": "20",
+        "audio_latency": "45",
         "low_latency": "on",
         "fast_cpu": "on",
         "gpu_wait": "on",
         "late_input": "on",
         "interp": "on",
-        "interp_scale": "4",
-        "zoom": "native",
+        "interp_scale": "3",
+        "zoom": "smooth",
         "font_smooth": "on",
         "starfield": "on",
         "two_players": "on",
-        "ships_collide": "off",
+        "ships_collide": "on",
         "shader": "fakelottes",
         "music": "auto",
         "music_volume": "100",
@@ -133,9 +133,9 @@
         "sound_voices16": "on",
         "positional_sound": "on",
         "reverb": "on",
-        "autofire": "off",
+        "autofire": "on",
         "ship_inertia": "off",
-        "autofire_rate": "17",
+        "autofire_rate": "15",
         "god_mode": "off",
         "infinite_money": "off",
         "credits": "3",
@@ -149,7 +149,11 @@
         "reverb_lowcut": "140",
         "reverb_highcut": "6500",
         "reverb_music": "0",
-        "menu_opacity": "70"
+        "menu_opacity": "65",
+        "text_fade": "on",
+        "extend_bottom": "on",
+        "ships_on_top": "on",
+        "menu_frosted": "on"
       }
     },
     {
@@ -284,7 +288,7 @@
       "label": "Menu background opacity",
       "group": "General",
       "defaults": {
-        "menu_opacity": "70"
+        "menu_opacity": "65"
       },
       "slider": {
         "key": "menu_opacity",
@@ -293,6 +297,29 @@
         "step": 5,
         "format": "%.0f"
       }
+    },
+    {
+      "id": "menu_frosted",
+      "label": "Frosted glass menu",
+      "group": "General",
+      "defaults": {
+        "menu_frosted": "on"
+      },
+      "help": "The game behind the options menu is blurred.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "menu_frosted": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "menu_frosted": "off"
+          }
+        }
+      ]
     },
     {
       "id": "extend",
@@ -415,7 +442,7 @@
       "label": "Interpolation scale",
       "group": "Video",
       "defaults": {
-        "interp_scale": "4"
+        "interp_scale": "3"
       },
       "when": {
         "interp": "on"
@@ -433,7 +460,7 @@
       "label": "Logo zoom",
       "group": "Video",
       "defaults": {
-        "zoom": "native"
+        "zoom": "smooth"
       },
       "help": "How the logos and text of the intro and menus grow and shrink. Original: the game's own routine. Smooth: exact size and position on every refresh, blended below the original pixel. Smooth, low-res: exact on every refresh, but each pixel stays whole at 320 x 200.",
       "choices": [
@@ -505,6 +532,78 @@
           "label": "Off",
           "set": {
             "starfield": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "text_fade",
+      "label": "Fade texts",
+      "group": "Video",
+      "defaults": {
+        "text_fade": "on"
+      },
+      "help": "Lines of text in the menus and the credits fade in and out instead of appearing and disappearing at once.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "text_fade": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "text_fade": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "extend_bottom",
+      "label": "Scroll behind the status panel",
+      "group": "Video",
+      "defaults": {
+        "extend_bottom": "on"
+      },
+      "help": "The level and the sprites go on scrolling behind the empty parts of the status panel at the bottom.",
+      "when": {
+        "interp": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "extend_bottom": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "extend_bottom": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ships_on_top",
+      "label": "Ships on top",
+      "group": "Video",
+      "defaults": {
+        "ships_on_top": "on"
+      },
+      "help": "The ship and everything mounted on it are drawn over the guardians and the explosions. The Amiga draws the accessories under them.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "ships_on_top": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "ships_on_top": "off"
           }
         }
       ]
@@ -710,7 +809,7 @@
       "label": "Buffer in milliseconds",
       "group": "Sound",
       "defaults": {
-        "audio_latency": "20"
+        "audio_latency": "45"
       },
       "slider": {
         "key": "audio_latency",
@@ -882,7 +981,7 @@
       "label": "Autofire",
       "group": "Gameplay",
       "defaults": {
-        "autofire": "off"
+        "autofire": "on"
       },
       "choices": [
         {
@@ -950,7 +1049,7 @@
       "label": "Ships collide",
       "group": "Gameplay",
       "defaults": {
-        "ships_collide": "off"
+        "ships_collide": "on"
       },
       "help": "With two players at once, the ships are solid to each other instead of flying over one another.",
       "choices": [
@@ -996,7 +1095,7 @@
       "label": "Autofire rate",
       "group": "Gameplay",
       "defaults": {
-        "autofire_rate": "17"
+        "autofire_rate": "15"
       },
       "when": {
         "autofire": "on"
