@@ -318,6 +318,7 @@ void Menu::refresh() {
             section("section_timing");
             toggle("latency", s.low_latency);
             toggle("gpu", s.gpu_wait);
+            toggle("gpu_busy", s.gpu_busy);
             add("delay",
                 s.frame_delay < 2 ? tr(s.frame_delay ? "automatic" : "off")
                                   : std::to_string(2 * (s.frame_delay - 1)) + " ms",

@@ -496,6 +496,7 @@ struct Session {
         if (display->fullscreen() != set.fullscreen)
             display->toggle_fullscreen();
         display->set_gpu_wait(set.gpu_wait);
+        display->set_gpu_busy(set.gpu_busy);
         if (set.audio_latency != audio_latency_open)
             open_audio();
         audio_out.set_volume(float(set.volume) / 100.0f);
@@ -634,6 +635,7 @@ int run(Session& s) {
             return 4;
         }
         s.display->set_gpu_wait(s.set.gpu_wait);
+        s.display->set_gpu_busy(s.set.gpu_busy);
         {
             std::string list;
             if (s.first_start) {

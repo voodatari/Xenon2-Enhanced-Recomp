@@ -47,6 +47,11 @@ public:
     // Vulkan frame queue depth.
     // Returns whether it is in force (false on other renderers).
     bool set_gpu_wait(bool on);
+    // Extra work for the GPU after every picture, so its power saving keeps the clock up: a driver that lowers the
+    // clock until the GPU is about half busy otherwise leaves too little time for a picture whenever it grows, and
+    // the picture misses its refresh. The amount backs off by itself when the GPU is still on the work of two
+    // pictures ago, so it never piles up in front of the pictures.
+    void set_gpu_busy(bool on);
     const char* renderer_name() const;
     // Refresh rate of the window's display, 0 if unknown.
     float refresh_hz() const;
@@ -78,6 +83,15 @@ private:
     unsigned vblank_adapter_ = 0, vblank_source_ = 0;
     uint64_t vblank_checked_ = 0; // when the display under the window was last looked up
     std::string resolution_ = "auto";
+    // set_gpu_busy(): two textures copied into each other, how many copies, and the fences of the batches after the
+    // last two pictures, oldest first.
+    void busy_work();
+    void busy_check();
+    void busy_release();
+    bool busy_ = false;
+    int busy_copies_ = 1;
+    SDL_GPUTexture* busy_tex_[2] = {};
+    SDL_GPUFence* busy_fence_[2] = {};
 };
 
 } // namespace x2

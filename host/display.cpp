@@ -24,6 +24,7 @@ SDL_FRect view_rect(int aw, int ah, int ow, int oh) {
 } // namespace
 
 SdlDisplay::~SdlDisplay() {
+    busy_release();
     SDL_DestroyTexture(picture_);
     shader_.release();
     if (renderer_)
@@ -205,6 +206,7 @@ void SdlDisplay::redraw(const View& v) {
     SDL_GetRenderOutputSize(renderer_, &ow, &oh);
     if (ow <= 0 || oh <= 0)
         return;
+    busy_check();
     const auto* shot = SDL_getenv("ASTRA_SHOT");
     SDL_Texture* capture = nullptr;
     if (shot) {
@@ -231,6 +233,86 @@ void SdlDisplay::redraw(const View& v) {
         SDL_DestroyTexture(capture);
     }
     SDL_RenderPresent(renderer_);
+    busy_work();
+}
+
+namespace {
+constexpr int kBusySide = 2048; // each copy moves 2 x 16 MB
+constexpr int kBusyMost = 20;   // copies after a picture: enough to keep an NVIDIA GPU near 1 GHz instead of 250 MHz
+} // namespace
+
+void SdlDisplay::set_gpu_busy(bool on) {
+    busy_ = on;
+    if (!on)
+        busy_release();
+}
+
+// Before a picture: if the batch of two pictures ago has not finished, the GPU has more work than time and the next
+// batch is half as long; otherwise one copy longer, up to the most. (The batch of the last picture can still be running
+// at a low clock, which is what the batches are there to raise.)
+void SdlDisplay::busy_check() {
+    if (busy_fence_[0]) {
+        auto* gpu = SDL_GetGPURendererDevice(renderer_);
+        if (!SDL_QueryGPUFence(gpu, busy_fence_[0])) {
+            busy_copies_ = std::max(1, busy_copies_ / 2);
+        } else if (busy_copies_ < kBusyMost)
+            ++busy_copies_;
+        SDL_ReleaseGPUFence(gpu, busy_fence_[0]);
+    }
+    busy_fence_[0] = busy_fence_[1];
+    busy_fence_[1] = nullptr;
+}
+
+void SdlDisplay::busy_work() {
+    auto* gpu = busy_ ? SDL_GetGPURendererDevice(renderer_) : nullptr;
+    if (!gpu)
+        return;
+    for (auto*& t : busy_tex_)
+        if (!t) {
+            SDL_GPUTextureCreateInfo ti{};
+            ti.type = SDL_GPU_TEXTURETYPE_2D;
+            ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+            ti.width = ti.height = kBusySide;
+            ti.layer_count_or_depth = ti.num_levels = 1;
+            if (!(t = SDL_CreateGPUTexture(gpu, &ti))) {
+                busy_ = false; // no memory for it: go without
+                busy_release();
+                return;
+            }
+        }
+    SDL_GPUCommandBuffer* cb = SDL_AcquireGPUCommandBuffer(gpu);
+    if (!cb)
+        return;
+    for (int i = 0; i < busy_copies_; ++i) {
+        SDL_GPUBlitInfo b{};
+        b.source.texture = busy_tex_[i & 1];
+        b.destination.texture = busy_tex_[~i & 1];
+        b.source.w = b.source.h = b.destination.w = b.destination.h = kBusySide;
+        b.load_op = SDL_GPU_LOADOP_DONT_CARE;
+        b.filter = SDL_GPU_FILTER_LINEAR;
+        SDL_BlitGPUTexture(cb, &b);
+    }
+    busy_fence_[1] = SDL_SubmitGPUCommandBufferAndAcquireFence(cb);
+}
+
+void SdlDisplay::busy_release() {
+    auto* gpu = renderer_ ? SDL_GetGPURendererDevice(renderer_) : nullptr;
+    if (!gpu)
+        return;
+    for (auto*& f : busy_fence_) {
+        if (f) {
+            SDL_WaitForGPUFences(gpu, true, &f, 1);
+            SDL_ReleaseGPUFence(gpu, f);
+        }
+        f = nullptr;
+    }
+    for (auto*& t : busy_tex_) {
+        if (t)
+            SDL_ReleaseGPUTexture(gpu, t);
+        t = nullptr;
+    }
+    busy_copies_ = 1;
 }
 
 const char* SdlDisplay::renderer_name() const {

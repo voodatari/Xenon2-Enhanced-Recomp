@@ -33,6 +33,7 @@ void for_each_option(S& s, F&& f) {
     f("late_input", s.late_input);
     f("low_latency", s.low_latency);
     f("gpu_wait", s.gpu_wait);
+    f("gpu_busy", s.gpu_busy);
     f("frame_delay", s.frame_delay, 0, 6);
     f.profile = true;
     f("two_players", s.two_players);
@@ -239,6 +240,7 @@ void copy_profile(const Settings& from, Settings& to) {
     to.late_input = keep.late_input;
     to.low_latency = keep.low_latency;
     to.gpu_wait = keep.gpu_wait;
+    to.gpu_busy = keep.gpu_busy;
     to.frame_delay = keep.frame_delay;
 }
 

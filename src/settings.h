@@ -36,6 +36,8 @@ struct Settings {
     bool late_input = true;          // hold each game step until its last frame before the stick is read
     bool low_latency = true;
     bool gpu_wait = true;
+    // Extra GPU work after each picture, so its power saving does not lower the clock
+    bool gpu_busy = true;
     int frame_delay = 1; // 0 off, 1 adaptive (the least latency), 2..6 = 2..10 ms
     // The profiles (the defaults are Amiga Enhanced)
     bool two_players = true;   // two ships at once

@@ -117,6 +117,7 @@
         "low_latency": "on",
         "fast_cpu": "on",
         "gpu_wait": "on",
+        "gpu_busy": "on",
         "late_input": "on",
         "interp": "on",
         "interp_scale": "3",
@@ -726,6 +727,28 @@
           "label": "Off",
           "set": {
             "gpu_wait": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gpu_busy",
+      "label": "Keep the GPU clock up",
+      "group": "Timing",
+      "defaults": {
+        "gpu_busy": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "gpu_busy": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "gpu_busy": "off"
           }
         }
       ]

@@ -81,6 +81,7 @@
   <s id="language">Idioma</s>
   <s id="latency">Baja latencia de entrada</s>
   <s id="gpu">Limitar la cola a un fotograma</s>
+  <s id="gpu_busy">Mantener la gráfica a ritmo</s>
   <s id="press">Pulsa una tecla o Esc para cancelar</s>
   <s id="presspad">Pulsa un botón del mando o Esc para cancelar</s>
   <s id="conflict">Tecla en uso. Elige otra o pulsa Esc.</s>
@@ -158,6 +159,7 @@
   <s id="help_language">Elige el idioma del menú de opciones.</s>
   <s id="help_latency">Sincroniza los controles con el monitor y adelanta la respuesta visual de la nave.</s>
   <s id="help_gpu">Mantiene como máximo un fotograma en cola en la GPU.</s>
+  <s id="help_gpu_busy">Trabajo extra para que el ahorro de energía no frene la gráfica y retrase imágenes. Gasta más.</s>
   <s id="help_delay">Automático lee los controles más cerca del refresco si se interpola el vídeo.</s>
   <s id="help_late">Hasta 40 ms menos: el juego espera primero y lee el mando al final. Con baja latencia no hace falta.</s>
   <s id="extend">Extender a 16:9</s>
