@@ -212,6 +212,7 @@ private:
     double stars_seen_ = -1;
     std::vector<uint32_t> stars_palette_;
     Canvas dark_stars(double tau, const std::vector<uint32_t>& palette);
+    bool continue_screen_ = false; // the last line that zoomed was CONTINUE GAME: its countdown does not fade
     // Between the game and its starfield screens, either way.
     double stars_shown_ = -1;
     Canvas between_scenes(double tau);

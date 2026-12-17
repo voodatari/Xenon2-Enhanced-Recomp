@@ -44,6 +44,12 @@ uint32_t menu_pixel(const std::vector<uint32_t>& palette, int line, int ink) {
 } // namespace
 
 void Presenter::capture_menu_zoom(Machine& m, bool logo) {
+    if (const uint32_t text = m.areg(1); !logo && text + kFrameWidth / 16 <= m.chip.size()) {
+        const auto* first = m.chip.data() + text;
+        constexpr char title[] = "CONTINUE GAME";
+        continue_screen_ =
+            std::search(first, first + kFrameWidth / 16, title, title + sizeof title - 1) != first + kFrameWidth / 16;
+    }
     if (eff_.zoom == ZoomMode::Original)
         return;
     const int native_step = m.read16(0x7DDA);
@@ -539,7 +545,7 @@ void Presenter::fade_menu_text(double tau, uint32_t* out, int width, int border,
     auto lit = [&](size_t p) { return index[p] && !star[p]; };
     for (int y = 0; y < kFrameHeight; ++y) {
         const uint32_t background = menu_pixel(palette, y, 0);
-        const bool snap = fresh || tau < fade_hold_[size_t(y)];
+        const bool snap = fresh || continue_screen_ || tau < fade_hold_[size_t(y)];
         for (int x = 0; x < kFrameWidth; ++x) {
             const size_t p = size_t(y) * kFrameWidth + size_t(x);
             // A lone dot is a star, not text.
@@ -1012,6 +1018,7 @@ void Presenter::reset() {
     pending_zoom_ = {};
     zoom_image_.reset();
     zoom_runs_ = {};
+    continue_screen_ = false;
     stars_seen_ = stars_shown_ = -1;
     stars_palette_.clear();
 }
