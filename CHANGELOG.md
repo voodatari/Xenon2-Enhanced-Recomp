@@ -16,6 +16,12 @@ This project contains no game data. See `README.md` for the legal position.
 - Fire with the three logos of the intro on screen gives the intro's own exit again: the side logos zoom out and
   LOADING comes up. Before the logos it still skips the intro.
 - The menu changes tab several times faster, and the frosted glass no longer costs GPU time while the menu is open.
+- The scroll behind the status panel no longer goes black for a moment after closing the menu.
+- Zooms of the intro: a logo or a letter that starts to shrink moves from its first frame (it stood still and then
+  jumped), and a side logo no longer vanishes for two frames before shrinking.
+- Fire while a line of the credits is zooming no longer shows that line with the wrong colours for a frame.
+- Starfield: it keeps going through the black frames between LOADING and READY and until the level fades in, and the
+  game's own one-pixel stars no longer show through for a frame.
 
 - **The program is portable.** Everything it writes (imported game, options, saved games, high scores, logs) goes in the
   `recompdata` folder next to `Xenon2.exe`, or in the folder RecompLauncher gives it. Nothing is stored in the user
