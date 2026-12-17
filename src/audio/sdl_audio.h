@@ -7,9 +7,9 @@
 // Latency is held near the target (default 40 ms) by nudging the stream's frequency ratio by at most +-0.5%
 // in proportion to the fill error, which absorbs the drift between the emulated 49.92 Hz frame rate and the
 // host's frame pacing without audible pitch change. On underrun the callback outputs silence (counted) and
-// waits until the buffer is primed to the target again;
-// on overflow (host loop running far ahead) new frames are dropped (counted). A frame loop that wants to
-// pace itself by audio can wait while queued_frames() is above target_frames().
+// waits until the buffer is primed to the target again, and the target grows (up to kMaxLatencyMs): a buffer that has
+// run dry once was too short for this machine. On overflow (host loop running far ahead) new frames are dropped
+// (counted). A frame loop that wants to pace itself by audio can wait while queued_frames() is above target_frames().
 #pragma once
 #include <algorithm>
 #include <atomic>
@@ -47,12 +47,15 @@ public:
     uint64_t dropped_frames() const { return dropped_; }
 
 private:
+    static constexpr int kMaxLatencyMs = 105, kLatencyStepMs = 15;
     static void callback(void* user, SDL_AudioStream* stream, int additional, int total);
     void pull(SDL_AudioStream* stream, int bytes);
 
     SDL_AudioStream* stream_ = nullptr;
     std::vector<int16_t> ring_; // capacity_ frames, interleaved stereo
     size_t capacity_ = 0, target_ = 0;
+    size_t rate_ = 0;
+    uint64_t underruns_seen_ = 0;
     std::atomic<size_t> read_{0}, write_{0}; // monotonically increasing frame counters
     std::atomic<uint64_t> underruns_{0};
     std::atomic<bool> started_{false};

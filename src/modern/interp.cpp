@@ -286,7 +286,7 @@ void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) c
     const auto same_graphic = [](const BlitCmd& p, const BlitCmd& q) {
         return p.pc == q.pc && p.apt == q.apt && p.bpt == q.bpt && p.w == q.w && p.h == q.h;
     };
-    for (const auto& [record, move] : mo.objects) {
+    for (auto& [record, move] : mo.objects) {
         const auto pa = in_a.find(record), pb = in_b.find(record);
         if (pa == in_a.end() || pb == in_b.end())
             continue;
@@ -335,8 +335,26 @@ void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) c
             }
             any = true;
         }
-        if (!any)
+        if (!any) {
+            // An object that turns round takes a graphic anchored at its other end: its record jumps by the width of
+            // the graphic while the picture stays where it is. It moves as its picture does.
+            constexpr float kTurn = 16.0f;
+            const auto corner = [&](const Step& s, const std::vector<uint32_t>& blits) {
+                std::array<int, 2> at{1 << 20, 1 << 20};
+                Place p;
+                for (uint32_t i : blits) {
+                    place_of(s, s.blits[i], p);
+                    at = {std::min(at[0], p.x), std::min(at[1], p.y)};
+                }
+                return at;
+            };
+            const auto ca = corner(a, A), cb = corner(b, B);
+            const float drawn[2] = {float(cb[0] - ca[0]), float(cb[1] - ca[1])};
+            if (std::fabs(move[0]) >= kTurn && std::fabs(drawn[0]) <= kMaxSlide &&
+                std::fabs(drawn[1] - move[1]) <= kMaxSlide)
+                move[0] = drawn[0];
             continue;
+        }
         const float rest[2] = {move[0] + (common[0] ? offset[0] : 0.0f), move[1] + (common[1] ? offset[1] : 0.0f)};
         std::vector<char> used_b(B.size(), 0);
         for (size_t i = 0; i < A.size(); ++i) {

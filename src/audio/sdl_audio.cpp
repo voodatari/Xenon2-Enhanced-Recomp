@@ -25,6 +25,8 @@ bool SdlAudioOut::open(int rate, int latency_ms, std::string& error) {
     ring_.assign(capacity_ * 2, 0);
     read_ = write_ = 0;
     underruns_ = 0;
+    underruns_seen_ = 0;
+    rate_ = size_t(rate);
     dropped_ = 0;
     started_ = false;
     ratio_ = 1.0f;
@@ -56,6 +58,12 @@ void SdlAudioOut::close() {
 void SdlAudioOut::push(const int16_t* frames, size_t n) {
     if (!stream_)
         return;
+    if (const uint64_t u = underruns_.load(); u != underruns_seen_) {
+        underruns_seen_ = u;
+        target_ = std::max(target_, std::min(target_ + kLatencyStepMs * rate_ / 1000, kMaxLatencyMs * rate_ / 1000));
+        std::printf("audio: the buffer ran dry after %.1f s; it is %zu ms now\n", double(SDL_GetTicks()) / 1000.0,
+                    target_ * 1000 / rate_);
+    }
     size_t w = write_.load(std::memory_order_relaxed), r = read_.load(std::memory_order_acquire);
     size_t room = capacity_ - (w - r);
     if (n > room) {

@@ -715,8 +715,11 @@ int run(Session& s) {
     x2::modern::PresentClock present_clock(frame_ns);
     bool slot_pending = false;
     uint64_t slot_at = 0;
-    constexpr double kMaxLead = 2.5; // how far ahead of the emulation steps already drawn may be shown
-    double show_lead = 0.0, last_tau_show = 0.0;
+    // How far ahead of the emulation steps already drawn may be shown. When the game has a lot to draw it finishes a
+    // step later, and a picture that far ahead would freeze until it has: the limit comes down to what a late step
+    // allows and goes back up slowly. kSafeLead holds for a step finished in its last frame.
+    constexpr double kMaxLead = 2.5, kSafeLead = 0.75;
+    double show_lead = 0.0, last_tau_show = 0.0, lead_limit = kSafeLead;
     // The clock of the Gods port: one virtual clock locked to the monitor's refresh (it advances in exact multiples of
     // the measured refresh period and follows the wall clock slowly) moves both the emulation and the time shown.
     // acc_ns is the time the emulation owes; the time shown is a straight line in it, so the scroll and the sprites
@@ -1022,15 +1025,19 @@ int run(Session& s) {
                     if (ip)
                         ip->capture.early_close = playing;
                     if (ip && playing) {
-                        const double allowed = std::clamp(ip->known_until() - 0.05 - tau, 0.0, kMaxLead);
+                        const double room = ip->known_until() - 0.05 - tau;
+                        lead_limit = std::clamp(std::min(lead_limit + 0.001, room), kSafeLead, kMaxLead);
+                        const double allowed = std::clamp(room, 0.0, lead_limit);
                         show_lead = std::min(allowed, show_lead + 0.05);
                         tau_show = std::max(tau + show_lead, last_tau_show);
                         last_tau_show = tau_show;
                     } else {
                         show_lead = last_tau_show = 0.0;
+                        lead_limit = kSafeLead;
                     }
                     x2::modern::ShipInput ship;
-                    if (playing && s.player_handler && !m.read16(build.var_pushback) && !m.read8(0xD84)) {
+                    // (The push counter is negative while the ship is pushed; the recoil of its own guns sets it to 1.)
+                    if (playing && s.player_handler && int16_t(m.read16(build.var_pushback)) >= 0 && !m.read8(0xD84)) {
                         const uint32_t record = m.read32(x2::modern::kDiskLayout.list_heads[0]) & m.chip_mask;
                         if (record && m.read32(record + 2) == s.player_handler && m.read32(record + 6) == 0x128E) {
                             const auto joy = s.input->port(2, true);
