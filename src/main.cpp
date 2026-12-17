@@ -733,11 +733,9 @@ int run(Session& s) {
     bool vclock_init = false;
 
     // Each refresh of the display that is missed goes to the session log with what took the time: the game's frames run
-    // for it, its picture, handing the picture to the GPU and the GPU's own work. A picture the GPU finishes after the
-    // refresh it was for is shown a refresh late, and the refresh before shows the old picture again.
+    // for it, its picture, and handing the picture to the GPU.
     struct RefreshWatch {
-        uint64_t game_ns = 0, last_vblank = 0, refreshes = 0, missed = 0, gpu_late = 0, gpu_max = 0;
-        std::vector<uint32_t> gpu_us; // the GPU's time for each picture, for the summary
+        uint64_t game_ns = 0, last_vblank = 0, refreshes = 0, missed = 0;
         unsigned lines = 0;
     } watch;
     auto freeze = [&]() { s.audio_out.set_paused(paused || menu_open); };
@@ -1310,7 +1308,6 @@ int run(Session& s) {
                     if (uploaded)
                         s.display->redraw(view());
                     const uint64_t handed_at = SDL_GetTicksNS();
-                    const uint64_t gpu_done = s.display->wait_gpu() ? SDL_GetTicksNS() : handed_at;
                     // A present with vsync does not wait for the refresh by itself, and a clock drifts against it,
                     // which shows as a picture repeated now and then: the real vertical blank paces the pictures.
                     now = s.display->wait_vblank() ? SDL_GetTicksNS() : finish_refresh(slot_at);
@@ -1318,17 +1315,6 @@ int run(Session& s) {
                     away = false;
                     if (watch.last_vblank) {
                         ++watch.refreshes;
-                        watch.gpu_max = std::max(watch.gpu_max, gpu_done - handed_at);
-                        if (watch.gpu_us.size() < 1'000'000)
-                            watch.gpu_us.push_back(uint32_t((gpu_done - handed_at) / 1000));
-                        if (gpu_done > slot_at + 500'000) {
-                            ++watch.gpu_late;
-                            if (watch.lines++ < 200)
-                                std::printf("display: the GPU finished a picture %.1f ms after its refresh, at %.1f s "
-                                            "(%.1f ms after it was handed over)\n",
-                                            double(gpu_done - slot_at) / 1e6, double(now) / 1e9,
-                                            double(gpu_done - handed_at) / 1e6);
-                        }
                         const double gap = double(now - watch.last_vblank) / present_grid.period();
                         if (gap > 1.5) {
                             watch.missed += uint64_t(gap - 0.5);
@@ -1452,13 +1438,6 @@ int run(Session& s) {
                         "held the program up\n",
                         (unsigned long long)watch.refreshes, (unsigned long long)watch.missed,
                         (unsigned long long)rescued);
-        if (!watch.gpu_us.empty()) {
-            std::sort(watch.gpu_us.begin(), watch.gpu_us.end());
-            std::printf("display: the GPU took %.2f ms for half the pictures, %.2f ms for 99 in 100, %.2f ms at most; "
-                        "%llu finished after their refresh\n",
-                        watch.gpu_us[watch.gpu_us.size() / 2] / 1e3, watch.gpu_us[watch.gpu_us.size() * 99 / 100] / 1e3,
-                        double(watch.gpu_max) / 1e6, (unsigned long long)watch.gpu_late);
-        }
         std::printf("input: a direction of port 2 went off for 3 frames or less %llu times\n",
                     (unsigned long long)s.input->short_gaps());
         s.audio_out.close();
