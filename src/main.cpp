@@ -34,6 +34,7 @@
 #include "version.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -41,7 +42,9 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef X2_VERSION
@@ -720,6 +723,8 @@ int run(Session& s) {
     // allows and goes back up slowly. kSafeLead holds for a step finished in its last frame.
     constexpr double kMaxLead = 2.5, kSafeLead = 0.75;
     double show_lead = 0.0, last_tau_show = 0.0, lead_limit = kSafeLead;
+    float lead_x = 0.0f, lead_y = 0.0f; // the ship's lead towards the stick, in Amiga pixels
+    uint32_t lead_record = 0;
     // The clock of the Gods port: one virtual clock locked to the monitor's refresh (it advances in exact multiples of
     // the measured refresh period and follows the wall clock slowly) moves both the emulation and the time shown.
     // acc_ns is the time the emulation owes; the time shown is a straight line in it, so the scroll and the sprites
@@ -727,8 +732,15 @@ int run(Session& s) {
     double acc_ns = 0, vclock_ns = 0, vclock_prev = 0, last_tau_g = 0;
     bool vclock_init = false;
 
+    // Each refresh of the display that is missed goes to the session log with what took the time: the game's frames run
+    // for it, its picture, and handing the picture to the GPU.
+    struct RefreshWatch {
+        uint64_t game_ns = 0, last_vblank = 0, refreshes = 0, missed = 0;
+        unsigned lines = 0;
+    } watch;
     auto freeze = [&]() { s.audio_out.set_paused(paused || menu_open); };
     auto restart_clocks = [&]() {
+        watch.last_vblank = 0;
         frame_ns = frame_length() / intro_rate;
         present_clock = x2::modern::PresentClock(frame_ns);
         if (window && pacer.frame_ns() != uint64_t(frame_ns)) {
@@ -887,7 +899,9 @@ int run(Session& s) {
         m.set_joystick(false, false, false, false, false);
         m.set_joystick_port1(false, false, false, false, false);
     };
-    for (uint32_t f = 0; opt.frames == 0 || f < opt.frames; ++f) {
+    // One emulated frame: input, machine, capture of the picture, sound. by_main: run by the loop below, not by the
+    // rescue thread.
+    auto run_one = [&](uint32_t f, bool by_main) -> int {
         uint8_t dirs = 0;
         for (const InputEvent& e : opt.input)
             if (e.kind != InputEvent::Key && e.kind != InputEvent::Joy2 && f >= e.frame && f - e.frame < e.hold)
@@ -897,6 +911,214 @@ int run(Session& s) {
             if (e.kind == InputEvent::Joy2 && f >= e.frame && f - e.frame < e.hold)
                 dirs2 |= e.dirs;
 
+        if (window) // the intro reads the fire button itself: it shrinks its logos and then goes on to the game
+            s.input->apply(m);
+        // Scripted input of a replay.
+        for (const InputEvent& e : opt.input)
+            if (e.kind == InputEvent::Key) {
+                if (e.frame == f)
+                    m.key_event(e.code, false);
+                if (e.frame + 2 == f)
+                    m.key_event(e.code, true);
+            }
+        const bool fire = (dirs & 16) != 0;
+        if (!window || fire || (dirs & 31))
+            m.set_joystick(dirs & 1, dirs & 2, dirs & 4, dirs & 8, fire);
+        if (!window || dirs2)
+            m.set_joystick_port1(dirs2 & 1, dirs2 & 2, dirs2 & 4, dirs2 & 8, (dirs2 & 16) != 0);
+        if (s.two.shop_p2()) { // the second player's shop reads the stick of port 2: theirs
+            const auto st = m.port1_stick();
+            m.set_joystick(st.up, st.down, st.left, st.right, st.fire);
+            m.set_joystick_port1(false, false, false, false, false);
+        }
+        if (window) {
+            // A fire press skips the intro (a button already held when it started does not).
+            const bool held = m.fire_held();
+            if (s.in_intro && !s.intro_waiting && held && !intro_fire_held) {
+                std::printf("intro: skipped at frame %u\n", m.frame - intro_frame0);
+                end_intro();
+                s.input->release_all("intro skipped");
+                skip_press = true;
+            }
+            intro_fire_held = held;
+        }
+        hide_skip_press();
+        s.two.frame_start(m.port1_stick());
+        if (!s.in_intro) {
+            for (const x2::cli::Poke& p : opt.pokes)
+                if (f >= p.from && f <= p.to)
+                    x2::cli::apply_poke(m, p, build.var_objlist);
+            s.assists();
+        }
+
+        m.frame_writes.clear();
+        m.pc_samples.clear();
+        m.custom_reads.fill(0);
+        m.cia_reads.fill(0);
+        m.blit_busy_lines = 0;
+        if (s.in_intro)
+            s.video.set_index_capture(true); // the line palettes, for the intro's zooms
+        else if (s.presenter.menu_stars_active())
+            s.video.set_index_capture((m.read16(build.var_ships) == 0 && !s.two.p1_out()) ||
+                                      s.presenter.menu_scene_recent(m.frame));
+        s.late_input_now =
+            window && s.set.late_input && s.set.fast_cpu &&
+            !(s.set.low_latency && s.presenter.interpolating() && s.display->vsync() && s.presenter.interp());
+        const uint64_t game_at = window ? SDL_GetTicksNS() : 0;
+        m.run_frame();
+        if (window)
+            present_clock.frame_done(SDL_GetTicksNS(), double(m.frame)); // paces pictures without low latency
+        if (!s.in_intro) {
+            s.effects.after_frame();
+            s.presenter.observe(m, s.video.front());
+        }
+        // The part of the intro that runs faster plays its music at the normal speed: some frames make no sound.
+        bool sound = true;
+        if (intro_rate != 1.0) {
+            intro_audio_credit += 1.0 / intro_rate;
+            if (intro_audio_credit >= 1.0)
+                intro_audio_credit -= 1.0;
+            else
+                sound = false;
+        }
+        if (s.music && sound)
+            s.music->after_frame(m); // into this frame's Paula output, before any consumer
+
+        if (const uint32_t pc = s.note_missing()) {
+            if (s.in_intro)
+                end_intro();
+            else {
+                if (window)
+                    error_box(x2::astra::spanish ? "Falta traducir una parte del juego. Se añadirá al volver a abrirlo."
+                                                 : "A part of the game still needs translating. It is added the next "
+                                                   "time you start the game.");
+                return 7;
+            }
+        }
+        if (s.intro_left) {
+            s.intro_left = false;
+            if (s.in_intro) {
+                end_intro();
+                skip_press = window && m.fire_held(); // a button still down from the intro is not for the credits
+                if (!window)
+                    s.configure_picture();
+            }
+        }
+
+        for (const auto& [sf, path] : opt.screenshots)
+            if (sf == f) {
+                if (std::getenv("X2_SHOT_MODERN") &&
+                    s.presenter.interp()) { // test only: the presented picture, not the faithful frame
+                    const x2::modern::Canvas c = s.presenter.at(double(f), s.video.front());
+                    const std::vector<uint8_t> rgba(c.rgba, c.rgba + size_t(c.w) * size_t(c.h) * 4);
+                    if (x2::write_image(path, rgba, c.w, c.h))
+                        std::printf("screenshot of frame %u -> %s (presented)\n", f, path.c_str());
+                    continue;
+                }
+                if (x2::write_image(path, s.video.front(), kW, kH))
+                    std::printf("screenshot of frame %u -> %s\n", f, path.c_str());
+                else
+                    std::fprintf(stderr, "cannot write %s\n", path.c_str());
+            }
+        if (const char* seq = std::getenv("X2_SHOT_SEQ");
+            seq && s.presenter.interp()) { // test only: "first:last:steps:prefix" presented pictures, `steps` per frame
+            unsigned first = 0, last = 0, steps = 1;
+            char prefix[512] = {};
+            if (std::sscanf(seq, "%u:%u:%u:%511s", &first, &last, &steps, prefix) == 4 && f >= first && f <= last)
+                for (unsigned k = 0; k < std::max(1u, steps); ++k) {
+                    const x2::modern::Canvas c =
+                        s.presenter.at(double(f) - 2.0 + double(k) / std::max(1u, steps), s.video.front());
+                    const std::vector<uint8_t> rgba(c.rgba, c.rgba + size_t(c.w) * size_t(c.h) * 4);
+                    char name[600];
+                    std::snprintf(name, sizeof name, "%s_%05u_%u.png", prefix, f, k);
+                    x2::write_image(name, rgba, c.w, c.h);
+                }
+        }
+        if (const char* lg = std::getenv("X2_STEP_LOG");
+            lg && s.presenter.interp()) { // test only: "first:last:file" draw lists of the steps swapped in then
+            static uint32_t logged = 0;
+            unsigned first = 0, last = 0;
+            char path[512] = {};
+            if (std::sscanf(lg, "%u:%u:%511s", &first, &last, path) == 3 && f >= first && f <= last) {
+                static std::FILE* out = std::fopen(path, "w");
+                for (const x2::modern::Step& st : s.presenter.interp()->capture.steps())
+                    if (out && st.index >= logged && st.swap_frame >= first && st.swap_frame <= last) {
+                        x2::modern::write_step_log(out, st);
+                        logged = st.index + 1;
+                    }
+            }
+        }
+        present_hashes(s, f, modern_host_frame);
+        if (!s.in_intro)
+            s.presenter.set_in_game(m.read16(build.var_ships) != 0 || s.two.p1_out());
+        if (opt.audio_hash)
+            for (const int16_t sample : m.paula.output())
+                for (int i = 0; i < 2; ++i) {
+                    audio_hash ^= uint8_t(uint16_t(sample) >> (8 * i));
+                    audio_hash *= 0x100000001b3ull;
+                }
+        if (opt.hash_every && f % opt.hash_every == 0) {
+            std::printf("framehash %u %016llx\n", f, (unsigned long long)s.video.front_hash());
+            if (opt.audio_hash)
+                std::printf("audiohash %u %016llx\n", f, (unsigned long long)audio_hash);
+        }
+        if (window && by_main && --frames_due == 0 && !s.presenter.interpolating())
+            show(s.presenter.at(double(m.frame), s.video.front()));
+        if (s.audio_out.is_open() && sound)
+            s.audio_out.push(m.paula.output().data(), m.paula.output().size() / 2);
+        if (wav.is_open() && sound)
+            wav.write(m.paula.output().data(), m.paula.output().size());
+        m.paula.output().clear();
+        if (window)
+            watch.game_ns += SDL_GetTicksNS() - game_at;
+        return -1;
+    };
+
+    // The rescue thread. Handing a picture to the GPU, or waiting for the vertical blank, now and then takes much
+    // longer than a refresh (the driver, the system). This thread runs the frames that fall due meanwhile, so the sound
+    // never runs dry and the game keeps its time; the picture then goes on from where the game is. Everything the
+    // frames touch is guarded by `world`, which the loop holds except while it is away at the display.
+    uint32_t f = 0; // frames run, by the loop or by the rescue thread
+    std::mutex world;
+    std::unique_lock<std::mutex> hold(world, std::defer_lock);
+    std::atomic<bool> away{false}, rescue_stop{false};
+    std::atomic<uint64_t> away_since{0}, away_limit{0};
+    int rescue_code = -1;
+    uint64_t rescued = 0;
+    std::thread rescue;
+    if (window) {
+        hold.lock();
+        rescue = std::thread([&] {
+            SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+            while (!rescue_stop.load()) {
+                SDL_DelayNS(1'000'000);
+                if (!away.load() || SDL_GetTicksNS() - away_since.load() < away_limit.load())
+                    continue;
+                std::lock_guard<std::mutex> lock(world);
+                if (!away.load() || quit || s.in_intro) // the end of the intro sets up the display: the loop's work
+                    continue;
+                for (uint32_t n = pacer.frames_due(SDL_GetTicksNS() + uint64_t(frame_ns) - 1);
+                     n && !quit && (opt.frames == 0 || f < opt.frames); --n) {
+                    update_intro_rate();
+                    ++rescued;
+                    if (const int code = run_one(f++, false); code >= 0) {
+                        rescue_code = code;
+                        quit = true;
+                    }
+                }
+            }
+        });
+    }
+    const auto stop_rescue = [&]() {
+        if (!rescue.joinable())
+            return;
+        rescue_stop = true;
+        if (hold.owns_lock())
+            hold.unlock();
+        rescue.join();
+    };
+
+    while (opt.frames == 0 || f < opt.frames) {
         update_intro_rate();
         if (window) {
             // Wait until the next emulated frame is due, handling host events and presenting meanwhile.
@@ -1035,21 +1257,76 @@ int run(Session& s) {
                         show_lead = last_tau_show = 0.0;
                         lead_limit = kSafeLead;
                     }
+                    // The ship is drawn up to one pixel ahead, towards where the stick points. The lead changes by a
+                    // fraction of a pixel per refresh: at 4K a whole pixel switched on or off for one picture is a
+                    // visible jerk, and the game's state switches it often (the flash of a hit, the recoil of the
+                    // guns, a direction held for a frame).
                     x2::modern::ShipInput ship;
-                    // (The push counter is negative while the ship is pushed; the recoil of its own guns sets it to 1.)
-                    if (playing && s.player_handler && int16_t(m.read16(build.var_pushback)) >= 0 && !m.read8(0xD84)) {
-                        const uint32_t record = m.read32(x2::modern::kDiskLayout.list_heads[0]) & m.chip_mask;
-                        if (record && m.read32(record + 2) == s.player_handler && m.read32(record + 6) == 0x128E) {
-                            const auto joy = s.input->port(2, true);
-                            ship = {record, int(joy.right) - int(joy.left), int(joy.down) - int(joy.up)};
+                    uint32_t ship_record = 0;
+                    if (playing && s.player_handler && lead_record && m.read32(lead_record + 2) == s.player_handler) {
+                        ship_record = lead_record; // a frame can end with the game's lists half rebuilt
+                    } else if (playing && s.player_handler) {
+                        // Its record is in the first list, not always first in it: a new shot goes before it.
+                        uint32_t record = m.read32(x2::modern::kDiskLayout.list_heads[0]) & m.chip_mask;
+                        for (int guard = 0; guard < 256 && m.read16(record); ++guard) {
+                            if (m.read32(record + 2) == s.player_handler) {
+                                ship_record = record;
+                                break;
+                            }
+                            record = m.read32(record + 0x12) & m.chip_mask;
                         }
                     }
+                    if (ship_record != lead_record)
+                        lead_x = lead_y = 0.0f;
+                    lead_record = ship_record;
+                    if (ship_record) {
+                        const uint32_t draw = m.read32(ship_record + 6);
+                        float want_x = 0.0f, want_y = 0.0f;
+                        // (The push counter is negative while the ship is pushed; the recoil of its guns sets it to 1.)
+                        if (int16_t(m.read16(build.var_pushback)) >= 0 && !m.read8(0xD84)) {
+                            const auto joy = s.input->port(2, true);
+                            want_x = float(int(joy.right) - int(joy.left));
+                            want_y = float(int(joy.down) - int(joy.up));
+                        }
+                        if (draw != 0x128E && draw != 0x1368) // another picture of the ship: hold the lead as it is
+                            want_x = lead_x, want_y = lead_y;
+                        constexpr float kLeadStep = 1.0f / 3.0f; // of an Amiga pixel, per refresh
+                        lead_x += std::clamp(want_x - lead_x, -kLeadStep, kLeadStep);
+                        lead_y += std::clamp(want_y - lead_y, -kLeadStep, kLeadStep);
+                        ship = {ship_record, lead_x, lead_y};
+                    }
+                    const uint64_t picture_at = SDL_GetTicksNS();
                     const x2::modern::Canvas c = s.presenter.at(tau_show, s.video.front(), ship);
-                    delay.ready(SDL_GetTicksNS());
-                    show(c);
+                    const uint64_t shown_at = SDL_GetTicksNS();
+                    delay.ready(shown_at);
+                    const bool uploaded = s.display->upload(c.rgba, c.w, c.h, c.scale, s.in_intro);
+                    away_since = SDL_GetTicksNS();
+                    // The rescue thread steps in 3 ms after the refresh this picture is for.
+                    away_limit = slot_at + 3'000'000 > away_since.load() ? slot_at + 3'000'000 - away_since.load() : 0;
+                    away = true;
+                    hold.unlock();
+                    if (uploaded)
+                        s.display->redraw(view());
+                    const uint64_t handed_at = SDL_GetTicksNS();
                     // A present with vsync does not wait for the refresh by itself, and a clock drifts against it,
                     // which shows as a picture repeated now and then: the real vertical blank paces the pictures.
                     now = s.display->wait_vblank() ? SDL_GetTicksNS() : finish_refresh(slot_at);
+                    hold.lock();
+                    away = false;
+                    if (watch.last_vblank) {
+                        ++watch.refreshes;
+                        const double gap = double(now - watch.last_vblank) / present_grid.period();
+                        if (gap > 1.5) {
+                            watch.missed += uint64_t(gap - 0.5);
+                            if (watch.lines++ < 200)
+                                std::printf("display: %d refresh(es) missed at %.1f s (game %.1f ms, picture %.1f ms, "
+                                            "handing it to the GPU %.1f ms)\n",
+                                            int(gap - 0.5), double(now) / 1e9, double(watch.game_ns) / 1e6,
+                                            double(shown_at - picture_at) / 1e6, double(handed_at - shown_at) / 1e6);
+                        }
+                    }
+                    watch.last_vblank = now;
+                    watch.game_ns = 0;
                     delay.presented(now, present_grid.period());
                     present_grid.presented(now);
                     slot_pending = false;
@@ -1142,168 +1419,25 @@ int run(Session& s) {
             }
             if (quit)
                 break;
-            // The intro reads the fire button itself: it shrinks its logos and then goes on to the game.
-            s.input->apply(m);
+            if (opt.frames && f >= opt.frames)
+                break;
         }
-        // Scripted input of a replay.
-        for (const InputEvent& e : opt.input)
-            if (e.kind == InputEvent::Key) {
-                if (e.frame == f)
-                    m.key_event(e.code, false);
-                if (e.frame + 2 == f)
-                    m.key_event(e.code, true);
-            }
-        const bool fire = (dirs & 16) != 0;
-        if (!window || fire || (dirs & 31))
-            m.set_joystick(dirs & 1, dirs & 2, dirs & 4, dirs & 8, fire);
-        if (!window || dirs2)
-            m.set_joystick_port1(dirs2 & 1, dirs2 & 2, dirs2 & 4, dirs2 & 8, (dirs2 & 16) != 0);
-        if (s.two.shop_p2()) { // the second player's shop reads the stick of port 2: theirs
-            const auto st = m.port1_stick();
-            m.set_joystick(st.up, st.down, st.left, st.right, st.fire);
-            m.set_joystick_port1(false, false, false, false, false);
+        if (const int code = run_one(f++, true); code >= 0) {
+            stop_rescue();
+            return code;
         }
-        if (window) {
-            // A fire press skips the intro (a button already held when it started does not).
-            const bool held = m.fire_held();
-            if (s.in_intro && !s.intro_waiting && held && !intro_fire_held) {
-                std::printf("intro: skipped at frame %u\n", m.frame - intro_frame0);
-                end_intro();
-                s.input->release_all("intro skipped");
-                skip_press = true;
-            }
-            intro_fire_held = held;
-        }
-        hide_skip_press();
-        s.two.frame_start(m.port1_stick());
-        if (!s.in_intro) {
-            for (const x2::cli::Poke& p : opt.pokes)
-                if (f >= p.from && f <= p.to)
-                    x2::cli::apply_poke(m, p, build.var_objlist);
-            s.assists();
-        }
-
-        m.frame_writes.clear();
-        m.pc_samples.clear();
-        m.custom_reads.fill(0);
-        m.cia_reads.fill(0);
-        m.blit_busy_lines = 0;
-        if (s.in_intro)
-            s.video.set_index_capture(true); // the line palettes, for the intro's zooms
-        else if (s.presenter.menu_stars_active())
-            s.video.set_index_capture((m.read16(build.var_ships) == 0 && !s.two.p1_out()) ||
-                                      s.presenter.menu_scene_recent(m.frame));
-        s.late_input_now =
-            window && s.set.late_input && s.set.fast_cpu &&
-            !(s.set.low_latency && s.presenter.interpolating() && s.display->vsync() && s.presenter.interp());
-        m.run_frame();
-        if (window)
-            present_clock.frame_done(SDL_GetTicksNS(), double(m.frame)); // paces pictures without low latency
-        if (!s.in_intro) {
-            s.effects.after_frame();
-            s.presenter.observe(m, s.video.front());
-        }
-        // The part of the intro that runs faster plays its music at the normal speed: some frames make no sound.
-        bool sound = true;
-        if (intro_rate != 1.0) {
-            intro_audio_credit += 1.0 / intro_rate;
-            if (intro_audio_credit >= 1.0)
-                intro_audio_credit -= 1.0;
-            else
-                sound = false;
-        }
-        if (s.music && sound)
-            s.music->after_frame(m); // into this frame's Paula output, before any consumer
-
-        if (const uint32_t pc = s.note_missing()) {
-            if (s.in_intro)
-                end_intro();
-            else {
-                if (window)
-                    error_box(x2::astra::spanish ? "Falta traducir una parte del juego. Se añadirá al volver a abrirlo."
-                                                 : "A part of the game still needs translating. It is added the next "
-                                                   "time you start the game.");
-                return 7;
-            }
-        }
-        if (s.intro_left) {
-            s.intro_left = false;
-            if (s.in_intro) {
-                end_intro();
-                skip_press = window && m.fire_held(); // a button still down from the intro is not for the credits
-                if (!window)
-                    s.configure_picture();
-            }
-        }
-
-        for (const auto& [sf, path] : opt.screenshots)
-            if (sf == f) {
-                if (std::getenv("X2_SHOT_MODERN") &&
-                    s.presenter.interp()) { // test only: the presented picture, not the faithful frame
-                    const x2::modern::Canvas c = s.presenter.at(double(f), s.video.front());
-                    const std::vector<uint8_t> rgba(c.rgba, c.rgba + size_t(c.w) * size_t(c.h) * 4);
-                    if (x2::write_image(path, rgba, c.w, c.h))
-                        std::printf("screenshot of frame %u -> %s (presented)\n", f, path.c_str());
-                    continue;
-                }
-                if (x2::write_image(path, s.video.front(), kW, kH))
-                    std::printf("screenshot of frame %u -> %s\n", f, path.c_str());
-                else
-                    std::fprintf(stderr, "cannot write %s\n", path.c_str());
-            }
-        if (const char* seq = std::getenv("X2_SHOT_SEQ");
-            seq && s.presenter.interp()) { // test only: "first:last:steps:prefix" presented pictures, `steps` per frame
-            unsigned first = 0, last = 0, steps = 1;
-            char prefix[512] = {};
-            if (std::sscanf(seq, "%u:%u:%u:%511s", &first, &last, &steps, prefix) == 4 && f >= first && f <= last)
-                for (unsigned k = 0; k < std::max(1u, steps); ++k) {
-                    const x2::modern::Canvas c =
-                        s.presenter.at(double(f) - 2.0 + double(k) / std::max(1u, steps), s.video.front());
-                    const std::vector<uint8_t> rgba(c.rgba, c.rgba + size_t(c.w) * size_t(c.h) * 4);
-                    char name[600];
-                    std::snprintf(name, sizeof name, "%s_%05u_%u.png", prefix, f, k);
-                    x2::write_image(name, rgba, c.w, c.h);
-                }
-        }
-        if (const char* lg = std::getenv("X2_STEP_LOG");
-            lg && s.presenter.interp()) { // test only: "first:last:file" draw lists of the steps swapped in then
-            static uint32_t logged = 0;
-            unsigned first = 0, last = 0;
-            char path[512] = {};
-            if (std::sscanf(lg, "%u:%u:%511s", &first, &last, path) == 3 && f >= first && f <= last) {
-                static std::FILE* out = std::fopen(path, "w");
-                for (const x2::modern::Step& st : s.presenter.interp()->capture.steps())
-                    if (out && st.index >= logged && st.swap_frame >= first && st.swap_frame <= last) {
-                        x2::modern::write_step_log(out, st);
-                        logged = st.index + 1;
-                    }
-            }
-        }
-        present_hashes(s, f, modern_host_frame);
-        if (!s.in_intro)
-            s.presenter.set_in_game(m.read16(build.var_ships) != 0 || s.two.p1_out());
-        if (opt.audio_hash)
-            for (const int16_t sample : m.paula.output())
-                for (int i = 0; i < 2; ++i) {
-                    audio_hash ^= uint8_t(uint16_t(sample) >> (8 * i));
-                    audio_hash *= 0x100000001b3ull;
-                }
-        if (opt.hash_every && f % opt.hash_every == 0) {
-            std::printf("framehash %u %016llx\n", f, (unsigned long long)s.video.front_hash());
-            if (opt.audio_hash)
-                std::printf("audiohash %u %016llx\n", f, (unsigned long long)audio_hash);
-        }
-        if (window && --frames_due == 0 && !s.presenter.interpolating())
-            show(s.presenter.at(double(m.frame), s.video.front()));
-        if (s.audio_out.is_open() && sound)
-            s.audio_out.push(m.paula.output().data(), m.paula.output().size() / 2);
-        if (wav.is_open() && sound)
-            wav.write(m.paula.output().data(), m.paula.output().size());
-        m.paula.output().clear();
     }
+    stop_rescue();
+    if (rescue_code >= 0)
+        return rescue_code;
 
     if (window) {
         std::printf("audio: underruns %llu\n", (unsigned long long)s.audio_out.underruns());
+        if (watch.refreshes)
+            std::printf("display: %llu refreshes with low latency, %llu missed; %llu frames run while the display "
+                        "held the program up\n",
+                        (unsigned long long)watch.refreshes, (unsigned long long)watch.missed,
+                        (unsigned long long)rescued);
         s.audio_out.close();
         s.save_settings();
         menu.reset();

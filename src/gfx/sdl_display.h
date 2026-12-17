@@ -21,6 +21,8 @@ public:
     // A picture of w x h canvas pixels, `scale` per Amiga pixel, with square pixels.
     // A 256-line frame is cut to the game's 192 lines unless `whole`.
     void present(const uint8_t* rgba, int w, int h, int scale, const View& v, bool whole = false);
+    // present() in two parts: the picture into the texture (false if it could not be), then redraw().
+    bool upload(const uint8_t* rgba, int w, int h, int scale, bool whole = false);
     // The last picture again, with the view (pause, option changes).
     void redraw(const View& v);
     // Something drawn over every picture, after the picture and before the frame is shown (the in-game menu). It gets

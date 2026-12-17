@@ -174,6 +174,11 @@ bool SdlDisplay::wait_vblank() {
 #endif
 
 void SdlDisplay::present(const uint8_t* rgba, int w, int h, int scale, const View& v, bool whole) {
+    if (upload(rgba, w, h, scale, whole))
+        redraw(v);
+}
+
+bool SdlDisplay::upload(const uint8_t* rgba, int w, int h, int scale, bool whole) {
     if (!whole && h == modern::kFrameHeight * scale) {
         rgba += size_t(modern::kFrameTop * scale) * w * 4;
         h = modern::kLines * scale;
@@ -182,18 +187,17 @@ void SdlDisplay::present(const uint8_t* rgba, int w, int h, int scale, const Vie
         SDL_DestroyTexture(picture_);
         picture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, w, h);
         if (!picture_)
-            return;
+            return false;
         SDL_SetTextureScaleMode(picture_, SDL_SCALEMODE_NEAREST);
         SDL_SetTextureBlendMode(picture_, SDL_BLENDMODE_NONE);
         picture_w_ = w;
         picture_h_ = h;
     }
     if (!SDL_UpdateTexture(picture_, nullptr, rgba, w * 4))
-        return;
+        return false;
     pic_w_ = w / std::max(1, scale);
     pic_h_ = h / std::max(1, scale);
-
-    redraw(v);
+    return true;
 }
 
 void SdlDisplay::redraw(const View& v) {

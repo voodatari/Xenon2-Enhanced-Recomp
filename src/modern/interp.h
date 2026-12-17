@@ -81,10 +81,11 @@ struct PairMotion {
     std::array<bool, kStars> star_ok{};
 };
 
-// Live directions for the player ship, sampled just before presentation.
+// How far ahead of its step the player ship is drawn (from the live stick, sampled just before presentation), in
+// Amiga pixels: -1 to 1 on each axis.
 struct ShipInput {
     uint32_t object = 0;
-    int x = 0, y = 0;
+    float x = 0, y = 0;
 };
 
 class Interpolator {
