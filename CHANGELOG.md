@@ -21,6 +21,10 @@ This project contains no game data. See `README.md` for the legal position.
   jumped), and a side logo no longer vanishes for two frames before shrinking.
 - GET READY: the starfield starts as soon as the game cuts to it after a ship is lost (the last picture of the game
   froze first), and the level no longer flashes for two frames before it fades in.
+- With low latency the picture no longer freezes for a moment when the game has a lot to draw (mostly seen in the first
+  seconds of a level), and the ship no longer moves in jerks while firing many weapons with autofire.
+- Interpolation: enemies that turn round on a ledge no longer jump as they turn.
+- A dropout in the sound makes the audio buffer a little longer for the rest of the session.
 - Fire while a line of the credits is zooming no longer shows that line with the wrong colours for a frame.
 - Starfield: it keeps going through the black frames between LOADING and READY and until the level fades in, and the
   game's own one-pixel stars no longer show through for a frame.
