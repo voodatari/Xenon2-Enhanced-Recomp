@@ -184,6 +184,9 @@ Todo lo que añade retardo de control se puede ajustar, y el primer arranque emp
 - **Un solo fotograma en vuelo** en la GPU y un búfer de audio pequeño (20 ms, ajustable).
 - **Movimiento interpolado** a la frecuencia del monitor (la lógica del juego conserva su velocidad PAL), así que se ve
   suave a 60, 120 o 144 Hz.
+- **Mantener la gráfica a ritmo**: trabajo extra para la GPU tras cada imagen, para que su ahorro de energía no baje
+  el reloj hasta que una imagen pierda su refresco (las NVIDIA lo bajan hasta estar ocupadas más o menos la mitad del
+  tiempo). Gasta algo más de energía y se reduce sola en una GPU que no tenga tiempo de sobra.
 
 ### Música
 

@@ -180,6 +180,9 @@ not part of the profiles, so changing profile never changes them):
 - **One frame in flight** on the GPU, and a small audio buffer (20 ms, adjustable).
 - **Interpolated motion** at the monitor's refresh rate (the game's logic keeps its own PAL speed), so movement is
   smooth at 60, 120 or 144 Hz.
+- **Keep the GPU clock up**: extra work for the GPU after each picture, so its power saving does not lower the clock
+  until a picture misses its refresh (NVIDIA cards lower it until they are about half busy). It uses a little more
+  power, and backs off by itself on a GPU that has no time to spare.
 
 ### Music
 

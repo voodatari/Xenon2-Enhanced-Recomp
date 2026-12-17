@@ -10,6 +10,8 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [0.5.0] - 2026-12-17
 
+- **Keep the GPU clock up** (Timing, on by default): the GPU gets extra work after each picture, so its power saving no
+  longer lowers the clock until pictures miss their refresh. This was the stutter seen during bosses on NVIDIA cards.
 - The scroll behind the status panel can be shown at full brightness (**Semi-transparent status panel**), and no longer
   trembles at the line where it starts.
 - Texts fade in a third of a second. The countdown of CONTINUE GAME does not fade.
