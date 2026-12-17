@@ -153,7 +153,8 @@
         "text_fade": "on",
         "extend_bottom": "on",
         "ships_on_top": "on",
-        "menu_frosted": "on"
+        "menu_frosted": "on",
+        "bottom_shade": "on"
       }
     },
     {
@@ -604,6 +605,33 @@
           "label": "Off",
           "set": {
             "extend_bottom": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bottom_shade",
+      "label": "Semi-transparent status panel",
+      "group": "Video",
+      "defaults": {
+        "bottom_shade": "on"
+      },
+      "help": "The scroll behind the status panel is darkened. Off shows it at full brightness.",
+      "when": {
+        "interp": "on",
+        "extend_bottom": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "bottom_shade": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "bottom_shade": "off"
           }
         }
       ]
