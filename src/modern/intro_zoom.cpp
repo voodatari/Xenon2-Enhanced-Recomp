@@ -92,10 +92,40 @@ const uint8_t* IntroZoom::render(double tau, const std::vector<uint8_t>& front, 
             std::memcpy(row + size_t(i) * width, row, size_t(width) * 4);
     }
 
+    if (palettes.empty())
+        return canvas_.data();
+    const size_t colours = palettes.size() / kFrameHeight;
+    auto colour = [&](int line, int ink) {
+        const uint32_t c = palettes[size_t(line) * colours + size_t(ink)]; // 0xRRGGBB
+        return 0xFF000000u | ((c >> 16) & 255) | (c & 0xFF00) | ((c & 255) << 16);
+    };
+    auto paint = [&](const Item& what, double size) {
+        if (mode_ == ZoomMode::Native) {
+            // The exact size and place, on the original grid: whole native pixels, repeated at the scale.
+            raster_zoom(what.image->pixels.data(), what.image->width, what.image->height,
+                        {kFrameWidth / 2 + what.x * size, kFrameTop + kLines / 2 + what.y * size, size}, kFrameWidth, 0,
+                        kFrameHeight, [&](int x, int y, uint8_t ink) {
+                            const uint32_t c = colour(y, ink);
+                            for (int sy = 0; sy < scale; ++sy)
+                                std::fill_n(out + size_t(y * scale + sy) * width + x * scale, scale, c);
+                        });
+        } else {
+            area_zoom(what.image->pixels.data(), what.image->width, what.image->height, kFrameWidth / 2 + what.x * size,
+                      kFrameTop + kLines / 2 + what.y * size, size, scale, out, width, width, 0, height, false, colour);
+        }
+    };
+
     size_t k = steps_.size();
     while (k > 0 && double(steps_[k - 1].frame) > tau)
         --k;
-    if (!k || palettes.empty())
+    // The frame underneath is the newest one. A picture that starts to leave has already been taken off it while its
+    // first step is still ahead of the time shown: it is drawn where it was.
+    if (k < steps_.size()) {
+        const Item& next = steps_[k].item;
+        if (next.image && next.size >= 32 && (!k || steps_[k - 1].item.source != next.source))
+            paint(next, 1.0);
+    }
+    if (!k)
         return canvas_.data();
     const Step& now = steps_[k - 1];
     const Item& item = now.item;
@@ -104,34 +134,37 @@ const uint8_t* IntroZoom::render(double tau, const std::vector<uint8_t>& front, 
 
     // The loop changes the size by the same amount each time, so the size between two steps is known ahead: no delay.
     int change = item.size < 32 ? item.size_step : 0;
-    double frames = 1;
+    double frames = 1, from = item.size;
+    // Whether the picture of a step had been on the screen a moment before it.
+    auto was_up = [&](size_t step) {
+        for (size_t i = 0; i < step; ++i)
+            if (steps_[i].item.source == steps_[step].item.source && steps_[i].item.x == steps_[step].item.x &&
+                steps_[i].item.y == steps_[step].item.y && steps_[step].frame - steps_[i].frame <= 12)
+                return true;
+        return false;
+    };
     if (k >= 2) {
         const Step& before = steps_[k - 2];
         frames = std::max(1.0, double(now.frame - before.frame));
         if (before.item.source == item.source && before.item.x == item.x && before.item.y == item.y &&
             std::abs(item.size - before.item.size) <= 8)
             change = item.size - before.item.size;
+        if (before.item.source == item.source && before.item.size >= 32 && change == -item.size_step && was_up(k - 2)) {
+            // The first smaller step after a picture has stood at full size: from there, making up the step.
+            from = 32;
+            change = -2 * item.size_step;
+        }
+    }
+    if (item.size >= 32) {
+        // At full size a zoom has either just arrived, and stays, or is about to leave: its first step is still drawn
+        // at full size. One that was not on the screen a moment ago is leaving, at the pace of its kind.
+        if (!was_up(k - 1)) {
+            change = -item.size_step;
+            frames = item.source >= kBigImages ? 5 : 1;
+        }
     }
     const double fraction = std::clamp((tau - double(now.frame)) / frames, 0.0, 1.0);
-    const double size = std::clamp(item.size + change * fraction, 0.0, 32.0) / 32.0;
-    const size_t colours = palettes.size() / kFrameHeight;
-    auto colour = [&](int line, int ink) {
-        const uint32_t c = palettes[size_t(line) * colours + size_t(ink)]; // 0xRRGGBB
-        return 0xFF000000u | ((c >> 16) & 255) | (c & 0xFF00) | ((c & 255) << 16);
-    };
-    if (mode_ == ZoomMode::Native) {
-        // The exact size and place, on the original grid: whole native pixels, repeated at the scale.
-        raster_zoom(item.image->pixels.data(), item.image->width, item.image->height,
-                    {kFrameWidth / 2 + item.x * size, kFrameTop + kLines / 2 + item.y * size, size}, kFrameWidth, 0,
-                    kFrameHeight, [&](int x, int y, uint8_t ink) {
-                        const uint32_t c = colour(y, ink);
-                        for (int sy = 0; sy < scale; ++sy)
-                            std::fill_n(out + size_t(y * scale + sy) * width + x * scale, scale, c);
-                    });
-        return canvas_.data();
-    }
-    area_zoom(item.image->pixels.data(), item.image->width, item.image->height, kFrameWidth / 2 + item.x * size,
-              kFrameTop + kLines / 2 + item.y * size, size, scale, out, width, width, 0, height, false, colour);
+    paint(item, std::clamp(from + change * fraction, 0.0, 32.0) / 32.0);
     return canvas_.data();
 }
 

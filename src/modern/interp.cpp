@@ -1132,6 +1132,25 @@ void Interpolator::sides(const uint32_t* pal, uint32_t* out, size_t stride, int 
     }
 }
 
+const Interpolator::BelowAt* Interpolator::below_find(int64_t index) const {
+    for (const BelowAt& known : below_at_)
+        if (known.index == index)
+            return &known;
+    return nullptr;
+}
+
+void Interpolator::below_note(int64_t index, double tiles, double far) {
+    if (below_find(index))
+        return;
+    below_at_[below_next_] = {index, tiles, far};
+    below_next_ = (below_next_ + 1) % below_at_.size();
+}
+
+void Interpolator::below_link(uint64_t from, uint64_t to, const PairMotion& mo) {
+    if (const BelowAt* known = below_find(int64_t(from)); known && mo.ok)
+        below_note(int64_t(to), known->tiles + mo.fg_dy, known->far + mo.far_step);
+}
+
 // The lines of the status panel: the scenery that has scrolled off the playfield, darkened if asked so the panel stays
 // readable, and the sprites that reach there, over the parts of the panel that are empty (and over its sides). It also
 // completes the last lines of the playfield, which scenery moved up between two steps does not reach.
@@ -1148,20 +1167,26 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
         reset(tiles_below_);
         reset(far_below_);
         below_a_ = below_b_ = -1;
+        below_at_ = {};
     }
-    if (int64_t(a.index) != below_a_) {
-        if (int64_t(a.index) == below_b_) {
-            tiles_at_ += tiles_step_;
-            far_at_ += far_rows_;
+    // The same first step with its second one only now known counts as a new pair.
+    if (int64_t(a.index) != below_a_ || (mo.ok && int64_t(b.index) != below_b_)) {
+        if (const BelowAt* known = below_find(int64_t(a.index))) {
+            tiles_at_ = known->tiles;
+            far_at_ = known->far;
         } else { // another scene
             reset(tiles_below_);
             reset(far_below_);
+            below_at_ = {};
             tiles_at_ = far_at_ = 0;
         }
         below_a_ = int64_t(a.index);
         below_b_ = int64_t(b.index);
         tiles_step_ = mo.ok ? mo.fg_dy : 0;
         far_rows_ = mo.ok ? mo.far_step : 0;
+        below_note(below_a_, tiles_at_, far_at_);
+        if (mo.ok)
+            below_note(below_b_, tiles_at_ + tiles_step_, far_at_ + far_rows_);
     }
     // Where each layer is, exactly as build() places it on the playfield: whole canvas pixels from the step that is
     // drawn, and the weight of the second pass, one pixel further down.
@@ -1581,6 +1606,11 @@ bool InterpPresenter::frame(double tau, uint32_t* out, size_t stride, ShipInput 
         motion_for_ = b.index;
         previous_tau_ = -1.0;
     }
+    // A step that was passed over without being shown: the scroll behind the panel still has to follow it.
+    if (interp.opt.bottom && interpolate && consecutive && n >= 3 && st[n - 3].index + 1 == st[n - 2].index &&
+        !interp.below_knows(st[n - 2].index) && interp.below_knows(st[n - 3].index))
+        interp.below_link(st[n - 3].index, st[n - 2].index,
+                          interp.analyse(n >= 4 ? &st[n - 4] : nullptr, st[n - 3], st[n - 2]));
     auto t0 = std::chrono::steady_clock::now();
     if (consecutive && motion_.ok && interpolate && span > 0) {
         double t = std::clamp((tau - step_time(b)) / span, 0.0, 1.0);

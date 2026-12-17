@@ -190,6 +190,23 @@ private:
     int64_t below_a_ = -1, below_b_ = -1;
     double tiles_at_ = 0, far_at_ = 0, tiles_step_ = 0;
     int far_rows_ = 0;
+    // Where the layers were at the last steps. The time shown can move a step back or forward (the clocks start again
+    // after the menu), and what is remembered stays good across that.
+    struct BelowAt {
+        int64_t index = -1;
+        double tiles = 0, far = 0;
+    };
+    std::array<BelowAt, 8> below_at_{};
+    size_t below_next_ = 0;
+    const BelowAt* below_find(int64_t index) const;
+    void below_note(int64_t index, double tiles, double far);
+
+public:
+    // A pair of steps that was never rendered: notes where its second step's layers are.
+    bool below_knows(uint64_t index) const { return below_find(int64_t(index)) != nullptr; }
+    void below_link(uint64_t from, uint64_t to, const PairMotion& mo);
+
+private:
     void draw_below(const Step& a, const Step& b, const PairMotion& mo, float t, const Step& s, float f, bool from_a,
                     const uint32_t* palette, uint32_t* out, size_t stride);
     int w_ = 0, h_ = 0;           // canvas size (gutter included)

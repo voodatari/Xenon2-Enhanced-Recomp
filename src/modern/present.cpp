@@ -177,6 +177,19 @@ void Presenter::capture_zoom_pixels(Machine& m) {
     }
 }
 
+bool Presenter::zoom_on_screen(const MenuZoom& zoom, const std::vector<uint8_t>& index) {
+    int matches = 0, pixels = 0;
+    for (int y = 0; y < zoom.height; ++y)
+        for (int x = 0; x < zoom.width; ++x) {
+            const int ink = zoom.original[size_t(y) * zoom.width + x];
+            if (!ink)
+                continue;
+            ++pixels;
+            matches += index[size_t(zoom.y + y + kFrameTop) * kFrameWidth + zoom.x + x] == ink;
+        }
+    return pixels && matches * 20 >= pixels * 19;
+}
+
 const Presenter::MenuZoom* Presenter::visible_menu_zoom(const std::vector<uint8_t>& index, int preferred) const {
     const MenuZoom* visible = nullptr;
     int most_matches = 0;
@@ -501,8 +514,7 @@ void Presenter::seed_field(const MenuStarFrame& from) {
 // from the background and what disappears sinks into it over a few frames. The rows a zoom is on do not fade: its
 // pictures come and go by themselves.
 void Presenter::fade_menu_text(double tau, uint32_t* out, int width, int border, const std::vector<uint8_t>& index,
-                               const std::vector<uint32_t>& palette, const std::array<size_t, 48>& erased,
-                               size_t erased_count) {
+                               const std::vector<uint32_t>& palette, const ErasedStars& erased, size_t erased_count) {
     constexpr double kFadeFrames = 16, kZoomHold = 14;
     constexpr size_t kPixels = size_t(kFrameWidth) * kFrameHeight;
     const bool fresh = fade_level_.size() != kPixels || fade_time_ < 0 || tau < fade_time_ || tau > fade_time_ + 8;
@@ -557,11 +569,30 @@ void Presenter::fade_menu_text(double tau, uint32_t* out, int width, int border,
     }
 }
 
+Canvas Presenter::dark_stars(double tau, const std::vector<uint32_t>& palette) {
+    const int scale = scale_, centre_width = kFrameWidth * scale, height = kFrameHeight * scale;
+    const int border = menu_extensions() ? wide_px_ * scale : 0, width = centre_width + 2 * border;
+    full_.resize(size_t(width) * height * 4);
+    auto* out = reinterpret_cast<uint32_t*>(full_.data());
+    for (int y = 0; y < kFrameHeight; ++y)
+        std::fill_n(out + size_t(y * scale) * width, size_t(width) * scale, menu_pixel(palette, y, 0));
+    static const std::vector<uint8_t> blank(size_t(kFrameWidth) * kFrameHeight, 0);
+    draw_hd_stars(tau, out, width, border, centre_width, false, blank, palette, ErasedStars{}, 0);
+    ++menu_star_frames_;
+    return {full_.data(), width, height, scale};
+}
+
 Canvas Presenter::menu_stars(double tau, const std::vector<uint8_t>& front) {
-    if (!menu_stars_active() || !video_ || !video_->index_capture() ||
-        (wide_px_ && eff_.extension == SceneryExtension::Off)) {
+    if (!menu_stars_active() || !video_ || (wide_px_ && eff_.extension == SceneryExtension::Off)) {
         return {};
     }
+    // Between two modules, and while it builds a level, the game has the screen black or nearly so for a few frames.
+    if (eff_.starfield && !stars_palette_.empty() && tau >= stars_seen_ - 8 && tau <= stars_seen_ + 40 &&
+        std::all_of(front.begin(), front.end(),
+                    [i = size_t(0)](uint8_t v) mutable { return i++ % 4 == 3 || v < 0x50; }))
+        return dark_stars(tau, stars_palette_);
+    if (!video_->index_capture())
+        return {};
     const auto& index = video_->front_index();
     const auto& palette = video_->front_palettes();
     if (index.size() != kFrameWidth * kFrameHeight || palette.size() != kFrameHeight * Video::kIndexColours) {
@@ -620,27 +651,79 @@ Canvas Presenter::menu_stars(double tau, const std::vector<uint8_t>& front) {
             std::copy_n(row, width, row + j * width);
     }
 
-    // Only the original plotted stars are removed from the centred picture.
-    std::array<size_t, 48> erased{};
+    // Only the original plotted stars are removed from the centred picture. They are those of the redraw that is on
+    // the screen, which after a slow one is older than the pair; a dot left over from any other goes too, if it is
+    // alone (a letter's pixel has neighbours).
+    ErasedStars erased{};
     size_t erased_count = 0;
-    for (const auto& star : b.stars) {
-        const size_t p = size_t(star.y) * kFrameWidth + star.x;
-        if (!star.colour || index[p] != star.colour)
-            continue;
+    auto erase = [&](const MenuStar& star, size_t p) {
         erased[erased_count++] = p;
         for (int dy = 0; dy < scale; ++dy)
             std::fill_n(out + size_t(star.y * scale + dy) * width + border + star.x * scale, scale,
                         palette_pixel(star.y, 0));
+    };
+    auto there = [&](const MenuStar& star) {
+        return star.colour && index[size_t(star.y) * kFrameWidth + star.x] == star.colour;
+    };
+    const MenuStarFrame* shown = &b;
+    auto shown_hits = std::count_if(b.stars.begin(), b.stars.end(), there);
+    for (const auto& f : menu_frames_)
+        if (f.valid)
+            if (const auto hits = std::count_if(f.stars.begin(), f.stars.end(), there); hits > shown_hits) {
+                shown = &f;
+                shown_hits = hits;
+            }
+    for (const auto& star : shown->stars)
+        if (there(star))
+            erase(star, size_t(star.y) * kFrameWidth + star.x);
+    for (const auto& f : menu_frames_) {
+        if (!f.valid || &f == shown)
+            continue;
+        for (const auto& star : f.stars) {
+            if (!there(star) || star.x < 1 || star.x > kFrameWidth - 2 || star.y < 1 || star.y > kFrameHeight - 2)
+                continue;
+            const size_t p = size_t(star.y) * kFrameWidth + star.x;
+            if (erased_count == erased.size() ||
+                std::find(erased.begin(), erased.begin() + std::ptrdiff_t(erased_count), p) !=
+                    erased.begin() + std::ptrdiff_t(erased_count))
+                continue;
+            bool alone = true;
+            for (int dy = -1; dy <= 1 && alone; ++dy)
+                for (int dx = -1; dx <= 1 && alone; ++dx)
+                    alone = (!dx && !dy) || !index[size_t(int(p) + dy * kFrameWidth + dx)];
+            if (alone)
+                erase(star, p);
+        }
     }
     const auto erased_end = erased.begin() + erased_count;
+    // With most of the game's stars on the screen the palette is the scene's own; while the screen is being cleared
+    // it is already going, and the starfield keeps the last one.
+    const bool whole = erased_count >= 24 || stars_palette_.empty() || tau > stars_seen_ + 40;
+    if (eff_.starfield && erased_count >= 24) {
+        stars_seen_ = tau;
+        stars_palette_ = palette;
+    }
     if (eff_.text_fade)
         fade_menu_text(tau, out, width, border, index, palette, erased, erased_count);
     bool zoomed = draw_menu_zoom(visible, tau - 5.0, out, width, border, index, palette);
-    if (eff_.zoom != ZoomMode::Original)
+    if (eff_.zoom != ZoomMode::Original) {
+        // A picture can still be on the screen, half way, when the game has moved on to zooming another: fire during
+        // a line's zoom sends the logo away at once.
+        const MenuZoomImage* also = nullptr;
+        for (const auto& f : menu_frames_) {
+            const MenuZoom& other = f.zoom;
+            if (!f.valid || !other.image || !other.step || other.step >= 16 || other.image.get() == also ||
+                (visible && other.image == visible->image) || !zoom_on_screen(other, index))
+                continue;
+            also = other.image.get();
+            zoomed |= draw_menu_zoom(&other, tau - 5.0, out, width, border, index, palette);
+        }
         finish_menu_zooms(visible, tau - 5.0, out, width, border, index, palette, zoomed);
+    }
 
     if (eff_.starfield) {
-        draw_hd_stars(tau, out, width, border, centre_width, zoomed, index, palette, erased, erased_count);
+        draw_hd_stars(tau, out, width, border, centre_width, zoomed, index, whole ? palette : stars_palette_, erased,
+                      erased_count);
         ++menu_star_frames_;
         return {full_.data(), width, height, scale};
     }
@@ -739,7 +822,7 @@ double Presenter::hd_exit(const HdStar& star) const {
 
 void Presenter::draw_hd_stars(double tau, uint32_t* out, int width, int border, int centre_width, bool zoomed,
                               const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette,
-                              const std::array<size_t, 48>& erased, size_t erased_count) {
+                              const ErasedStars& erased, size_t erased_count) {
     const int scale = scale_, height = kFrameHeight * scale;
     if (hd_time_ < 0 || tau < hd_time_ - 8 ||
         tau > hd_time_ + 50) { // a scene begins (or the clock jumps): the field fills at once
@@ -917,6 +1000,8 @@ void Presenter::reset() {
     pending_zoom_ = {};
     zoom_image_.reset();
     zoom_runs_ = {};
+    stars_seen_ = -1;
+    stars_palette_.clear();
 }
 
 void Presenter::observe(const Machine& m, const std::vector<uint8_t>& front) {

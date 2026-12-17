@@ -59,6 +59,9 @@ struct Canvas {
     int w = 0, h = 0, scale = 1;
 };
 
+// Where the game's own stars are in a picture: those of every recorded redraw, at most.
+using ErasedStars = std::array<size_t, 240>;
+
 class Presenter {
 public:
     // The game build whose drawing routines and variables the capture watches (modern/layout.h); set before
@@ -164,7 +167,7 @@ private:
     double hd_exit(const HdStar& star) const;
     void draw_hd_stars(double tau, uint32_t* out, int width, int border, int centre_width, bool zoomed,
                        const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette,
-                       const std::array<size_t, 48>& erased, size_t erased_count);
+                       const ErasedStars& erased, size_t erased_count);
     std::array<HdStar, kHdStars> hd_field_{};
     double hd_time_ = -1;
     std::vector<uint8_t> hd_mask_;
@@ -198,13 +201,17 @@ private:
     bool menu_extensions() const { return wide_px_ > 0 && eff_.extension != SceneryExtension::Off; }
     Canvas menu_stars(double tau, const std::vector<uint8_t>& front);
     void fade_menu_text(double tau, uint32_t* out, int width, int border, const std::vector<uint8_t>& index,
-                        const std::vector<uint32_t>& palette, const std::array<size_t, 48>& erased,
-                        size_t erased_count);
+                        const std::vector<uint32_t>& palette, const ErasedStars& erased, size_t erased_count);
     std::vector<float> fade_level_;     // per pixel of the frame: how much of its text is shown
     std::vector<uint32_t> fade_colour_; // and the colour it had while the game showed it
     double fade_time_ = -1;
     std::array<double, kFrameHeight> fade_hold_{}; // per row: no fading until then, a zoom is on it
     std::array<MenuStarFrame, 5> menu_frames_{};
+    static bool zoom_on_screen(const MenuZoom& zoom, const std::vector<uint8_t>& index);
+    // The starfield goes on through the few black frames the game shows while it changes module.
+    double stars_seen_ = -1;
+    std::vector<uint32_t> stars_palette_;
+    Canvas dark_stars(double tau, const std::vector<uint32_t>& palette);
     MenuStarFrame drawing_menu_{};
     MenuZoom pending_zoom_;
     std::shared_ptr<const MenuZoomImage> zoom_image_;
