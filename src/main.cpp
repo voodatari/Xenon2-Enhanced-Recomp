@@ -885,6 +885,15 @@ int run(Session& s) {
         return now;
     };
 
+    // After a present without low latency: the real vertical blank paces the presents, as with low latency, and the
+    // program's own clock only where the display cannot be waited for.
+    auto after_present = [&](uint64_t refresh) {
+        const bool vblank = s.display->vsync() && s.display->wait_vblank();
+        const uint64_t now = vblank ? SDL_GetTicksNS() : finish_refresh(refresh);
+        present_grid.presented(now, vblank);
+        return now;
+    };
+
     uint64_t modern_host_frame = 0;
     bool intro_fire_held = true; // until the first frame says otherwise
     // The press that skipped the intro is not the game's: still down when the game starts, it would skip the credits.
@@ -1310,7 +1319,8 @@ int run(Session& s) {
                     const uint64_t handed_at = SDL_GetTicksNS();
                     // A present with vsync does not wait for the refresh by itself, and a clock drifts against it,
                     // which shows as a picture repeated now and then: the real vertical blank paces the pictures.
-                    now = s.display->wait_vblank() ? SDL_GetTicksNS() : finish_refresh(slot_at);
+                    const bool vblank = s.display->wait_vblank();
+                    now = vblank ? SDL_GetTicksNS() : finish_refresh(slot_at);
                     hold.lock();
                     away = false;
                     if (watch.last_vblank) {
@@ -1328,7 +1338,7 @@ int run(Session& s) {
                     watch.last_vblank = now;
                     watch.game_ns = 0;
                     delay.presented(now, present_grid.period());
-                    present_grid.presented(now);
+                    present_grid.presented(now, vblank);
                     slot_pending = false;
                     continue;
                 }
@@ -1354,8 +1364,7 @@ int run(Session& s) {
                     const double tau = std::max(last_tau_g, double(m.frame) + acc_ns / frame_ns - lag);
                     last_tau_g = tau;
                     show(s.presenter.at(tau, s.video.front()));
-                    now = finish_refresh(at);
-                    present_grid.presented(now);
+                    now = after_present(at);
                     if (!vclock_init) {
                         vclock_init = true;
                         vclock_ns = vclock_prev = double(now);
@@ -1395,8 +1404,7 @@ int run(Session& s) {
                         SDL_DelayNS(at - now - 1'000'000);
                     const double tau = present_clock.tau(at);
                     show(s.presenter.at(tau, s.video.front()));
-                    now = finish_refresh(at);
-                    present_grid.presented(now);
+                    now = after_present(at);
                 }
                 if (s.audio_out.is_open()) {
                     // The audio device is the master clock: run a frame whenever its queue falls below the target. If

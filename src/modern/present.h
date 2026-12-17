@@ -307,9 +307,11 @@ public:
     double period() const { return period_; }
     // Display time of the next present: the first refresh after now that no earlier present was given.
     uint64_t next(uint64_t now_ns);
-    // The present for the last next() returned at now_ns after waiting for vsync: keeps the grid locked to it
-    // and measures the real refresh period (the median interval between such presents).
-    void presented(uint64_t now_ns);
+    // The present for the last next() returned at now_ns: keeps the grid locked to it. vblank: now_ns is a real
+    // vertical blank of the display, so the intervals measure the refresh period (the median interval). Otherwise
+    // now_ns is the end of the program's own wait, which says nothing about the display: a period measured from it
+    // confirmed itself, and a wrong one (16.9 ms after a few slow refreshes, against 16.67) lost a refresh a second.
+    void presented(uint64_t now_ns, bool vblank);
     uint32_t resyncs() const { return resyncs_; }
 
 private:

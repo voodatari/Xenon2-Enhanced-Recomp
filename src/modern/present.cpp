@@ -1414,10 +1414,12 @@ void VsyncTimeline::set_mode_period(double period_ns) {
         period_ = mode_;
 }
 
-void VsyncTimeline::presented(uint64_t now_ns) {
+void VsyncTimeline::presented(uint64_t now_ns, bool vblank) {
     if (!init_)
         return;
-    if (last_) {
+    if (!vblank)
+        intervals_.clear();
+    else if (last_) {
         intervals_.push_back(double(now_ns - last_));
         if (intervals_.size() == 32) {
             // Missed refreshes give multiples of the period, so the median is the period while most presents
