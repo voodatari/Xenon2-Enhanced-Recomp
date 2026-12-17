@@ -57,7 +57,7 @@
     },
     {
       "id": "soundtrack",
-      "label": "Extra: Megablast by Bomb the Bass, MP3 (optional). It is recognised, trimmed and lined up with the game by itself",
+      "label": "Extra: Megablast by Bomb the Bass, MP3 (optional). The game recognises the song by itself, times the intro to it and loops it at the right points",
       "role": "dlc",
       "optional": true,
       "formats": [
@@ -260,6 +260,29 @@
           }
         }
       ]
+    },
+    {
+      "id": "music",
+      "label": "Soundtrack (Megablast)",
+      "group": "General",
+      "defaults": {
+        "music": "auto"
+      },
+      "choices": [
+        {
+          "label": "Automatic (Megablast if added)",
+          "set": {
+            "music": "auto"
+          }
+        },
+        {
+          "label": "Amiga (tracker music)",
+          "set": {
+            "music": "amiga"
+          }
+        }
+      ],
+      "help": "Automatic: once the Megablast MP3 is added as the Extra, the game recognises the song, lines it up, times the intro to it and loops it at the right points. Without it, the Amiga music. Amiga: always the Amiga music."
     },
     {
       "id": "fullscreen",
@@ -780,29 +803,6 @@
         "step": 5,
         "format": "%.0f"
       }
-    },
-    {
-      "id": "music",
-      "label": "Soundtrack",
-      "group": "Sound",
-      "defaults": {
-        "music": "auto"
-      },
-      "choices": [
-        {
-          "label": "Automatic (MP3 if added)",
-          "set": {
-            "music": "auto"
-          }
-        },
-        {
-          "label": "Amiga (tracker music)",
-          "set": {
-            "music": "amiga"
-          }
-        }
-      ],
-      "help": "Automatic plays the Megablast MP3 (the Extra) and times the intro to it as soon as it is added; until then it plays the Amiga music with the intro at its own speed. Amiga always plays the Amiga music."
     },
     {
       "id": "audio_latency",
