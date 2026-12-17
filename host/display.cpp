@@ -243,6 +243,12 @@ bool SdlDisplay::set_gpu_wait(bool on) {
     return gpu && SDL_SetGPUAllowedFramesInFlight(gpu, on ? 1 : 2) && on;
 }
 
+bool SdlDisplay::wait_gpu() {
+    auto* gpu = static_cast<SDL_GPUDevice*>(
+        SDL_GetPointerProperty(SDL_GetRendererProperties(renderer_), SDL_PROP_RENDERER_GPU_DEVICE_POINTER, nullptr));
+    return gpu && SDL_WaitForGPUIdle(gpu);
+}
+
 void SdlDisplay::present_text(const std::vector<TextLine>& lines) {
     int ow = 0, oh = 0;
     SDL_GetRenderOutputSize(renderer_, &ow, &oh);

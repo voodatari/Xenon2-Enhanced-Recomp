@@ -47,6 +47,8 @@ public:
     // Vulkan frame queue depth.
     // Returns whether it is in force (false on other renderers).
     bool set_gpu_wait(bool on);
+    // Wait until the GPU has finished the pictures handed to it; false when that cannot be known.
+    bool wait_gpu();
     const char* renderer_name() const;
     // Refresh rate of the window's display, 0 if unknown.
     float refresh_hz() const;
