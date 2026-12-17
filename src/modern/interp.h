@@ -45,6 +45,7 @@ struct InterpOptions {
     bool grid = false;        // motion in whole Amiga pixels
     int wide = 0;             // surround: Amiga pixels of scenery added on each side (see render())
     SceneryExtension extension = SceneryExtension::Off;
+    bool bottom = false; // the scenery and the sprites go on behind the free parts of the status panel
 };
 
 // Which part of the picture a draw command belongs to (how it is moved).
@@ -177,6 +178,19 @@ private:
     int side_source_width() const;
     void sides(const uint32_t* pal, uint32_t* out, size_t stride, int y0, int y1);
 
+    // The scenery under the playfield: what scrolls off its bottom was on screen a moment before, so the last rows of
+    // each layer are kept by their position in the level and drawn again below, behind the status panel.
+    struct History {
+        std::vector<uint8_t> pixels; // rows of canvas pixels, 0xFF where the layer has not been seen
+        std::vector<int64_t> rows;   // which row of the level each of them holds
+    };
+    History tiles_below_, far_below_;
+    std::vector<uint8_t> scenery_; // the canvas before the first star or object
+    int64_t below_a_ = -1, below_b_ = -1;
+    double tiles_at_ = 0, far_at_ = 0, tiles_step_ = 0;
+    int far_rows_ = 0;
+    void draw_below(const Step& a, const Step& b, const PairMotion& mo, float t, const Step& s, float f, bool from_a,
+                    const uint32_t* palette, uint32_t* out, size_t stride);
     int w_ = 0, h_ = 0;           // canvas size (gutter included)
     std::vector<uint8_t> canvas_; // per canvas pixel: Layer << 4 | 4-bit colour index
     std::vector<uint8_t> expand_; // a byte's bits as masks of S bytes each, per scale

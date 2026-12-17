@@ -44,7 +44,8 @@ struct CaptureLayout {
     // then the bits set in each plane), [beam_lo, beam_hi) the code that writes the body. 0 = not mapped.
     uint32_t beam_draw, beam_masks, beam_lo, beam_hi;
 
-    // The tanks' beam, drawn the same way by level code: [enemy_beam_lo, enemy_beam_hi) writes its body. 0 = not mapped.
+    // The tanks' beam, drawn the same way by level code: [enemy_beam_lo, enemy_beam_hi) writes its body. 0 = not
+    // mapped.
     uint32_t enemy_beam_draw, enemy_beam_lo, enemy_beam_hi;
 
     bool beam_pc(uint32_t pc) const {

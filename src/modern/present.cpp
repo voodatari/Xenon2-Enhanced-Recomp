@@ -272,7 +272,8 @@ std::vector<Presenter::ZoomKey> Presenter::zoom_track(const ZoomRun& run) {
 }
 
 namespace {
-template <class Keys> ZoomPose zoom_pose_at(const Keys& track, double time) {
+template <class Keys>
+ZoomPose zoom_pose_at(const Keys& track, double time) {
     // The game's steps take between two and seven frames each; a short moving average evens out the speed.
     ZoomPose sum{0, 0, 0};
     constexpr int kSamples = 7;
@@ -330,8 +331,8 @@ bool Presenter::draw_menu_zoom(const MenuZoom* visible, double time, uint32_t* p
     for (const auto& run : zoom_runs_) {
         if (run.image == visible->image && !run.keys.empty()) {
             pose = zoom_pose_at(zoom_track(run), time);
-            const auto step15 = std::find_if(run.keys.rbegin(), run.keys.rend(),
-                                             [](const ZoomKey& key) { return key.step == 15; });
+            const auto step15 =
+                std::find_if(run.keys.rbegin(), run.keys.rend(), [](const ZoomKey& key) { return key.step == 15; });
             leaving = visible->step == 15 && step15 != run.keys.rend() &&
                       (step15 + 1 == run.keys.rend() || (step15 + 1)->step == 16);
             break;
@@ -373,7 +374,8 @@ void Presenter::finish_menu_zooms(const MenuZoom* visible, double time, uint32_t
         if (!run.image || run.keys.empty() || (visible && run.image == visible->image))
             continue;
         const auto track = zoom_track(run);
-        if (track.back().frame <= run.keys.back().frame || time >= track.back().frame + 3 || time < track.front().frame - 8)
+        if (track.back().frame <= run.keys.back().frame || time >= track.back().frame + 3 ||
+            time < track.front().frame - 8)
             continue;
         const int last = track.back().step;
         if (last == 16) {
@@ -495,6 +497,66 @@ void Presenter::seed_field(const MenuStarFrame& from) {
     }
 }
 
+// The game puts most texts of its menus on the screen, and takes them off, between two frames. Here what appears rises
+// from the background and what disappears sinks into it over a few frames. The rows a zoom is on do not fade: its
+// pictures come and go by themselves.
+void Presenter::fade_menu_text(double tau, uint32_t* out, int width, int border, const std::vector<uint8_t>& index,
+                               const std::vector<uint32_t>& palette, const std::array<size_t, 48>& erased,
+                               size_t erased_count) {
+    constexpr double kFadeFrames = 10, kZoomHold = 14;
+    constexpr size_t kPixels = size_t(kFrameWidth) * kFrameHeight;
+    const bool fresh = fade_level_.size() != kPixels || fade_time_ < 0 || tau < fade_time_ || tau > fade_time_ + 8;
+    fade_level_.resize(kPixels);
+    fade_colour_.resize(kPixels);
+    if (fresh)
+        fade_hold_.fill(-1);
+    for (const auto& f : menu_frames_) {
+        if (!f.valid || !f.zoom.image || !f.zoom.step || std::abs(tau - f.frame) > kZoomHold)
+            continue;
+        const int top = std::max(0, f.zoom.y + kFrameTop - 2);
+        const int bottom = std::min(kFrameHeight, f.zoom.y + kFrameTop + f.zoom.height + 2);
+        for (int y = top; y < bottom; ++y)
+            fade_hold_[size_t(y)] = std::max(fade_hold_[size_t(y)], f.frame + kZoomHold);
+    }
+    const float step = fresh ? 0.0f : float((tau - fade_time_) / kFadeFrames);
+    fade_time_ = tau;
+    std::array<uint8_t, kPixels> star{};
+    for (size_t i = 0; i < erased_count; ++i)
+        star[erased[i]] = 1;
+    const int scale = scale_;
+    auto lit = [&](size_t p) { return index[p] && !star[p]; };
+    for (int y = 0; y < kFrameHeight; ++y) {
+        const uint32_t background = menu_pixel(palette, y, 0);
+        const bool snap = fresh || tau < fade_hold_[size_t(y)];
+        for (int x = 0; x < kFrameWidth; ++x) {
+            const size_t p = size_t(y) * kFrameWidth + size_t(x);
+            // A lone dot is a star, not text.
+            const bool on =
+                lit(p) && ((x > 0 && lit(p - 1)) || (x + 1 < kFrameWidth && lit(p + 1)) ||
+                           (y > 0 && lit(p - kFrameWidth)) || (y + 1 < kFrameHeight && lit(p + kFrameWidth)));
+            float& level = fade_level_[p];
+            uint32_t* at = out + size_t(y * scale) * size_t(width) + size_t(border + x * scale);
+            uint32_t colour;
+            if (on) {
+                fade_colour_[p] = *at;
+                level = snap ? 1.0f : std::min(1.0f, level + step);
+                if (level >= 1.0f)
+                    continue;
+                colour = blend_linear(background, *at, level);
+            } else {
+                if (level <= 0.0f)
+                    continue;
+                level = snap ? 0.0f : std::max(0.0f, level - step);
+                if (level <= 0.0f || lit(p))
+                    continue;
+                colour = blend_linear(background, fade_colour_[p], level);
+            }
+            for (int sy = 0; sy < scale; ++sy)
+                std::fill_n(at + size_t(sy) * size_t(width), scale, colour);
+        }
+    }
+}
+
 Canvas Presenter::menu_stars(double tau, const std::vector<uint8_t>& front) {
     if (!menu_stars_active() || !video_ || !video_->index_capture() ||
         (wide_px_ && eff_.extension == SceneryExtension::Off)) {
@@ -571,6 +633,8 @@ Canvas Presenter::menu_stars(double tau, const std::vector<uint8_t>& front) {
                         palette_pixel(star.y, 0));
     }
     const auto erased_end = erased.begin() + erased_count;
+    if (eff_.text_fade)
+        fade_menu_text(tau, out, width, border, index, palette, erased, erased_count);
     bool zoomed = draw_menu_zoom(visible, tau - 5.0, out, width, border, index, palette);
     if (eff_.zoom != ZoomMode::Original)
         finish_menu_zooms(visible, tau - 5.0, out, width, border, index, palette, zoomed);
@@ -784,7 +848,8 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
     wide_px_ = extend ? int(std::lround((kLines * 16.0 / 9 - kFrameWidth) / 2)) : 0;
     if (interpolating() || menu_extensions())
         attach_menu_stars(m);
-    if (extend && !edge_bob_hook_ && layout_ == &kDiskLayout && m.read32(0x129A) == 0x6100FDE2) {
+    if ((extend || (eff_.bottom && eff_.interp)) && !edge_bob_hook_ && layout_ == &kDiskLayout &&
+        m.read32(0x129A) == 0x6100FDE2) {
         edge_bob_hook_ = true;
         m.add_trap(0x129A, [this](Machine& mm) {
             if (ip_)
@@ -835,6 +900,8 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
         ip_->interp.opt.wide = wide_px_;
         ip_->interp.opt.extension = extend ? eff_.extension : SceneryExtension::Off;
         ip_->capture.edge_width = extend ? wide_px_ : 0;
+        ip_->interp.opt.bottom = eff_.bottom && eff_.interp && layout_ == &kDiskLayout;
+        ip_->capture.below = ip_->interp.opt.bottom;
         ip_->interpolate = eff_.interp;
     }
 }

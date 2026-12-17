@@ -606,7 +606,7 @@ void Machine::copper_run(int beam_line, int beam_h) {
         if (ir1 == 0xFFFF && ir2 == 0xFFFE) {
             cop_stopped_ = true;
             return;
-        }                 // end of list
+        } // end of list
         if (!(ir2 & 1)) { // WAIT
             cop_skip_ = false;
             cop_waiting_ = true;

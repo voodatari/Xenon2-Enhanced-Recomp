@@ -32,7 +32,8 @@ Menu::~Menu() {
     if (controller)
         SDL_DestroyTexture(controller);
     if (image)
-        SDL_DestroyTexture(image);
+        SDL_DestroyTexture(frost);
+    SDL_DestroyTexture(image);
 }
 
 void Menu::language() {
@@ -224,6 +225,9 @@ void Menu::refresh() {
             }
             select("zoom", s.zoom, {"original", "smooth", "native"});
             toggle("font_smooth", s.font_smooth);
+            toggle("ships_on_top", s.ships_on_top);
+            toggle("text_fade", s.text_fade);
+            toggle("extend_bottom", s.extend_bottom);
             select("starfield", s.starfield, {"off", "on", "lowres"});
             break;
         case 3:
@@ -305,6 +309,7 @@ void Menu::refresh() {
             add("language", s.language == "es" ? "Español" : "English",
                 [this](int) { s.language = s.language == "es" ? "en" : "es"; });
             number("menu_opacity", s.menu_opacity, 20, 100, 5, "%");
+            toggle("menu_frosted", s.menu_frosted);
             section("section_timing");
             toggle("latency", s.low_latency);
             toggle("gpu", s.gpu_wait);
@@ -555,6 +560,108 @@ void Menu::draw_pad(SDL_Renderer* renderer, const SDL_FRect& area) {
         SDL_RenderTexture(renderer, controller, nullptr, &area);
 }
 
+// Frosted glass: a small copy of what is behind the panel, blurred and lightened, stretched back over the panel's
+// rounded shape. It is taken again a few times a second, not on every picture.
+void Menu::draw_frost(SDL_Renderer* r, const SDL_FRect& panel, float radius) {
+    constexpr int kWidth = 240, kPasses = 3, kRadius = 3;
+    constexpr uint64_t kRefreshMs = 100;
+    const int fw = kWidth, fh = std::max(1, int(std::lround(kWidth * panel.h / panel.w)));
+    const uint64_t now = SDL_GetTicks();
+    if (!frost || fw != frost_w || fh != frost_h || dirty || now - frost_at >= kRefreshMs) {
+        const SDL_Rect area{int(panel.x), int(panel.y), int(panel.w), int(panel.h)};
+        SDL_Surface* read = SDL_RenderReadPixels(r, &area);
+        if (!read)
+            return;
+        SDL_Surface* src = SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32);
+        SDL_DestroySurface(read);
+        if (!src)
+            return;
+        std::vector<float> a(size_t(fw) * size_t(fh) * 3), b(a.size());
+        for (int y = 0; y < fh; ++y) {
+            const int y0 = y * src->h / fh, y1 = std::max(y0 + 1, (y + 1) * src->h / fh);
+            for (int x = 0; x < fw; ++x) {
+                const int x0 = x * src->w / fw, x1 = std::max(x0 + 1, (x + 1) * src->w / fw);
+                int sum[3] = {}, n = 0;
+                for (int sy = y0; sy < y1; sy += 2) {
+                    const auto* p = static_cast<const Uint8*>(src->pixels) + sy * src->pitch;
+                    for (int sx = x0; sx < x1; sx += 2, ++n)
+                        for (int ch = 0; ch < 3; ++ch)
+                            sum[ch] += p[sx * 4 + ch];
+                }
+                for (int ch = 0; ch < 3; ++ch)
+                    a[(size_t(y) * fw + x) * 3 + ch] = float(sum[ch]) / float(std::max(n, 1));
+            }
+        }
+        SDL_DestroySurface(src);
+        auto blur = [&](const std::vector<float>& from, std::vector<float>& to, bool across) {
+            const int lines = across ? fh : fw, length = across ? fw : fh;
+            const int step = across ? 3 : fw * 3, line = across ? fw * 3 : 3;
+            for (int l = 0; l < lines; ++l)
+                for (int ch = 0; ch < 3; ++ch) {
+                    const float* in = from.data() + size_t(l) * line + ch;
+                    float* out = to.data() + size_t(l) * line + ch;
+                    auto at = [&](int i) { return in[size_t(std::clamp(i, 0, length - 1)) * step]; };
+                    float sum = 0;
+                    for (int i = -kRadius; i <= kRadius; ++i)
+                        sum += at(i);
+                    for (int i = 0; i < length; ++i) {
+                        out[size_t(i) * step] = sum / (2 * kRadius + 1);
+                        sum += at(i + kRadius + 1) - at(i - kRadius);
+                    }
+                }
+        };
+        for (int pass = 0; pass < kPasses; ++pass) {
+            blur(a, b, true);
+            blur(b, a, false);
+        }
+        std::vector<Uint8> px(size_t(fw) * size_t(fh) * 4);
+        for (size_t i = 0; i < size_t(fw) * size_t(fh); ++i) {
+            uint32_t grain = uint32_t(i) * 2654435761u;
+            grain = (grain ^ (grain >> 15)) * 2246822519u;
+            const float speck = float((grain >> 24) % 7) - 3.0f;
+            for (int ch = 0; ch < 3; ++ch)
+                px[i * 4 + ch] = Uint8(std::clamp(a[i * 3 + ch] * 0.92f + 22.0f + speck, 0.0f, 255.0f));
+            px[i * 4 + 3] = 255;
+        }
+        if (frost && (fw != frost_w || fh != frost_h)) {
+            SDL_DestroyTexture(frost);
+            frost = nullptr;
+        }
+        if (!frost) {
+            frost = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, fw, fh);
+            if (!frost)
+                return;
+            SDL_SetTextureScaleMode(frost, SDL_SCALEMODE_LINEAR);
+            SDL_SetTextureBlendMode(frost, SDL_BLENDMODE_NONE);
+            frost_w = fw, frost_h = fh;
+        }
+        SDL_UpdateTexture(frost, nullptr, px.data(), fw * 4);
+        frost_at = now;
+    }
+    // A fan of triangles over the rounded rectangle.
+    constexpr int kArc = 8;
+    std::vector<SDL_Vertex> points;
+    std::vector<int> indices;
+    auto add = [&](float x, float y) {
+        points.push_back({{x, y}, {1, 1, 1, 1}, {(x - panel.x) / panel.w, (y - panel.y) / panel.h}});
+    };
+    add(panel.x + panel.w / 2, panel.y + panel.h / 2);
+    const float cx[] = {panel.x + panel.w - radius, panel.x + radius, panel.x + radius, panel.x + panel.w - radius};
+    const float cy[] = {panel.y + panel.h - radius, panel.y + panel.h - radius, panel.y + radius, panel.y + radius};
+    for (int corner = 0; corner < 4; ++corner)
+        for (int i = 0; i <= kArc; ++i) {
+            const float t = (float(corner) + float(i) / kArc) * 1.5707963f;
+            add(cx[corner] + radius * std::cos(t), cy[corner] + radius * std::sin(t));
+        }
+    const int rim = int(points.size()) - 1;
+    for (int i = 0; i < rim; ++i) {
+        indices.push_back(0);
+        indices.push_back(1 + i);
+        indices.push_back(1 + (i + 1) % rim);
+    }
+    SDL_RenderGeometry(r, frost, points.data(), int(points.size()), indices.data(), int(indices.size()));
+}
+
 void Menu::draw(SDL_Renderer* r, int w, int h) {
     if (!opened || w <= 0 || h <= 0)
         return;
@@ -563,6 +670,8 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
     int logicalW = w, logicalH = h;
     SDL_GetWindowSize(SDL_GetRenderWindow(r), &logicalW, &logicalH);
     bounds = {dst.x * logicalW / w, dst.y * logicalH / h, dst.w * logicalW / w, dst.h * logicalH / h};
+    if (s.menu_frosted) // before anything of the menu is drawn: it blurs what is there
+        draw_frost(r, {std::round(dst.x) + 2 * z, std::round(dst.y) + 2 * z, dst.w - 4 * z, dst.h - 4 * z}, 23 * z);
     // Drawn at the size it is shown, so the text is as sharp as the screen.
     const int pw = std::max(1, int(std::lround(dst.w))), ph = std::max(1, int(std::lround(dst.h)));
     if (image && (pw != image_w || ph != image_h)) {
@@ -601,7 +710,8 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
             ui2d_text(u, f, txt.c_str(), x * k, y * k, color, centre);
         };
         // The panel lets the game through as much as the option says.
-        ui2d_rrect_fill_alpha(u, 2 * k, 2 * k, (W - 4) * k, (H - 4) * k, 23 * k, navy, s.menu_opacity * 255 / 100);
+        ui2d_rrect_fill_alpha(u, 2 * k, 2 * k, (W - 4) * k, (H - 4) * k, 23 * k, navy,
+                              s.menu_opacity * (s.menu_frosted ? 190 : 255) / 100);
         rrect(2, 2, W - 4, H - 4, 23, UI2D_NONE, 0x365574, 2);
         // Twin chevrons echo the ship's silhouette without depending on imported graphics.
         for (int i = 0; i < 2; ++i) {

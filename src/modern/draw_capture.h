@@ -94,12 +94,12 @@ struct EdgeBob {
     double x = 0, y = 0;
     double ax = 0, ay = 0; // the object's position: x, y without the hotspot of this animation frame
     int width = 0, height = 0;
-    bool masked = false; // the object draws tiles of its own, which hide part of it
+    bool masked = false;   // the object draws tiles of its own, which hide part of it
     double dx = 0, dy = 0; // displacement per native draw step
     unsigned continuation = 0;
     bool projectile = false, retired_at_side = false;
-    bool p2 = false;   // the second player's (drawn tinted)
-    bool cut = false;  // the game drew it clipped at a side, or not at all: its part inside is drawn here too
+    bool p2 = false;             // the second player's (drawn tinted)
+    bool cut = false;            // the game drew it clipped at a side, or not at all: its part inside is drawn here too
     std::vector<uint8_t> pixels; // 0..15 palette indices, 0xFF transparent
 };
 
@@ -156,6 +156,7 @@ public:
     // Record blit data and the finished picture (needed to re-render a step; costs ~60 KB per step).
     bool capture_data = false;
     int edge_width = 0; // original pixels of scenery extension on each side
+    bool below = false; // sprites that reach under the playfield are captured too
     void capture_edge_bob(Machine& m, bool flash = false);
     void retire_edge_shot(Machine& m, bool player);
     // Also record CPU writes outside both screen buffers (default off: they are mostly game state).

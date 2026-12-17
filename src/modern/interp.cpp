@@ -857,11 +857,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                 const int fx = int(std::floor(x)) + wx / 128, ft = int(std::floor(top)) + wt / 128,
                           fb = int(std::floor(bottom)) + wb / 128;
                 wx &= 127, wt &= 127, wb &= 127;
-                Body body{{fx, fx + (wx > 0)},
-                          {ft, ft + (wt > 0)},
-                          {fb, fb + (wb > 0)},
-                          beam->left,
-                          beam->body};
+                Body body{{fx, fx + (wx > 0)}, {ft, ft + (wt > 0)}, {fb, fb + (wb > 0)}, beam->left, beam->body};
                 const int wy = wt ? wt : wb;
                 Cmd c{false,
                       false,
@@ -965,7 +961,7 @@ void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8
 
     // The centre starts from the finished picture, including lines the moved playfield does not cover.
     std::memcpy(cv + first, base_.data() + first, count);
-    bool snapped = opt.wide <= 0 || extend;
+    bool snapped = (opt.wide <= 0 && !opt.bottom) || extend;
     for (const Cmd& c : cmds_) {
         if (!snapped && !scenery(c)) {
             snapshot(y0, y1, cv, snap); // the background before the first star or object
@@ -1040,6 +1036,11 @@ int Interpolator::side_source_width() const {
     }
 }
 void Interpolator::snapshot(int y0, int y1, const uint8_t* cv, uint8_t* snap) {
+    if (opt.bottom && cv == canvas_.data())
+        std::memcpy(scenery_.data() + size_t(y0) * size_t(w_), cv + size_t(y0) * size_t(w_),
+                    size_t(y1 - y0) * size_t(w_));
+    if (opt.wide <= 0)
+        return;
     const size_t SW = size_t(side_source_width());
     for (int Y = y0; Y < y1; ++Y) {
         const size_t row = size_t(Y) * size_t(w_);
@@ -1131,6 +1132,143 @@ void Interpolator::sides(const uint32_t* pal, uint32_t* out, size_t stride, int 
     }
 }
 
+// The lines of the status panel: the scenery that has scrolled off the playfield, darkened so the panel stays readable,
+// and the sprites that reach there, over the parts of the panel that are empty (and over its sides).
+void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo, float t, const Step& s, float f,
+                              bool from_a, const uint32_t* palette, uint32_t* out, size_t stride) {
+    constexpr int kKept = 40; // lines above the playfield's end that are remembered
+    constexpr int kPanel = kLines - kPlayfieldLines;
+    const int S = opt.scale, G = kGutterLines * S, slots = (kKept + kPanel + 24) * S;
+    auto reset = [&](History& h) {
+        h.pixels.assign(size_t(slots) * size_t(w_), 0xFF);
+        h.rows.assign(size_t(slots), INT64_MIN);
+    };
+    if (tiles_below_.pixels.size() != size_t(slots) * size_t(w_)) {
+        reset(tiles_below_);
+        reset(far_below_);
+        below_a_ = below_b_ = -1;
+    }
+    if (int64_t(a.index) != below_a_) {
+        if (int64_t(a.index) == below_b_) {
+            tiles_at_ += tiles_step_;
+            far_at_ += far_rows_;
+        } else { // another scene
+            reset(tiles_below_);
+            reset(far_below_);
+            tiles_at_ = far_at_ = 0;
+        }
+        below_a_ = int64_t(a.index);
+        below_b_ = int64_t(b.index);
+        tiles_step_ = mo.ok ? mo.fg_dy : 0;
+        far_rows_ = mo.ok ? mo.far_step : 0;
+    }
+    const float u = mo.ok ? t : 0.0f;
+    const int64_t tiles_pos = std::llround((tiles_at_ + u * tiles_step_) * S);
+    const int64_t far_pos = std::llround((far_at_ + (mo.ok ? mo.far_from + u * (mo.far_to - mo.far_from) : 0)) * S);
+    auto slot = [&](int64_t row) { return size_t((row % slots + slots) % slots); };
+    // Not the last two lines: scenery drawn between two steps can leave them uncovered.
+    for (int y = (kPlayfieldLines - kKept) * S; y < (kPlayfieldLines - 2) * S; ++y) {
+        const uint8_t* src = &scenery_[size_t(G + y) * size_t(w_)];
+        const int64_t tr = y - tiles_pos, fr = y - far_pos;
+        const size_t ts = slot(tr), fs = slot(fr);
+        uint8_t* td = &tiles_below_.pixels[ts * size_t(w_)];
+        uint8_t* fd = &far_below_.pixels[fs * size_t(w_)];
+        if (tiles_below_.rows[ts] != tr)
+            tiles_below_.rows[ts] = tr;
+        if (far_below_.rows[fs] != fr) {
+            far_below_.rows[fs] = fr;
+            std::memset(fd, 0xFF, size_t(w_));
+        }
+        for (int x = 0; x < w_; ++x) {
+            const int layer = src[x] >> 4;
+            td[x] = layer == int(Layer::Tiles) ? src[x] : 0xFF;
+            if (layer == int(Layer::Far))
+                fd[x] = src[x]; // what the tiles cover keeps what was seen there before
+        }
+    }
+
+    // The empty parts of the panel: its colour 0, as far as it is joined to the top or the sides.
+    std::array<uint8_t, size_t(kWidth) * kPanel> open{};
+    std::array<int, size_t(kWidth) * kPanel> queue;
+    int head = 0, tail = 0;
+    auto empty = [&](int x, int y) { // colour 0, or one of the blacks of the panel's own palette (its striped ends)
+        if ((out[size_t((kPlayfieldLines + y) * S) * stride + size_t(x * S)] & 0xFFFFFF) == 0)
+            return true;
+        const uint8_t* row = &s.image[size_t(kGutterLines + kPlayfieldLines + y) * kLineBytes];
+        for (int p = 0; p < kPlanes; ++p)
+            if (row[p * kRowBytes + x / 8] & (0x80 >> (x & 7)))
+                return false;
+        return true;
+    };
+    auto visit = [&](int x, int y) {
+        if (x < 0 || x >= kWidth || y < 0 || y >= kPanel || open[size_t(y * kWidth + x)] || !empty(x, y))
+            return;
+        open[size_t(y * kWidth + x)] = 1;
+        queue[size_t(tail++)] = y * kWidth + x;
+    };
+    for (int x = 0; x < kWidth; ++x)
+        visit(x, 0);
+    for (int y = 0; y < kPanel; ++y) {
+        visit(0, y);
+        visit(kWidth - 1, y);
+    }
+    while (head < tail) {
+        const int p = queue[size_t(head++)], x = p % kWidth, y = p / kWidth;
+        visit(x - 1, y);
+        visit(x + 1, y);
+        visit(x, y - 1);
+        visit(x, y + 1);
+    }
+
+    const bool extend = opt.wide > 0 && opt.extension != SceneryExtension::Off;
+    const int border = extend ? opt.wide * S : 0;
+    auto shade = [](uint32_t c) {
+        return 0xFF000000u | ((c & 255) * 5 / 8) | (((c >> 8) & 255) * 5 / 8) << 8 | (((c >> 16) & 255) * 5 / 8) << 16;
+    };
+    for (int y = kPlayfieldLines * S; y < kLines * S; ++y) {
+        const int64_t tr = y - tiles_pos, fr = y - far_pos;
+        const size_t ts = slot(tr), fs = slot(fr);
+        const uint8_t* td = tiles_below_.rows[ts] == tr ? &tiles_below_.pixels[ts * size_t(w_)] : nullptr;
+        const uint8_t* fd = far_below_.rows[fs] == fr ? &far_below_.pixels[fs * size_t(w_)] : nullptr;
+        uint32_t* dst = out + size_t(y) * stride;
+        for (int x = -border; x < w_ + border; ++x) {
+            int c = x;
+            if (x < 0 || x >= w_) {
+                const int distance = std::min(x < 0 ? -1 - x : x - w_, w_ - 1);
+                c = opt.extension == SceneryExtension::Repeat ? (x < 0 ? 0 : w_ - 1)
+                    : x < 0                                   ? distance
+                                                              : w_ - 1 - distance;
+            } else if (!open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)]) {
+                continue;
+            }
+            uint8_t v = td ? td[c] : 0xFF;
+            if (v == 0xFF)
+                v = fd ? fd[c] : 0xFF;
+            dst[x] = v == 0xFF ? 0xFF000000u : shade(palette[v]);
+        }
+    }
+
+    for (const auto& bob : s.edge_bobs) {
+        if (bob.retired_at_side)
+            continue;
+        const auto [x_pos, y_pos] = bob_place(bob, from_a ? b : a, mo, f, from_a);
+        const int left = int(std::lround(x_pos * S)), top = int(std::lround(y_pos * S));
+        for (int sy = 0; sy < bob.height; ++sy) {
+            const int y0 = std::max(top + sy * S, kPlayfieldLines * S), y1 = std::min(top + (sy + 1) * S, kLines * S);
+            for (int y = y0; y < y1; ++y)
+                for (int sx = 0; sx < bob.width; ++sx) {
+                    const int ink = bob.pixels[size_t(sy) * bob.width + sx];
+                    if (ink >= 16)
+                        continue;
+                    const uint32_t colour = palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink];
+                    for (int x = std::max(left + sx * S, -border); x < std::min(left + (sx + 1) * S, w_ + border); ++x)
+                        if (x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)])
+                            out[size_t(y) * stride + x] = colour;
+                }
+        }
+    }
+}
+
 std::array<double, 2> Interpolator::bob_place(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion,
                                               float fraction, bool from_a) const {
     double x = bob.x, y = bob.y;
@@ -1200,9 +1338,9 @@ void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const 
     const int scale = opt.scale, border = opt.wide * scale;
     for (const auto& bob : step.edge_bobs) {
         const auto [x_pos, y_pos] = bob_place(bob, adjacent, motion, fraction, from_a);
-        const bool whole = !bob.retired_at_side &&
-                           (bob.cut || (!bob.continuation &&
-                                        std::find(owned_.begin(), owned_.end(), bob.object) != owned_.end()));
+        const bool whole =
+            !bob.retired_at_side &&
+            (bob.cut || (!bob.continuation && std::find(owned_.begin(), owned_.end(), bob.object) != owned_.end()));
         const int left = int(std::lround(x_pos * scale)), top = int(std::lround(y_pos * scale));
         if (!bob.retired_at_side && !whole && left >= 0 && left + bob.width * scale <= w_)
             continue;
@@ -1253,6 +1391,8 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     w_ = kWidth * S;
     h_ = (kGutterLines + kLines) * S;
     canvas_.resize(size_t(w_) * size_t(h_));
+    if (opt.bottom)
+        scenery_.resize(canvas_.size());
     if (expand_scale_ != S) { // an 8-bit mask as bytes of 0xFF, each of its bits S wide
         expand_.assign(256 * size_t(8 * S), 0);
         for (int v = 0; v < 256; ++v)
@@ -1271,7 +1411,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     find_owned(s, *other_, mo, f, from_a);
     if (mo.ok)
         build(s, mo, f, from_a, ship);
-    else if (opt.wide > 0)
+    else if (opt.wide > 0 || opt.bottom)
         build(s, PairMotion{}, 0.0f, true);
     two_passes_ = std::any_of(cmds_.begin(), cmds_.end(), [](const Cmd& c) { return c.fx || c.fy; });
     weights_.resize(canvas_.size());
@@ -1321,6 +1461,8 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     else
         pool_->run(bands, job);
     draw_edge_bobs(s, from_a ? b : a, mo, f, from_a, pal, out, stride);
+    if (opt.bottom)
+        draw_below(a, b, mo, t, s, f, from_a, pal, out, stride);
 }
 
 void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, float t, std::vector<uint8_t>& rgba) {

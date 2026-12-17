@@ -55,6 +55,10 @@ private:
     SDL_Texture* image = nullptr;
     int image_w = 0, image_h = 0;
     SDL_FRect bounds{};
+    SDL_Texture* frost = nullptr; // what is behind the panel, blurred
+    int frost_w = 0, frost_h = 0;
+    uint64_t frost_at = 0;
+    void draw_frost(SDL_Renderer* r, const SDL_FRect& panel, float radius);
     std::map<std::string, std::string> strings;
 
     void draw_pad(SDL_Renderer* r, const SDL_FRect& area);

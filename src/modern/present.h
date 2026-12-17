@@ -42,9 +42,12 @@ struct PresentOptions {
     SceneryExtension extension = SceneryExtension::Off;
     bool font_smooth = true; // the menu font's gradient in steps of one pixel (modernised menu scenes only)
     bool starfield =
-        true;          // the host's own, denser starfield with streaks in the menu scenes (the game's stars when off)
+        true; // the host's own, denser starfield with streaks in the menu scenes (the game's stars when off)
     bool starfield_lowres = false; // ... drawn in whole Amiga pixels
-    bool grid = false; // experimental: interpolated motion in whole Amiga pixels
+    bool grid = false;             // experimental: interpolated motion in whole Amiga pixels
+    bool bottom = false;           // the scroll goes on behind the status panel (needs interp)
+    bool text_fade = false;        // texts of the menu scenes fade in and out instead of popping
+    bool ships_on_top = false;     // the ships and their accessories are drawn above the enemies (TwoPlayer)
     int render_threads = 0; // bands of one picture drawn in parallel (0: one per core, at most 8); the picture is the
                             // same for any number
 };
@@ -100,7 +103,8 @@ public:
     // step picture for tau, else faithful(front). With the surround it is (kFrameWidth + 2 wide()) * scale
     // wide; without interpolation its centre is the faithful frame exactly.
     Canvas at(double tau, const std::vector<uint8_t>& front, ShipInput ship = {});
-    // After each emulated frame of the game, with the frame it produced: the shop's pictures, which at() blends in time.
+    // After each emulated frame of the game, with the frame it produced: the shop's pictures, which at() blends in
+    // time.
     void observe(const Machine& m, const std::vector<uint8_t>& front);
     // The video model whose front frame `at()` is given (its indexed frame feeds the menu starfield and zoom); null:
     // none. The caller turns on Video::set_index_capture. `in_game` (the game has ships) allows the status panel.
@@ -192,6 +196,13 @@ private:
                         const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette);
     bool menu_extensions() const { return wide_px_ > 0 && eff_.extension != SceneryExtension::Off; }
     Canvas menu_stars(double tau, const std::vector<uint8_t>& front);
+    void fade_menu_text(double tau, uint32_t* out, int width, int border, const std::vector<uint8_t>& index,
+                        const std::vector<uint32_t>& palette, const std::array<size_t, 48>& erased,
+                        size_t erased_count);
+    std::vector<float> fade_level_;     // per pixel of the frame: how much of its text is shown
+    std::vector<uint32_t> fade_colour_; // and the colour it had while the game showed it
+    double fade_time_ = -1;
+    std::array<double, kFrameHeight> fade_hold_{}; // per row: no fading until then, a zoom is on it
     std::array<MenuStarFrame, 5> menu_frames_{};
     MenuStarFrame drawing_menu_{};
     MenuZoom pending_zoom_;
@@ -213,9 +224,9 @@ private:
         std::array<int8_t, 20> cell{}; // $56AC2: per cell, -9..-1 = its shutter is 27..3 lines high
     };
     struct ShopPicture {
-        double time;               // the frame it was first on display
+        double time; // the frame it was first on display
         std::vector<uint8_t> rgba;
-        uint32_t buffer;           // the screen buffer it was drawn in
+        uint32_t buffer; // the screen buffer it was drawn in
         ShopMotion motion;
     };
     std::vector<ShopPicture> shop_;

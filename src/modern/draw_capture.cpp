@@ -364,9 +364,8 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
     }
     for (EdgeBob& bob : cur_.edge_bobs) {
         // An object with tiles of its own hides the part of it that is behind them: that stays as the game drew it.
-        const bool masked = std::any_of(cur_.blits.begin(), cur_.blits.end(), [&](const BlitCmd& b) {
-            return b.obj == bob.object && layout->tile_pc(b.pc);
-        });
+        const bool masked = std::any_of(cur_.blits.begin(), cur_.blits.end(),
+                                        [&](const BlitCmd& b) { return b.obj == bob.object && layout->tile_pc(b.pc); });
         bob.masked = masked;
         bob.cut = !masked && (bob.x < 0 || bob.x + bob.width > kWidth);
     }
@@ -464,8 +463,8 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
         continued.cut = !continued.masked;
         // Kept until a whole step beyond the border: the picture is still on its way out of it before that.
         if (continued.x + continued.width <= -edge_width - std::abs(continued.dx) ||
-            continued.x >= kWidth + edge_width + std::abs(continued.dx) ||
-            continued.y >= kPlayfieldLines || continued.y + continued.height <= 0)
+            continued.x >= kWidth + edge_width + std::abs(continued.dx) || continued.y >= kPlayfieldLines ||
+            continued.y + continued.height <= 0)
             continue;
         ++continued.continuation;
         cur_.edge_bobs.push_back(std::move(continued));
@@ -475,7 +474,7 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
 void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
     // At $129A the cookie-cut blitter has the complete sprite and anchor.
     // Capture before $107E has a chance to clip the sprite or reject it.
-    if (!edge_width)
+    if (!edge_width && !below)
         return;
     // The first four lists: the player's ship and what is mounted on it, then enemies and shots.
     uint32_t object = 0;
@@ -522,8 +521,10 @@ EdgeBob* DrawCapture::capture_edge_bob(const Machine& m, uint32_t gfx, double an
     const double x = anchor_x - int16_t(word(gfx));
     const double y = anchor_y - int16_t(word(gfx + 2));
     constexpr int motion_margin = 24;
-    if ((x >= motion_margin && x + width <= kWidth - motion_margin) || x >= kWidth + edge_width + motion_margin ||
-        x + width <= -edge_width - motion_margin || y >= kPlayfieldLines || y + height <= 0)
+    const bool at_bottom = below && y + height > kPlayfieldLines - motion_margin && y < kLines + motion_margin;
+    if (((x >= motion_margin && x + width <= kWidth - motion_margin) && !at_bottom) ||
+        x >= kWidth + edge_width + motion_margin || x + width <= -edge_width - motion_margin ||
+        (y >= kPlayfieldLines && !at_bottom) || y + height <= 0)
         return nullptr;
     // The header stores visible width. All five planes are padded to whole
     // Amiga words, including the 5-pixel shots and narrow enemy sprites.

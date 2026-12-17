@@ -131,7 +131,8 @@ struct KmtWait {
 struct KmtClose {
     unsigned adapter;
 };
-template <class T> long kmt(const char* name, T* arg) {
+template <class T>
+long kmt(const char* name, T* arg) {
     using Fn = long(APIENTRY*)(T*);
     static HMODULE gdi = LoadLibraryW(L"gdi32.dll");
     const auto fn = gdi ? reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(gdi, name))) : nullptr;

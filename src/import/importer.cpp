@@ -2552,22 +2552,4 @@ int diagnose_cli(const std::vector<std::string>& all_paths) {
     return unreadable ? 2 : 0;
 }
 
-std::string fallback_pref_path() {
-#if defined(_WIN32)
-    if (const char* a = std::getenv("APPDATA"))
-        return std::string(a) + "\\xenon2-recomp\\x2recomp\\";
-    return "";
-#else
-    const char* app = "xenon2-recomp/x2recomp/";
-    const char* home = std::getenv("HOME");
-#if defined(__APPLE__)
-    return home && *home ? std::string(home) + "/Library/Application Support/" + app : "";
-#else
-    if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x)
-        return std::string(x) + "/" + app;
-    return home && *home ? std::string(home) + "/.local/share/" + app : "";
-#endif
-#endif
-}
-
 } // namespace x2::import

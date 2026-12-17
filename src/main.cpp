@@ -62,26 +62,21 @@ constexpr int kGameCredits = 3, kMaxCredits = 9;
 // (the game loader it would run next).
 constexpr uint32_t kIntroSp = 0x64E52, kIntroExit = 0x64194;
 
-// The per-user data directory, ending in a separator ("" if there is none).
 x2::modern::ZoomMode zoom_mode(const std::string& name) {
     return name == "original" ? x2::modern::ZoomMode::Original
            : name == "native" ? x2::modern::ZoomMode::Native
                               : x2::modern::ZoomMode::Smooth;
 }
 
+// Where everything the program writes goes, ending in a separator: the program is portable, so without --data-dir or
+// RecompLauncher it is recompdata next to it (the folder the launcher uses too). Nothing is kept per user.
 std::string user_data_dir(const Options& o) {
     if (!o.data_dir.empty())
         return o.data_dir + "/";
     if (const char* root = SDL_getenv("RECOMPLAUNCHER_DATA"); root && *root)
         return std::string(root) + "/";
-    if (const char* base = SDL_GetBasePath(); base && fs::exists(std::string(base) + "portable.txt"))
-        return std::string(base) + "recompdata/";
-    if (char* pref = SDL_GetPrefPath("VooD", "Xenon2-Astra")) {
-        std::string d = pref;
-        SDL_free(pref);
-        return d;
-    }
-    return x2::import::fallback_pref_path();
+    const char* base = SDL_GetBasePath();
+    return std::string(base ? base : "") + "recompdata/";
 }
 
 // The music folders, the later ones over the earlier: next to the program, then the player's.
@@ -89,12 +84,6 @@ std::vector<std::string> music_dirs(const Options& o) {
     std::vector<std::string> dirs;
     if (const char* base = SDL_GetBasePath())
         dirs.push_back(std::string(base) + "music");
-    if (o.data_dir.empty() && SDL_getenv("RECOMPLAUNCHER_DATA")) {
-        if (char* shared = SDL_GetPrefPath("VooD", "Xenon2-Astra")) {
-            dirs.push_back(std::string(shared) + "music");
-            SDL_free(shared);
-        }
-    }
     if (const std::string data = user_data_dir(o); !data.empty())
         dirs.push_back(data + "music");
     return dirs;
@@ -331,10 +320,11 @@ struct Session {
         }
         if (window())
             install_late_input();
-        // A bug of the game: a weapon that is sold or replaced is left with the "draw nothing" routine ($3130) where its
-        // link to another record was, and both removal routines clear the word behind that link ($5C74, $5CD6). When the
-        // objects are cleared before the record has gone (leaving the shop for the next level), that word is the
-        // routine's RTS: the 68000 then runs on into other code, and here there is no translation of what it has become.
+        // A bug of the game: a weapon that is sold or replaced is left with the "draw nothing" routine ($3130) where
+        // its link to another record was, and both removal routines clear the word behind that link ($5C74, $5CD6).
+        // When the objects are cleared before the record has gone (leaving the shop for the next level), that word is
+        // the routine's RTS: the 68000 then runs on into other code, and here there is no translation of what it has
+        // become.
         if (build.canonical_layout)
             for (const uint32_t at : {0x5C74u, 0x5CD6u})
                 m.add_trap(at, [at](x2::Machine& mm) {
@@ -451,6 +441,9 @@ struct Session {
             p.zoom = zoom_mode(set.zoom);
             p.scale = set.interp_scale;
             p.font_smooth = set.font_smooth;
+            p.ships_on_top = set.ships_on_top;
+            p.text_fade = set.text_fade;
+            p.bottom = set.extend_bottom;
             p.starfield = set.starfield != "off";
             p.starfield_lowres = set.starfield == "lowres";
             p.extension = set.extend == "edge"     ? x2::modern::SceneryExtension::Repeat
@@ -459,6 +452,7 @@ struct Session {
         } else
             p = opt.present;
         presenter.configure(m, p, m.lines_per_frame(), false);
+        two.set_ships_on_top(p.ships_on_top);
         video.set_index_capture(false);
         if (window()) {
             display->set_picture_width(kW + 2 * presenter.wide());
@@ -520,7 +514,9 @@ struct Session {
         if (hooked) {
             apply_effects();
             if (before.extend != set.extend || before.interp != set.interp || before.interp_scale != set.interp_scale ||
-                before.zoom != set.zoom || before.font_smooth != set.font_smooth || before.starfield != set.starfield)
+                before.zoom != set.zoom || before.font_smooth != set.font_smooth ||
+                before.ships_on_top != set.ships_on_top || before.text_fade != set.text_fade ||
+                before.extend_bottom != set.extend_bottom || before.starfield != set.starfield)
                 configure_picture();
         }
     }
@@ -1012,9 +1008,8 @@ int run(Session& s) {
                     // to known_until() are decided. The lead grows slowly and shrinks at once; time shown never goes
                     // back.
                     double tau_show = tau;
-                    const bool playing =
-                        (m.read16(build.var_ships) != 0 || s.two.p1_out()) && !s.presenter.menu_scene_recent(m.frame) &&
-                        !s.presenter.shop_showing();
+                    const bool playing = (m.read16(build.var_ships) != 0 || s.two.p1_out()) &&
+                                         !s.presenter.menu_scene_recent(m.frame) && !s.presenter.shop_showing();
                     if (ip)
                         ip->capture.early_close = playing;
                     if (ip && playing) {

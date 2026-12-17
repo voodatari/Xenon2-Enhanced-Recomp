@@ -69,13 +69,15 @@ struct Check {
 };
 // The code the traps stand on, as the canonical disk build has it.
 constexpr Check kChecks[] = {
-    {kUpdateEntry, 0x4A50}, {kUpdateCall, 0x4E91}, {kUpdateReturn, 0x205F}, {kDrawEntry, 0x4A50}, {kDrawCall, 0x4E91},
-    {kDrawReturn, 0x205F},  {0x35E8, 0x11F8},      {0x2434, 0x4E75},        {0x5550, 0x4A78},     {0x556C, 0x4A78},
-    {0x8DBA, 0x31C0},       {0x6C9E, 0x4A38},      {0x6EF2, 0x31FC},        {0x6FE6, 0x4E75},     {0x7906, 0x6100},
-    {0x7C2C, 0x6100},       {0x791C, 0x6100},      {0x7B10, 0x6100},        {0x7B28, 0x31FC},     {0x7C26, 0x4EB9},
-    {0x9060, 0x4A38},       {0x496E, 0xB078},      {0x7800, 0x6100},        {0x7B08, 0x4A78},     {0x5D6E, 0x4A78},
-    {0x5D48, 0x2278},       {0x5F0E, 0x4278},      {0x7AE4, 0x4A38},        {0x6D22, 0x4EB9},     {0x6E48, 0x41F9},
-    {0x7874, 0x41F9},        {kNashwanStart, 0x21F8}, {kNashwanArm, 0x6100}, {kNashwanEnd, 0x2278},
+    {kUpdateEntry, 0x4A50}, {kUpdateCall, 0x4E91}, {kUpdateReturn, 0x205F}, {kDrawEntry, 0x4A50},
+    {kDrawCall, 0x4E91},    {kDrawReturn, 0x205F}, {0x35E8, 0x11F8},        {0x2434, 0x4E75},
+    {0x5550, 0x4A78},       {0x556C, 0x4A78},      {0x8DBA, 0x31C0},        {0x6C9E, 0x4A38},
+    {0x6EF2, 0x31FC},       {0x6FE6, 0x4E75},      {0x7906, 0x6100},        {0x7C2C, 0x6100},
+    {0x791C, 0x6100},       {0x7B10, 0x6100},      {0x7B28, 0x31FC},        {0x7C26, 0x4EB9},
+    {0x9060, 0x4A38},       {0x496E, 0xB078},      {0x7800, 0x6100},        {0x7B08, 0x4A78},
+    {0x5D6E, 0x4A78},       {0x5D48, 0x2278},      {0x5F0E, 0x4278},        {0x7AE4, 0x4A38},
+    {0x6D22, 0x4EB9},       {0x6E48, 0x41F9},      {0x7874, 0x41F9},        {kNashwanStart, 0x21F8},
+    {kNashwanArm, 0x6100},  {kNashwanEnd, 0x2278},
 };
 
 // The update routines of the weapon accessories that fly with a ship (the pods, side guns, satellites and their
@@ -818,23 +820,39 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
     // The shop lists what can be sold by walking the weapon list, which holds both players' weapons: only those of
     // the player who is shopping are listed. The address is in the shop's module, so the code there is checked.
     m.add_trap(0x55B10, [this](Machine& mm) {
-        if (active_ && u32(0x55B02) == 0x22780AEA && u32(0x55B10) == 0x0C510094 &&
-            belongs_to_p2(mm.areg(1)) != in_p2_)
+        if (active_ && u32(0x55B02) == 0x22780AEA && u32(0x55B10) == 0x0C510094 && belongs_to_p2(mm.areg(1)) != in_p2_)
             mm.set_pc(0x55B30);
     });
     m.add_trap(kUpdateCall, [this](Machine& mm) { on_update_call(mm); });
     m.add_trap(0x3606, [this](Machine&) {
         ships_links_.clear();
         shots_links_.clear();
+        top_links_.clear();
+        top_lists_.clear();
         if (active_ && !in_p2_ && !p1_out_ && !p2_out_)
             split_draw_planes();
+        if (on_top_ && !in_p2_)
+            draw_ships_last();
     });
-    m.add_trap(0x3616, [this](Machine&) { restore_links(ships_links_); });
-    m.add_trap(0x3626, [this](Machine&) { restore_links(shots_links_); });
+    // With the ships drawn last, every relinked list stays as it is until the last one has been drawn.
+    m.add_trap(0x3616, [this](Machine&) {
+        if (top_links_.empty())
+            restore_links(ships_links_);
+    });
+    m.add_trap(0x3626, [this](Machine&) {
+        if (top_links_.empty())
+            restore_links(shots_links_);
+    });
+    m.add_trap(0x362E, [this](Machine&) { restore_draw_links(); });
     m.add_trap(kUpdateReturn, [this](Machine& mm) { on_update_return(mm); });
     m.add_trap(kDrawCall, [this](Machine& mm) {
         const uint32_t record = mm.areg(0);
-        drawing_p2_ = active_ && list_ == 0 && belongs_to_p2(record);
+        int list = list_;
+        if (list == 4)
+            for (const auto& [moved, own] : top_lists_)
+                if (moved == record)
+                    list = own;
+        drawing_p2_ = active_ && list == 0 && belongs_to_p2(record);
         if (active_) {
             // Whatever the second player's code made and is drawn in the ships', weapons' or bullets' lists is theirs
             // and is tinted: the carriers' copies and the pick-ups are the level's.
@@ -844,7 +862,7 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
             for (const uint32_t a : kBlasts)
                 blast |= update == a;
             if (s >= 0)
-                tinted_[size_t(s)] = belongs_to_p2(record) && (list_ == 0 || list_ == 1 || list_ == 3) &&
+                tinted_[size_t(s)] = belongs_to_p2(record) && (list == 0 || list == 1 || list == 3) &&
                                      update != 0x4634 && !blast && u32(record + 0xA) != kCarrierKill;
         }
         // A ship that has just come back blinks: its ship, companions and accessories are not drawn half of the time.
@@ -905,8 +923,8 @@ void TwoPlayer::split_draw_planes() {
         return;
     // A side pod's flame is an object of the shots' list; it goes with its pod.
     for (const uint32_t r : records(kShotsEnd)) {
-        const bool flame = u16(r) == kFlame &&
-                           std::find(weapons[1].begin(), weapons[1].end(), u32(r + 0x2A)) != weapons[1].end();
+        const bool flame =
+            u16(r) == kFlame && std::find(weapons[1].begin(), weapons[1].end(), u32(r + 0x2A)) != weapons[1].end();
         (flame ? flames : shots).push_back(r);
     }
     std::vector<uint32_t> middle = weapons[1];
@@ -926,6 +944,62 @@ void TwoPlayer::split_draw_planes() {
         chain(shots_links_, kShotsEnd, shots); // before the flames' own links change
     chain(ships_links_, kShipsEnd, ships[1]);
     chain(ships_links_, kWeaponsEnd, middle);
+}
+
+void TwoPlayer::draw_ships_last() {
+    constexpr uint32_t kShipsEnd = 0xA76, kShotsEnd = 0xB9C, kLastEnd = 0xBFE, kFlame = 0x40;
+    auto records = [this](uint32_t sentinel) {
+        std::vector<uint32_t> out;
+        for (uint32_t r = u32(sentinel + 0x12); r != sentinel && u16(r) && out.size() < 160; r = u32(r + 0x12))
+            out.push_back(r);
+        return out;
+    };
+    auto chain = [this](uint32_t sentinel, const std::vector<uint32_t>& list) {
+        uint32_t at = sentinel + 0x12;
+        auto link = [this, &at](uint32_t value) {
+            if (u32(at) == value)
+                return;
+            top_links_.emplace_back(at, u32(at));
+            put32(at, value);
+        };
+        for (const uint32_t r : list) {
+            link(r);
+            at = r + 0x12;
+        }
+        link(sentinel);
+    };
+    const std::vector<uint32_t> ships = records(kShipsEnd), weapons = records(kWeaponsEnd);
+    if (ships.empty() && weapons.empty())
+        return;
+    // A side pod's flame is an object of the shots' list; it stays above its pod.
+    std::vector<uint32_t> flames, shots;
+    for (const uint32_t r : records(kShotsEnd)) {
+        const bool flame =
+            u16(r) == kFlame && std::find(weapons.begin(), weapons.end(), u32(r + 0x2A)) != weapons.end();
+        (flame ? flames : shots).push_back(r);
+    }
+    std::vector<uint32_t> last = records(kLastEnd);
+    auto add = [this, &last](const std::vector<uint32_t>& from, int list) {
+        for (const uint32_t r : from) {
+            last.push_back(r);
+            top_lists_.emplace_back(r, list);
+        }
+    };
+    add(ships, 0);
+    add(weapons, 1);
+    add(flames, 3);
+    if (!flames.empty())
+        chain(kShotsEnd, shots); // before the flames' own links change
+    chain(kShipsEnd, {});
+    chain(kWeaponsEnd, {});
+    chain(kLastEnd, last);
+}
+
+void TwoPlayer::restore_draw_links() {
+    restore_links(top_links_); // the last relinking first
+    restore_links(ships_links_);
+    restore_links(shots_links_);
+    top_lists_.clear();
 }
 
 void TwoPlayer::restore_links(std::vector<std::pair<uint32_t, uint32_t>>& links) {

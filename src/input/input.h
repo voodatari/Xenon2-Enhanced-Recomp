@@ -10,7 +10,7 @@
 //   ESC = abort to menu, Space = $40 (handled at $797A). Space is therefore never bound.
 // - Gamepads are hot-pluggable. The first one connected drives port 2, the second port 1: d-pad or left stick
 //   for directions, any face button for fire.
-// - Bindings are loaded from input.cfg in SDL_GetPrefPath("xenon2-recomp", "x2recomp"), written with the
+// - Bindings are loaded from input.cfg in the data folder, written with the
 //   defaults if missing. Format: one `action = Key Name, Key Name` per line (SDL scancode names), # comments.
 // - macOS: the defaults bind no Ctrl key, because Ctrl + arrow keys are system-wide shortcuts there (Spaces,
 //   Mission Control, App Expose); fire is Z, X or either Option key. The F-keys stay bound but the OS claims

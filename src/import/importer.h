@@ -140,10 +140,6 @@ bool ensure_imported(const std::string& assets_dir, std::string& reason);
 // "error: ...", "warning: ..." or the plain text.
 std::string format_message(const Message& m);
 
-// Per-user data directory without SDL (same layout as SDL_GetPrefPath("xenon2-recomp", "x2recomp")), with a
-// trailing separator; empty if no home directory is known.
-std::string fallback_pref_path();
-
 const char* status_name(Status s);
 
 // Raw deflate (no zlib or gzip header) of exactly out_len bytes (vendor/puff).

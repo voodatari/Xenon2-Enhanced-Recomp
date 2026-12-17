@@ -26,9 +26,15 @@
   <s id="lowres">On, low-res</s>
   <s id="help_starfield">The menus and banners get a denser starfield with streaks, tinted stars and its own speeds, on the same perspective as the game's. On, low-res: the same stars in whole pixels of the original 320-pixel picture. Needs interpolation or a zoom other than Original.</s>
   <s id="font_smooth">Smooth font gradient</s>
+  <s id="ships_on_top">Ship always on top</s>
+  <s id="text_fade">Fade texts</s>
+  <s id="extend_bottom">Scroll behind the status panel</s>
   <s id="original">Original</s>
   <s id="smooth">Smooth</s>
   <s id="native">Smooth, low-res</s>
+  <s id="help_ships_on_top">The ship and its accessories are drawn above the enemies. In the original a big enemy hides them when they fly over it.</s>
+  <s id="help_text_fade">The texts of the menus and the credits fade in and out quickly instead of appearing and disappearing at once. Needs interpolation or a zoom other than Original.</s>
+  <s id="help_extend_bottom">The level and the sprites go on scrolling behind the empty parts of the status panel at the bottom. Needs interpolation.</s>
   <s id="help_font_smooth">The menu text changes colour every pixel row, with a half colour between each pair, instead of every two rows. Needs interpolation or a zoom other than Original.</s>
   <s id="help_zoom">How the logos and text of the intro and menus grow and shrink. Original: the game's own routine. Smooth: exact size and position on every refresh, blended below the original pixel. Smooth, low-res: exact on every refresh, but each pixel stays whole at 320 x 200.</s>
   <s id="shader">Vulkan shader</s>
@@ -188,5 +194,7 @@
   <s id="desc_profile_custom">Your own settings</s>
   <s id="help_profile_custom">Restores the last settings you changed by hand.</s>
   <s id="menu_opacity">Menu background opacity</s>
+  <s id="menu_frosted">Frosted glass menu</s>
   <s id="help_menu_opacity">Lower values let you see more of the game behind the menu.</s>
+  <s id="help_menu_frosted">The menu blurs the game behind it, like frosted glass.</s>
 </language>

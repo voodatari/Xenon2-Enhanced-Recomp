@@ -26,30 +26,33 @@ const char* shader_name(ShaderEffect e);
 bool parse_shader(const std::string& name, ShaderEffect& out);
 
 struct Settings {
-    // Not part of a profile: the window, the language and everything about latency. The defaults are the ones that give
-    // the least latency.
+    // Not part of a profile: the window, the language and everything about latency.
     bool fullscreen = true;
     std::string resolution = "auto"; // the full screen mode: "auto" (the desktop's) or "1920x1080" (16:9 at 60 Hz)
     std::string language = "en";     // en or es
-    int menu_opacity = 70;           // percent: the menu's background over the game
-    int audio_latency = 20;          // ms
+    bool menu_frosted = true;        // the menu's background blurs the game behind it, like frosted glass
+    int menu_opacity = 65;           // percent: the menu's background over the game
+    int audio_latency = 45;          // ms
     bool late_input = true;          // hold each game step until its last frame before the stick is read
     bool low_latency = true;
     bool gpu_wait = true;
     int frame_delay = 1; // 0 off, 1 adaptive (the least latency), 2..6 = 2..10 ms
     // The profiles (the defaults are Amiga Enhanced)
-    bool two_players = true; // two ships at once
-    bool ships_collide = false; // and they are solid to each other
+    bool two_players = true;   // two ships at once
+    bool ships_collide = true; // and they are solid to each other
     // Picture
     std::string extend = "mirror"; // off, edge or mirror: scenery in a 16:9 canvas
     ShaderEffect shader = ShaderEffect::Fakelottes;
     bool shader_custom = false;
     std::string shader_settings;
-    bool interp = true;          // interpolated frames at the display rate
-    int interp_scale = 4;        // interpolation canvas, 1..4 x the Amiga resolution
-    std::string zoom = "native"; // the zooming logos of the intro and the menus: original, smooth or native (whole
-                                 // pixels, exact on every refresh)
-    bool font_smooth = true;     // the menu font's gradient in steps of one pixel
+    bool interp = true;           // interpolated frames at the display rate
+    int interp_scale = 3;         // interpolation canvas, 1..4 x the Amiga resolution
+    std::string zoom = "smooth";  // the zooming logos of the intro and the menus: original, smooth or native (whole
+                                  // pixels, exact on every refresh)
+    bool ships_on_top = true;     // the ship and its accessories are drawn above the enemies
+    bool extend_bottom = true;    // the scroll goes on behind the status panel
+    bool text_fade = true;        // the menu scenes' texts fade in and out
+    bool font_smooth = true;      // the menu font's gradient in steps of one pixel
     std::string starfield = "on"; // the enhanced starfield of the menu scenes: off, on or lowres (on the 320 grid)
     // Sound
     int volume = 100, music_volume = 100, sfx_volume = 100;
@@ -65,8 +68,8 @@ struct Settings {
     float stereo_separation = 1.0f;
     // Game
     bool fast_cpu = true;
-    bool autofire = false;
-    int autofire_rate = 17;
+    bool autofire = true;
+    int autofire_rate = 15;
     bool ship_inertia = false;
     int credits = 3;
     bool god_mode = false;       // cheat

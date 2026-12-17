@@ -35,6 +35,9 @@ public:
     void set_enabled(bool on) { enabled_ = on; }
     // The option: the two ships are solid to each other (off: one flies over the other).
     void set_collide(bool on) { collide_ = on; }
+    // The option (also for one player): the ships and their accessories are drawn above everything else. The game draws
+    // them first, so a big enemy they fly over hides them.
+    void set_ships_on_top(bool on) { on_top_ = on; }
 
     // The second player's stick for the next frame (the main loop calls it once per emulated frame, before it).
     void frame_start(const Machine::Stick& stick);
@@ -64,7 +67,12 @@ private:
     Machine* m_ = nullptr;
     bool enabled_ = false;
     bool collide_ = false;
-    uint32_t moving_ = 0;                   // the ship whose update is running
+    bool on_top_ = false;
+    std::vector<std::pair<uint32_t, uint32_t>> top_links_; // address, value to put back
+    std::vector<std::pair<uint32_t, int>> top_lists_;      // records drawn with the last list, and their own list
+    void draw_ships_last();
+    void restore_draw_links();
+    uint32_t moving_ = 0;                  // the ship whose update is running
     std::array<int16_t, 6> moving_from_{}; // its x, y and hit box before it
     void note_ship_move(uint32_t record);
     void stop_at_other_ship();

@@ -28,6 +28,7 @@ void for_each_option(S& s, F&& f) {
     f("resolution", s.resolution);
     f.choice("language", s.language, {"en", "es"});
     f("menu_opacity", s.menu_opacity, 0, 100);
+    f("menu_frosted", s.menu_frosted);
     f("audio_latency", s.audio_latency, 10, 200);
     f("late_input", s.late_input);
     f("low_latency", s.low_latency);
@@ -44,6 +45,9 @@ void for_each_option(S& s, F&& f) {
     f("interp_scale", s.interp_scale, 1, 4);
     f.choice("zoom", s.zoom, {"original", "smooth", "native"});
     f("font_smooth", s.font_smooth);
+    f("ships_on_top", s.ships_on_top);
+    f("text_fade", s.text_fade);
+    f("extend_bottom", s.extend_bottom);
     f.choice("starfield", s.starfield, {"off", "on", "lowres"});
     f("volume", s.volume, 0, 100);
     f("music_volume", s.music_volume, 0, 100);
@@ -205,6 +209,9 @@ void apply_preset(Settings& s, Profile p) {
         preset.interp = false;
         preset.zoom = "original";
         preset.font_smooth = false;
+        preset.ships_on_top = false;
+        preset.text_fade = false;
+        preset.extend_bottom = false;
         preset.starfield = "off";
         preset.filter = FilterSetting::A500;
         preset.music = "amiga";
@@ -214,6 +221,7 @@ void apply_preset(Settings& s, Profile p) {
         preset.fast_cpu = false;
         preset.two_players = false; // the original's turns
         preset.ship_inertia = true;
+        preset.autofire = false;
     }
     copy_profile(preset, s);
 }
@@ -225,6 +233,7 @@ void copy_profile(const Settings& from, Settings& to) {
     to.resolution = keep.resolution;
     to.language = keep.language;
     to.menu_opacity = keep.menu_opacity;
+    to.menu_frosted = keep.menu_frosted;
     to.audio_latency = keep.audio_latency;
     to.late_input = keep.late_input;
     to.low_latency = keep.low_latency;
