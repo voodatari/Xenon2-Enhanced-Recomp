@@ -221,11 +221,10 @@ void Menu::refresh() {
             toggle("interp", s.interp);
             if (s.interp) {
                 number("quality", s.interp_scale, 1, 4, 1, "x");
-                toggle("pixel_grid", s.pixel_grid);
             }
             select("zoom", s.zoom, {"original", "smooth", "native"});
             toggle("font_smooth", s.font_smooth);
-            toggle("starfield", s.starfield);
+            select("starfield", s.starfield, {"off", "on", "lowres"});
             break;
         case 3:
             section("section_mix");
@@ -265,6 +264,7 @@ void Menu::refresh() {
             toggle("auto", s.autofire);
             number("rate", s.autofire_rate, 1, 25);
             toggle("two_ships", s.two_players);
+            toggle("ships_collide", s.ships_collide);
             section("section_assists");
             toggle("ship_inertia", s.ship_inertia);
             number("credits", s.credits, 1, 9);
@@ -563,39 +563,56 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
     int logicalW = w, logicalH = h;
     SDL_GetWindowSize(SDL_GetRenderWindow(r), &logicalW, &logicalH);
     bounds = {dst.x * logicalW / w, dst.y * logicalH / h, dst.w * logicalW / w, dst.h * logicalH / h};
+    // Drawn at the size it is shown, so the text is as sharp as the screen.
+    const int pw = std::max(1, int(std::lround(dst.w))), ph = std::max(1, int(std::lround(dst.h)));
+    if (image && (pw != image_w || ph != image_h)) {
+        SDL_DestroyTexture(image);
+        image = nullptr;
+    }
     if (!image) {
-        image = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, W, H);
+        image = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, pw, ph);
         if (!image)
             return;
+        image_w = pw, image_h = ph;
+        dirty = true;
         SDL_SetTextureBlendMode(image, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(image, SDL_SCALEMODE_LINEAR);
     }
     if (dirty) {
-        Ui2d* u = ui2d_new(W, H);
+        Ui2d* u = ui2d_new(pw, ph);
         if (!u)
             return;
+        const double k = pw / double(W); // everything below is laid out on W x H
         constexpr long cyan = 0x65efde, white = 0xf1f6ff, muted = 0xb3c4dc, gold = 0xffbc62, navy = 0x081323;
-        auto rect = [&](double x, double y, double a, double b, long c) { ui2d_rect_fill(u, x, y, a, b, c, 255); };
+        auto rect = [&](double x, double y, double a, double b, long c) {
+            ui2d_rect_fill(u, x * k, y * k, std::max(1.0, a * k), std::max(1.0, b * k), c, 255);
+        };
+        auto rrect = [&](double x, double y, double a, double b, double rad, long fill, long stroke, double sw) {
+            ui2d_rrect(u, x * k, y * k, a * k, b * k, rad * k, fill, stroke, sw * k);
+        };
+        auto circle = [&](double x, double y, double rad, long fill, long stroke, double sw) {
+            ui2d_circle(u, x * k, y * k, rad * k, fill, stroke, sw * k);
+        };
         auto label = [&](const std::string& txt, double x, double y, int px, long color, int bold = 0, int centre = 0,
                          int max = 660) {
-            auto f = ui2d_font_px(px, bold);
-            while (px > 14 && ui2d_text_w(f, txt.c_str()) > max)
-                f = ui2d_font_px(--px, bold);
-            ui2d_text(u, f, txt.c_str(), x, y, color, centre);
+            auto f = ui2d_font_px(px * k, bold);
+            while (px > 14 && ui2d_text_w(f, txt.c_str()) > max * k)
+                f = ui2d_font_px(--px * k, bold);
+            ui2d_text(u, f, txt.c_str(), x * k, y * k, color, centre);
         };
         // The panel lets the game through as much as the option says.
-        ui2d_rrect_fill_alpha(u, 2, 2, W - 4, H - 4, 23, navy, s.menu_opacity * 255 / 100);
-        ui2d_rrect(u, 2, 2, W - 4, H - 4, 23, UI2D_NONE, 0x365574, 2);
+        ui2d_rrect_fill_alpha(u, 2 * k, 2 * k, (W - 4) * k, (H - 4) * k, 23 * k, navy, s.menu_opacity * 255 / 100);
+        rrect(2, 2, W - 4, H - 4, 23, UI2D_NONE, 0x365574, 2);
         // Twin chevrons echo the ship's silhouette without depending on imported graphics.
         for (int i = 0; i < 2; ++i) {
             const double b = 41 + i * 18;
-            const double tri[] = {b, 66, b + 24, 25, b + 38, 25, b + 14, 66};
+            const double tri[] = {b * k, 66 * k, (b + 24) * k, 25 * k, (b + 38) * k, 25 * k, (b + 14) * k, 66 * k};
             ui2d_polygon(u, tri, 4, i ? cyan : 0x398ba9, UI2D_NONE, 0);
         }
         label("XENON 2", 116, 45, 38, white, 2);
         label("MEGABLAST", 307, 48, 22, cyan, 1);
         label("AMIGA     /     VULKAN", 891, 46, 19, muted, 1);
-        ui2d_circle(u, 1131, 46, 16, 0x162e40, cyan, 1.5);
+        circle(1131, 46, 16, 0x162e40, cyan, 1.5);
         rect(1125, 39, 4, 14, cyan);
         rect(1133, 39, 4, 14, cyan);
         rect(36, 144, 1128, 2, 0x244057);
@@ -612,12 +629,11 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
             for (int i = 0; i < int(rows.size()); ++i) {
                 const int y = kCardTop + i * kCardStep;
                 const bool sel = i == row;
-                ui2d_rrect(u, kCardX, y, kCardW, kCardH, 14, sel ? 0x1c4458 : 0x10233a, sel ? cyan : 0x2c4964,
-                           sel ? 3 : 1.5);
+                rrect(kCardX, y, kCardW, kCardH, 14, sel ? 0x1c4458 : 0x10233a, sel ? cyan : 0x2c4964, sel ? 3 : 1.5);
                 label(rows[size_t(i)].title, W / 2, y + 40, 32, sel ? white : 0xd9e4f6, 1, 1, kCardW - 40);
                 label(tr("desc_" + rows[size_t(i)].id), W / 2, y + 76, 19, muted, 0, 1, kCardW - 40);
                 if (i == active) {
-                    ui2d_circle(u, kCardX + 32, y + kCardH / 2.0, 9, gold, UI2D_NONE, 0);
+                    circle(kCardX + 32, y + kCardH / 2.0, 9, gold, UI2D_NONE, 0);
                     label(tr("active"), kCardX + kCardW + 22, y + kCardH / 2.0, 20, gold, 1, 0, 200);
                 }
             }
@@ -633,7 +649,7 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
                 }
                 const bool sel = i == row;
                 if (sel) {
-                    ui2d_rrect(u, 36, y, controls ? 374 : 1128, kStep - 2, 7, 0x1c4458, UI2D_NONE, 0);
+                    rrect(36, y, controls ? 374 : 1128, kStep - 2, 7, 0x1c4458, UI2D_NONE, 0);
                     rect(36, y + 6, 5, kStep - 14, cyan);
                 } else {
                     rect(55, y + kStep - 2, controls ? 345 : 1085, 1, 0x172b42);
@@ -662,14 +678,15 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
         if (!message.empty())
             label(message, 48, 688, 18, gold, 0, 0, 1100);
         label(tr("footer"), 48, 710, 19, cyan, 1, 0, 1100);
-        SDL_UpdateTexture(image, nullptr, ui2d_px(u, nullptr, nullptr), W * 4);
+        SDL_UpdateTexture(image, nullptr, ui2d_px(u, nullptr, nullptr), pw * 4);
         ui2d_free(u);
         dirty = false;
     }
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r, 2, 6, 16, Uint8(s.menu_opacity));
     SDL_RenderFillRect(r, nullptr);
-    SDL_RenderTexture(r, image, nullptr, &dst);
+    const SDL_FRect whole{std::round(dst.x), std::round(dst.y), float(pw), float(ph)}; // pixel for pixel
+    SDL_RenderTexture(r, image, nullptr, &whole);
     if (tab == kControlsTab)
         draw_pad(r, {dst.x + 424 * z, dst.y + 166 * z, 740 * z, 450 * z});
 }

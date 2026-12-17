@@ -46,7 +46,13 @@ struct Part {
 };
 constexpr Part kShipParts[] = {{0x00, 0x0E}, {0x16, kRecord - 0x16}};
 
+// The weapon list: its end record, whose links are the list's head ($AEA) and tail ($AE6).
+constexpr uint32_t kWeaponsEnd = 0xAD8, kShotsHead = 0xBAE;
+constexpr uint32_t kNashwanStart = 0x4A0A, kNashwanArm = 0x4A54, kNashwanEnd = 0x644E, kNashwanTimer = 0xCA2;
+
 constexpr uint32_t kSetHudFlag = 0x80000000u;
+// The routine only runs if the player in place has Super Nashwan Power.
+constexpr uint32_t kIfNashwanFlag = 0x10000000u;
 // The routine is code that runs on to the address of the trap: nothing is pushed for it to return to.
 constexpr uint32_t kRunsOnFlag = 0x40000000u;
 // The registers the loader takes for the shop module (the track and the count at $91FE/$9200, the module's address).
@@ -69,7 +75,7 @@ constexpr Check kChecks[] = {
     {0x7C2C, 0x6100},       {0x791C, 0x6100},      {0x7B10, 0x6100},        {0x7B28, 0x31FC},     {0x7C26, 0x4EB9},
     {0x9060, 0x4A38},       {0x496E, 0xB078},      {0x7800, 0x6100},        {0x7B08, 0x4A78},     {0x5D6E, 0x4A78},
     {0x5D48, 0x2278},       {0x5F0E, 0x4278},      {0x7AE4, 0x4A38},        {0x6D22, 0x4EB9},     {0x6E48, 0x41F9},
-    {0x7874, 0x41F9},
+    {0x7874, 0x41F9},        {kNashwanStart, 0x21F8}, {kNashwanArm, 0x6100}, {kNashwanEnd, 0x2278},
 };
 
 // The update routines of the weapon accessories that fly with a ship (the pods, side guns, satellites and their
@@ -78,6 +84,8 @@ constexpr uint32_t kAccessories[] = {0x3B4A, 0x3B94, 0x3C7A, 0x3CDC, 0x3F3A, 0x4
 // The second player's projectiles (the missiles, the twin pods' shots and the main gun's pulses) take the tint too. The
 // pick-ups ($4634) do not: they are the level's.
 constexpr uint32_t kMissiles[] = {0x3FDA, 0x42A6, 0x45E4, 0x5850};
+// The ones that are shots rather than missiles (straight bullets, the wide laser, the pulses): tint_shots rules them.
+constexpr uint32_t kShots[] = {0x3FDA, 0x45E4, 0x5850};
 // Blasts and explosions the second player's weapons make keep the game's colours.
 constexpr uint32_t kBlasts[] = {0x57B6, 0x57BC};
 // The kill handler (+$A) of the objects that release a power-up when they are shot (the "carriers").
@@ -132,6 +140,10 @@ bool TwoPlayer::is_second_ship(uint32_t record) const {
         return false;
     if (is_ship_part(record))
         return true;
+    if (!tint_shots)
+        for (const uint32_t a : kShots)
+            if (u32(record + 2) == a)
+                return false;
     const int slot = slot_of(record);
     if (slot >= 0 && tinted_[size_t(slot)])
         return true;
@@ -208,6 +220,73 @@ void TwoPlayer::leave() {
     in_long_ = false;
 }
 
+uint8_t* TwoPlayer::weapon_slots(int who) {
+    return (who == 1) == in_p2_ ? &m_->chip[0xC66] : var(0xC66);
+}
+
+// Takes a record out of its list and gives it back to the pool, as the game does at $5CD8.
+void TwoPlayer::free_record(uint32_t record) {
+    const uint32_t prev = u32(record + 0xE), next = u32(record + 0x12);
+    put32(prev + 0x12, next);
+    put32(next + 0xE, prev);
+    put32(record + 0xE, u32(0x42A));
+    put32(0x42A, record);
+    put16(record, 0);
+}
+
+// $4A0A up to where it starts making the weapons, for one player's part of the list.
+void TwoPlayer::nashwan_begin(int who) {
+    if (nashwan_[who].on)
+        nashwan_end(who);
+    Nashwan& n = nashwan_[who];
+    n.weapons.clear();
+    uint32_t r = u32(kWeaponsEnd + 0x12);
+    for (int i = 0; i < 200 && r && u16(r); ++i) {
+        const uint32_t next = u32(r + 0x12);
+        if (belongs_to_p2(r) == (who == 1)) {
+            put32(u32(r + 0xE) + 0x12, next);
+            put32(next + 0xE, u32(r + 0xE));
+            n.weapons.push_back(r);
+        }
+        r = next;
+    }
+    uint8_t* slots = weapon_slots(who);
+    std::memcpy(n.slots.data(), slots, n.slots.size());
+    std::memset(slots, 0, n.slots.size());
+    n.on = true;
+}
+
+// $644E for one player: the weapons it was lent go, the ones put aside come back.
+void TwoPlayer::nashwan_end(int who) {
+    Nashwan& n = nashwan_[who];
+    if (!n.on)
+        return;
+    uint32_t r = u32(kWeaponsEnd + 0x12);
+    for (int i = 0; i < 200 && r && u16(r); ++i) {
+        const uint32_t next = u32(r + 0x12);
+        if (belongs_to_p2(r) == (who == 1)) {
+            if (u16(r) == 0x34) // the beam of this weapon goes with it ($5C22)
+                for (uint32_t b = u32(kShotsHead), k = 0; k < 200 && b && u16(b); ++k, b = u32(b + 0x12))
+                    if (u16(b) == 0x40 && u32(b + 0x2A) == r) {
+                        free_record(b);
+                        break;
+                    }
+            free_record(r);
+        }
+        r = next;
+    }
+    for (const uint32_t w : n.weapons) {
+        const uint32_t tail = u32(kWeaponsEnd + 0xE);
+        put32(w + 0xE, tail);
+        put32(w + 0x12, kWeaponsEnd);
+        put32(tail + 0x12, w);
+        put32(kWeaponsEnd + 0xE, w);
+    }
+    n.weapons.clear();
+    std::memcpy(weapon_slots(who), n.slots.data(), n.slots.size());
+    n.on = false;
+}
+
 uint32_t TwoPlayer::allocate() {
     const uint32_t a = u32(0x42A);
     if (!a)
@@ -227,9 +306,12 @@ void TwoPlayer::create_second_ship() {
     shop_p2_ = false;
     p2_shop_done_ = false;
     chain_ = {};
+    z_pending_ = false;
     owner_.fill(0);
     seen_.fill(0);
     twins_.clear();
+    nashwan_[0] = {};
+    nashwan_[1] = {};
     banner_pending_ = false;
     immune_until_[0] = immune_until_[1] = 0;
     // The first player's companions, in list order.
@@ -358,6 +440,8 @@ void TwoPlayer::start_chain(Machine& m, uint32_t resume, std::initializer_list<u
 bool TwoPlayer::step_chain(Machine& m) {
     if (chain_.i < chain_.n) {
         const uint32_t r = chain_.list[size_t(chain_.i++)];
+        if ((r & kIfNashwanFlag) && !u16(kNashwanTimer))
+            return step_chain(m);
         if (r & kSetHudFlag)
             put8(0xA6B, 0xFF);
         if (r & kShopLoadFlag) {
@@ -371,7 +455,12 @@ bool TwoPlayer::step_chain(Machine& m) {
             m.set_areg(7, sp);
             m.write32(sp, chain_.resume);
         }
-        m.set_pc(r & 0xFFFFFF);
+        uint32_t at = r & 0xFFFFFF;
+        if (at == kNashwanStart) { // a trap is not reached by the jump of another one: its work is done here
+            nashwan_begin(in_p2_ ? 1 : 0);
+            at = kNashwanArm;
+        }
+        m.set_pc(at);
         return true;
     }
     chain_.running = false;
@@ -514,7 +603,7 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
         }
         if (!rebuild_second_player())
             return;
-        start_chain(mm, 0x6EF2, {0x6D74, kSetHudFlag | 0x16BE});
+        start_chain(mm, 0x6EF2, {0x6D74, kIfNashwanFlag | kNashwanStart, kSetHudFlag | 0x16BE});
     });
     // The per-step routine of the player's own timers ($6372): the weapon's fire period, the ship's state, the timers
     // of the special weapons. The second player's runs first.
@@ -532,8 +621,26 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
         twins_.clear();
         place_second_ship();
     });
-    // The level's objects are cleared ($6D22): the carriers still to come go with them.
-    m.add_trap(0x6D22, [this](Machine&) { twins_.clear(); });
+    // The level's objects are cleared ($6D22): the carriers still to come go with them, and the second player's weapons
+    // come back from where Super Nashwan Power put them, to be cleared with the rest (the game does it for the first).
+    m.add_trap(0x6D22, [this](Machine&) {
+        twins_.clear();
+        if (active_ && !in_p2_)
+            nashwan_end(1);
+    });
+    // Super Nashwan Power starts and ends for the player whose variables are in place.
+    m.add_trap(kNashwanStart, [this](Machine& mm) {
+        if (!active_)
+            return;
+        nashwan_begin(in_p2_ ? 1 : 0);
+        mm.set_pc(kNashwanArm);
+    });
+    m.add_trap(kNashwanEnd, [this](Machine& mm) {
+        if (!active_)
+            return;
+        nashwan_end(in_p2_ ? 1 : 0);
+        mm.do_rts();
+    });
     // The only player left lost a ship: "GET READY PLAYER n", here at the place in the step where the game shows it for
     // the first player ($7AE4 is where it tests that the ship was lost), but without a new world. The second player's
     // stick answers the banner.
@@ -588,18 +695,21 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
         shop_p2_ = true;
         if (p2_shop_done_) {
             p2_shop_done_ = false;
-            start_chain(mm, 0x7C2C, {0x176E}, true, [this](Machine&) { shop_p2_ = false; });
+            start_chain(mm, 0x7C2C, {kIfNashwanFlag | kNashwanStart, 0x176E}, true,
+                        [this](Machine&) { shop_p2_ = false; });
             return;
         }
-        start_chain(mm, 0x7C2C, {0x8FF2, 0x176E}, true, [this](Machine&) { shop_p2_ = false; });
+        start_chain(mm, 0x7C2C, {0x8FF2, kIfNashwanFlag | kNashwanStart, 0x176E}, true,
+                    [this](Machine&) { shop_p2_ = false; });
     });
-    // The "Z" pick-up flashes the screen for 30 frames waiting on the frame counter ($41C). The second ship's handlers
-    // run with the interrupts masked, so the counter would never move: it is advanced here.
-    m.add_trap(0x496E, [this](Machine& mm) {
+    // The "Z" pick-up flashes the screen for 30 frames, waiting for each on the frame counter ($41C). The second ship's
+    // handlers run with the interrupts masked, where the counter does not move: when that player takes it, the routine
+    // is run as soon as their code has finished (on_update_return), with the interrupts on.
+    m.add_trap(0x4926, [this](Machine& mm) {
         if (!active_ || !in_p2_ || in_long_)
             return;
-        put16(0x41C, uint16_t(u16(0x41C) + 1));
-        mm.set_pc(0x4974);
+        z_pending_ = true;
+        mm.do_rts();
     });
 
     // The first player lost the last ship. While the second one still plays, the first is simply out: no game over and
@@ -671,7 +781,10 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
         shop_p2_ = p2_shop_done_ = false;
         banner_pending_ = false;
         twins_.clear();
+        nashwan_[0] = {};
+        nashwan_[1] = {};
         chain_ = {};
+        z_pending_ = false;
     });
 
     // The banner's text is a fixed field of 20 characters at $8836 ("GET READY PLAYER n"); the game has just put the
@@ -702,7 +815,22 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
             if (ret == kDrawCallers[i])
                 list_ = i;
     });
+    // The shop lists what can be sold by walking the weapon list, which holds both players' weapons: only those of
+    // the player who is shopping are listed. The address is in the shop's module, so the code there is checked.
+    m.add_trap(0x55B10, [this](Machine& mm) {
+        if (active_ && u32(0x55B02) == 0x22780AEA && u32(0x55B10) == 0x0C510094 &&
+            belongs_to_p2(mm.areg(1)) != in_p2_)
+            mm.set_pc(0x55B30);
+    });
     m.add_trap(kUpdateCall, [this](Machine& mm) { on_update_call(mm); });
+    m.add_trap(0x3606, [this](Machine&) {
+        ships_links_.clear();
+        shots_links_.clear();
+        if (active_ && !in_p2_ && !p1_out_ && !p2_out_)
+            split_draw_planes();
+    });
+    m.add_trap(0x3616, [this](Machine&) { restore_links(ships_links_); });
+    m.add_trap(0x3626, [this](Machine&) { restore_links(shots_links_); });
     m.add_trap(kUpdateReturn, [this](Machine& mm) { on_update_return(mm); });
     m.add_trap(kDrawCall, [this](Machine& mm) {
         const uint32_t record = mm.areg(0);
@@ -754,6 +882,58 @@ bool TwoPlayer::install(Machine& m, std::string& why) {
     return true;
 }
 
+void TwoPlayer::split_draw_planes() {
+    constexpr uint32_t kShipsEnd = 0xA76, kShotsEnd = 0xB9C, kFlame = 0x40;
+    auto records = [this](uint32_t sentinel) {
+        std::vector<uint32_t> out;
+        for (uint32_t r = u32(sentinel + 0x12); r != sentinel && u16(r) && out.size() < 160; r = u32(r + 0x12))
+            out.push_back(r);
+        return out;
+    };
+    auto link = [this](std::vector<std::pair<uint32_t, uint32_t>>& undo, uint32_t at, uint32_t value) {
+        if (u32(at) == value)
+            return;
+        undo.emplace_back(at, u32(at));
+        put32(at, value);
+    };
+    std::vector<uint32_t> ships[2], weapons[2], flames, shots;
+    for (const uint32_t r : records(kShipsEnd))
+        ships[belongs_to_p2(r)].push_back(r);
+    for (const uint32_t r : records(kWeaponsEnd))
+        weapons[belongs_to_p2(r)].push_back(r);
+    if (ships[0].empty() || ships[1].empty())
+        return;
+    // A side pod's flame is an object of the shots' list; it goes with its pod.
+    for (const uint32_t r : records(kShotsEnd)) {
+        const bool flame = u16(r) == kFlame &&
+                           std::find(weapons[1].begin(), weapons[1].end(), u32(r + 0x2A)) != weapons[1].end();
+        (flame ? flames : shots).push_back(r);
+    }
+    std::vector<uint32_t> middle = weapons[1];
+    middle.insert(middle.end(), flames.begin(), flames.end());
+    middle.insert(middle.end(), ships[0].begin(), ships[0].end());
+    middle.insert(middle.end(), weapons[0].begin(), weapons[0].end());
+    auto chain = [&](std::vector<std::pair<uint32_t, uint32_t>>& undo, uint32_t sentinel,
+                     const std::vector<uint32_t>& list) {
+        uint32_t at = sentinel + 0x12;
+        for (const uint32_t r : list) {
+            link(undo, at, r);
+            at = r + 0x12;
+        }
+        link(undo, at, sentinel);
+    };
+    if (!flames.empty())
+        chain(shots_links_, kShotsEnd, shots); // before the flames' own links change
+    chain(ships_links_, kShipsEnd, ships[1]);
+    chain(ships_links_, kWeaponsEnd, middle);
+}
+
+void TwoPlayer::restore_links(std::vector<std::pair<uint32_t, uint32_t>>& links) {
+    for (auto it = links.rbegin(); it != links.rend(); ++it)
+        put32(it->first, it->second);
+    links.clear();
+}
+
 void TwoPlayer::frame_start(const Machine::Stick& stick) {
     if (!active_ || in_p2_)
         return;
@@ -774,11 +954,59 @@ void TwoPlayer::frame_start(const Machine::Stick& stick) {
     }
 }
 
+void TwoPlayer::note_ship_move(uint32_t record) {
+    moving_ = 0;
+    if (!collide_ || list_ != 0 || in_p2_ || (record != kShip && record != ship2_))
+        return;
+    moving_ = record;
+    moving_from_[0] = int16_t(u16(record + 0x20));
+    moving_from_[1] = int16_t(u16(record + 0x24));
+    for (uint32_t i = 0; i < 4; ++i)
+        moving_from_[2 + i] = int16_t(u16(record + 0x36 + 2 * i));
+}
+
+// A ship has just moved: what of the move would take it into the other ship is taken back, each axis on its own, so
+// that it slides along the other one. Ships that already overlapped (one has just come back) are left to part.
+void TwoPlayer::stop_at_other_ship() {
+    const uint32_t record = moving_;
+    moving_ = 0;
+    if (!record || in_p2_ || p1_out_ || p2_out_ || immune(0) || immune(1))
+        return;
+    const uint32_t other = record == kShip ? ship2_ : kShip;
+    int box[4], wall[4];
+    for (uint32_t i = 0; i < 4; ++i) {
+        box[i] = int16_t(u16(record + 0x36 + 2 * i));
+        wall[i] = int16_t(u16(other + 0x36 + 2 * i));
+    }
+    const int x = int16_t(u16(record + 0x20)), y = int16_t(u16(record + 0x24));
+    const int dx = x - moving_from_[0], dy = y - moving_from_[1];
+    if ((!dx && !dy) || std::abs(dx) > 16 || std::abs(dy) > 16)
+        return; // still, or put somewhere else
+    auto hits = [&wall](int x1, int y1, int x2, int y2) {
+        return x1 <= wall[2] && x2 >= wall[0] && y1 <= wall[3] && y2 >= wall[1];
+    };
+    const auto& was = moving_from_;
+    if (!hits(box[0], box[1], box[2], box[3]) || hits(was[2], was[3], was[4], was[5]))
+        return;
+    int backx = 0, backy = 0;
+    if (!hits(box[0] - dx, box[1], box[2] - dx, box[3]))
+        backx = dx;
+    else if (!hits(box[0], box[1] - dy, box[2], box[3] - dy))
+        backy = dy;
+    else
+        backx = dx, backy = dy;
+    put16(record + 0x20, uint16_t(x - backx));
+    put16(record + 0x24, uint16_t(y - backy));
+    for (uint32_t i = 0; i < 4; ++i)
+        put16(record + 0x36 + 2 * i, uint16_t(box[i] - (i & 1 ? backy : backx)));
+}
+
 void TwoPlayer::on_update_call(Machine& m) {
     in_update_ = true;
     if (!active_)
         return;
     const uint32_t record = m.areg(0);
+    note_ship_move(record);
     if (list_ == 1 && u32(record + 0xA) == kCarrierKill)
         note_carrier(record);
     if (!belongs_to_p2(record)) {
@@ -814,6 +1042,14 @@ void TwoPlayer::on_update_return(Machine& m) {
     }
     ship_call_ = false;
     leave();
+    stop_at_other_ship();
+    if (z_pending_ && !in_p2_) { // it returns here, where this trap lets the loop go on
+        z_pending_ = false;
+        const uint32_t sp = m.areg(7) - 4;
+        m.set_areg(7, sp);
+        m.write32(sp, kUpdateReturn);
+        m.set_pc(0x4926);
+    }
 }
 
 // $5550: A0 is an enemy or a pick-up; the answer is in Z (clear = it touches the ship).

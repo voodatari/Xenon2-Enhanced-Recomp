@@ -80,9 +80,10 @@ struct ObjectSnap {
     uint8_t list = 0;
     uint32_t update = 0, draw = 0, hit = 0, gfx = 0; // +2, +6, +$A, +$16
     int16_t x = 0, y = 0;                            // +$20, +$24
-    // A wide beam (draw == CaptureLayout::beam_draw): its length in lines (+$28), its width index (+$42) and the masks
-    // of its body for that width.
-    int16_t length = 0;
+    // A wide beam, the player's (beam 1) or a tank's (beam 2): its length in lines (+$28), the lines its body covers
+    // [top, bottom), the left of the body's 32-pixel window and the masks of one line of it.
+    uint8_t beam = 0;
+    int16_t length = 0, top = 0, bottom = 0, left = 0;
     uint16_t width = 0;
     std::array<uint32_t, 5> body{};
 };
@@ -91,10 +92,14 @@ struct EdgeBob {
     uint32_t object = 0;
     uint32_t update = 0;
     double x = 0, y = 0;
+    double ax = 0, ay = 0; // the object's position: x, y without the hotspot of this animation frame
     int width = 0, height = 0;
+    bool masked = false; // the object draws tiles of its own, which hide part of it
     double dx = 0, dy = 0; // displacement per native draw step
     unsigned continuation = 0;
     bool projectile = false, retired_at_side = false;
+    bool p2 = false;   // the second player's (drawn tinted)
+    bool cut = false;  // the game drew it clipped at a side, or not at all: its part inside is drawn here too
     std::vector<uint8_t> pixels; // 0..15 palette indices, 0xFF transparent
 };
 
@@ -161,6 +166,10 @@ public:
     // confirms it. A step drawn by any other path is closed at its swap as before. The steps are the same; only when
     // they are known changes.
     bool early_close = false;
+    // The "Z" pick-up's flash writes the colour registers frame by frame without drawing anything, so no step holds
+    // it: the colours of each of its frames are kept here. Null when the picture at tau is not flashing.
+    void note_frame(const Machine& m);
+    const uint16_t* flash_at(double tau) const;
     uint64_t early_closes = 0, early_mispredicts = 0;
 
     const std::vector<Step>& steps() const { return steps_; }
@@ -178,6 +187,8 @@ private:
     void continue_edge_bobs(const Step& previous);
     EdgeBob* capture_edge_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object);
     void wait_entry(Machine& m);
+    bool flashing_ = false;
+    std::vector<std::pair<uint32_t, std::array<uint16_t, 16>>> flash_; // frame, COLOR00-15
     bool attached_ = false, early_done_ = false;
     std::shared_ptr<int> trap_lifetime_;
     uint32_t early_frame_ = 0;

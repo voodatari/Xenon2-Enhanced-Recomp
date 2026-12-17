@@ -39,6 +39,7 @@ struct Settings {
     int frame_delay = 1; // 0 off, 1 adaptive (the least latency), 2..6 = 2..10 ms
     // The profiles (the defaults are Amiga Enhanced)
     bool two_players = true; // two ships at once
+    bool ships_collide = false; // and they are solid to each other
     // Picture
     std::string extend = "mirror"; // off, edge or mirror: scenery in a 16:9 canvas
     ShaderEffect shader = ShaderEffect::Fakelottes;
@@ -49,8 +50,7 @@ struct Settings {
     std::string zoom = "native"; // the zooming logos of the intro and the menus: original, smooth or native (whole
                                  // pixels, exact on every refresh)
     bool font_smooth = true;     // the menu font's gradient in steps of one pixel
-    bool starfield = true;       // the host's own starfield (denser, with streaks) in the menu scenes
-    bool pixel_grid = false;     // experimental: interpolated gameplay moves in whole Amiga pixels, as the native zoom
+    std::string starfield = "on"; // the enhanced starfield of the menu scenes: off, on or lowres (on the 320 grid)
     // Sound
     int volume = 100, music_volume = 100, sfx_volume = 100;
     std::string music =

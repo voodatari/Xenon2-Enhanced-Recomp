@@ -53,6 +53,7 @@ private:
     std::string mapped_language, strings_language;
     SDL_Texture* controller = nullptr;
     SDL_Texture* image = nullptr;
+    int image_w = 0, image_h = 0;
     SDL_FRect bounds{};
     std::map<std::string, std::string> strings;
 

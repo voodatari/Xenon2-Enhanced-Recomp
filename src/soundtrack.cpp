@@ -23,8 +23,18 @@ constexpr uint64_t kCueRate = 44100;
 struct Line {
     std::string file, origin;
     uint64_t start = 0, entry = 0, back = 0;
-    double gain_db = 0;
+    double gain = 1; // linear
 };
+
+// The names the two files had up to 0.4.0; a cue or a folder that still uses them keeps working.
+std::string other_name(const std::string& file) {
+    static const char* const kNames[][2] = {{"01-Megablast.mp3", "ost.mp3"}, {"02-Remix.mp3", "ost2.mp3"}};
+    for (const auto& n : kNames)
+        for (int i = 0; i < 2; ++i)
+            if (file == n[i])
+                return n[1 - i];
+    return {};
+}
 
 std::string trim(std::string s) {
     while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
@@ -67,15 +77,22 @@ void read_cues(const fs::path& path, std::map<std::string, Line>& out, std::vect
                   number(f[3], l.entry) && number(f[4], l.back);
         if (ok && f.size() == 6) {
             char* end = nullptr;
-            l.gain_db = std::strtod(f[5].c_str(), &end);
-            ok = end && end != f[5].c_str() && !*end && l.gain_db >= -60 && l.gain_db <= 24;
+            const double v = std::strtod(f[5].c_str(), &end);
+            const bool read = end && end != f[5].c_str();
+            if (read && std::string(end) == "%") {
+                ok = v >= 0 && v <= 400;
+                l.gain = v / 100;
+            } else {
+                ok = read && !*end && v >= -60 && v <= 24; // dB
+                l.gain = std::pow(10.0, v / 20.0);
+            }
         }
         if (ok && l.entry && (l.start >= l.entry || l.back >= l.entry))
             ok = false;
         if (!ok) {
             lines.push_back(
                 path.string() + ":" + std::to_string(n) +
-                ": line not understood (screen, filename, startsample, loopentrysample, loopreturnsample[, gain_db])");
+                ": line not understood (screen, filename, startsample, loopentrysample, loopreturnsample[, volume%])");
             continue;
         }
         l.file = f[1];
@@ -321,13 +338,17 @@ std::shared_ptr<const Soundtrack> load_soundtrack(const std::vector<std::string>
         for (auto d = dirs.rbegin(); d != dirs.rend() && path.empty(); ++d) {
             if (d->empty())
                 continue;
-            const fs::path file = fs::path(*d) / cue.file;
-            fs::path lined_up = file;
-            lined_up.replace_extension(".wav"); // written by import_soundtrack()
-            if (fs::is_regular_file(lined_up, ec))
-                path = lined_up.string();
-            else if (fs::is_regular_file(file, ec))
-                path = file.string();
+            for (const std::string& name : {cue.file, other_name(cue.file)}) {
+                if (name.empty() || !path.empty())
+                    continue;
+                const fs::path file = fs::path(*d) / name;
+                fs::path lined_up = file;
+                lined_up.replace_extension(".wav"); // written by import_soundtrack()
+                if (fs::is_regular_file(lined_up, ec))
+                    path = lined_up.string();
+                else if (fs::is_regular_file(file, ec))
+                    path = file.string();
+            }
         }
         if (path.empty()) {
             lines.push_back("soundtrack: " + screen + ": " + cue.file + " is not in any music folder");
@@ -370,7 +391,7 @@ std::shared_ptr<const Soundtrack> load_soundtrack(const std::vector<std::string>
         spec->rate = file.rate;
         spec->start = start;
         spec->crossfade_ms = 0;
-        spec->gain = std::pow(10.0, cue.gain_db / 20.0);
+        spec->gain = cue.gain;
         spec->name = screen + " " + cue.file;
         // Every screen loops, the intro too: it waits for the fire button, and on the Amiga the tune never stops.
         spec->loop = LoopRule::Seamless;
@@ -379,7 +400,8 @@ std::shared_ptr<const Soundtrack> load_soundtrack(const std::vector<std::string>
         spec->frames = end;
         out->tracks[screen] = std::move(spec);
         lines.push_back("soundtrack: " + screen + " = " + path + " from " + std::to_string(cue.start) + ", at " +
-                        std::to_string(cue.entry) + " back to " + std::to_string(cue.back) + " (" + cue.origin + ")");
+                        std::to_string(cue.entry) + " back to " + std::to_string(cue.back) + ", volume " +
+                        std::to_string(int(std::lround(cue.gain * 100))) + "% (" + cue.origin + ")");
     }
     if (out->tracks.empty())
         return nullptr;
@@ -406,7 +428,7 @@ bool import_soundtrack(const std::string& src, const std::string& ref_path, cons
     }
     std::error_code ec;
     fs::create_directories(fs::path(dest_dir), ec);
-    const fs::path mp3 = fs::path(dest_dir) / "ost.mp3", wav = fs::path(dest_dir) / "ost.wav";
+    const fs::path mp3 = fs::path(dest_dir) / "01-Megablast.mp3", wav = fs::path(dest_dir) / "01-Megablast.wav";
     char percent[64];
     std::snprintf(percent, sizeof percent, " (%d%% match, offset %.3f s)", match, shift);
     if (std::fabs(shift) < 0.0005) {

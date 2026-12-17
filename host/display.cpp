@@ -6,6 +6,13 @@
 #include <algorithm>
 #include <cstdio>
 
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+#include <cstring>
+
 namespace x2 {
 namespace {
 // The picture as large as it fits, centred.
@@ -108,6 +115,62 @@ float SdlDisplay::refresh_hz() const {
     const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window_));
     return mode ? mode->refresh_rate : 0.0f;
 }
+
+#ifdef _WIN32
+namespace {
+// The kernel's wait for a display's vertical blank (d3dkmthk.h), loaded from gdi32.
+struct KmtOpen {
+    wchar_t device[32];
+    unsigned adapter;
+    LUID luid;
+    unsigned source;
+};
+struct KmtWait {
+    unsigned adapter, device, source;
+};
+struct KmtClose {
+    unsigned adapter;
+};
+template <class T> long kmt(const char* name, T* arg) {
+    using Fn = long(APIENTRY*)(T*);
+    static HMODULE gdi = LoadLibraryW(L"gdi32.dll");
+    const auto fn = gdi ? reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(gdi, name))) : nullptr;
+    return fn ? fn(arg) : -1;
+}
+} // namespace
+
+bool SdlDisplay::wait_vblank() {
+    const uint64_t now = SDL_GetTicksNS();
+    if (!vblank_checked_ || now - vblank_checked_ > 1'000'000'000) { // the window can move to another display
+        vblank_checked_ = now;
+        if (vblank_adapter_) {
+            KmtClose close{vblank_adapter_};
+            kmt("D3DKMTCloseAdapter", &close);
+            vblank_adapter_ = 0;
+        }
+        const auto hwnd = static_cast<HWND>(
+            SDL_GetPointerProperty(SDL_GetWindowProperties(window_), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof info;
+        if (hwnd && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)) {
+            KmtOpen open{};
+            std::memcpy(open.device, info.szDevice, sizeof open.device);
+            if (kmt("D3DKMTOpenAdapterFromGdiDisplayName", &open) == 0) {
+                vblank_adapter_ = open.adapter;
+                vblank_source_ = open.source;
+            }
+        }
+    }
+    if (!vblank_adapter_)
+        return false;
+    KmtWait wait{vblank_adapter_, 0, vblank_source_};
+    return kmt("D3DKMTWaitForVerticalBlankEvent", &wait) == 0;
+}
+#else
+bool SdlDisplay::wait_vblank() {
+    return false;
+}
+#endif
 
 void SdlDisplay::present(const uint8_t* rgba, int w, int h, int scale, const View& v, bool whole) {
     if (!whole && h == modern::kFrameHeight * scale) {

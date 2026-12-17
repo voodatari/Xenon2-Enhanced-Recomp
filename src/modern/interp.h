@@ -22,9 +22,9 @@
 // Widescreen surround (Phase 9e): with opt.wide, the side areas are filled with scenery only: the outermost
 // 16 pixels of each side, as drawn by the far layer and the tiles before any star or object, mirrored outwards
 // (ping-pong, so the seam is continuous) and darkened with the distance; stars continue the starfield there
-// (positions derived deterministically from the star table, moving at their stars' speeds). Objects, bullets and
-// stars of the playfield are clipped at the original 320-pixel edge as the game does. Panel lines get black
-// sides.
+// (positions derived deterministically from the star table, moving at their stars' speeds). With the scenery
+// extended, objects and bullets that cross the original 320-pixel edge go on into the side areas (draw_edge_bobs);
+// without it they are clipped there as the game does. Panel lines get black sides.
 #pragma once
 #include "modern/draw_capture.h"
 
@@ -93,6 +93,8 @@ public:
     Interpolator& operator=(const Interpolator&) = delete;
 
     InterpOptions opt;
+    // 16 colour registers to draw with in place of the steps' own (a flash of the screen), or null.
+    const uint16_t* palette_override = nullptr;
     // Counted per render, for the summary line.
     struct Stats {
         uint64_t responsive_ship = 0;
@@ -140,6 +142,9 @@ private:
         std::array<uint32_t, 5> masks;
     };
     std::vector<Body> bodies_;
+    // The ship that is drawn ahead of its step by the live stick, with what is mounted on it: records and offset.
+    std::vector<uint32_t> led_;
+    float led_dx_ = 0, led_dy_ = 0;
     void draw_body(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const;
     void measure_beams(const Step& a, const Step& b, PairMotion& mo) const;
     struct SideStar {
@@ -155,6 +160,12 @@ private:
     void band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8_t* wp, uint8_t* snap, int pass);
     void band_finish(int y0, int y1, const uint32_t* pal, uint32_t* out, size_t stride);
     int blend_weight(int tag_a, int tag_b) const; // 0..128, the share of the second pass of the scenery layers
+    // Objects whose sprite is at or over an original side: draw_edge_bobs draws the whole of it and the game's clipped
+    // copy is not replayed, so there is one picture of it.
+    std::vector<uint32_t> owned_;
+    std::array<double, 2> bob_place(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion, float fraction,
+                                    bool from_a) const;
+    void find_owned(const Step& step, const Step& adjacent, const PairMotion& motion, float fraction, bool from_a);
     void draw_edge_bobs(const Step& step, const Step& adjacent, const PairMotion& motion, float fraction, bool from_a,
                         const uint32_t* palette, uint32_t* out, size_t stride);
     void replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, bool clip, uint8_t layer, int y0, int y1,

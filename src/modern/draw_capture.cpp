@@ -49,6 +49,13 @@ void DrawCapture::attach(Machine& m) {
             if (!alive.expired())
                 wait_entry(mm);
         });
+        // The flash's loop is $4938-$4974 in the disk builds (moveq #30,d7 before it, the palette restore after it).
+        for (const uint32_t at : {0x493Au, 0x4978u})
+            m.add_trap(at, [this, alive, at](Machine& mm) {
+                if (!alive.expired() && attached_ && long_at(mm, 0x4938) == 0x7E1E6100 &&
+                    (long_at(mm, 0x4978) & 0xFFFF0000u) == 0x4CDF0000u)
+                    flashing_ = at == 0x493A;
+            });
     }
     if (m.frame > 0)
         reset();
@@ -78,7 +85,32 @@ void DrawCapture::wait_entry(Machine& m) {
     finish_step(m, early_frame_, early_line_);
 }
 
+void DrawCapture::note_frame(const Machine& m) {
+    if (!flashing_ || m.frame == 0)
+        return;
+    if (flash_.size() >= 64)
+        flash_.erase(flash_.begin());
+    flash_.push_back({m.frame - 1, {}}); // the frame that has just ended
+    for (int i = 0; i < 16; ++i)
+        flash_.back().second[size_t(i)] = m.regs[(reg::COLOR00 >> 1) + i];
+}
+
+const uint16_t* DrawCapture::flash_at(double tau) const {
+    if (flash_.empty() || tau < 0)
+        return nullptr;
+    const uint32_t frame = uint32_t(tau);
+    for (auto it = flash_.rbegin(); it != flash_.rend(); ++it)
+        if (it->first <= frame) {
+            // Past the newest one: only while the flash goes on (the picture can be shown ahead of the emulation).
+            const bool past = it == flash_.rbegin() && it->first < frame;
+            return past && (!flashing_ || frame > it->first + 3) ? nullptr : it->second.data();
+        }
+    return nullptr;
+}
+
 void DrawCapture::reset() {
+    flashing_ = false;
+    flash_.clear();
     early_done_ = false;
     steps_.clear();
     cur_ = Step{};
@@ -297,9 +329,23 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             if (layout->beam_draw && s.draw == layout->beam_draw) {
                 s.length = int16_t(w16(o + 0x28));
                 s.width = w16(o + 0x42);
-                if (s.width < 3)
+                if (s.width < 3) {
+                    s.beam = 1;
+                    s.top = int16_t(s.y - s.length + 1);
+                    s.bottom = int16_t(s.y + 1);
+                    s.left = int16_t(s.x + 4 - 2 * int(s.width));
                     for (size_t k = 0; k < s.body.size(); ++k)
                         s.body[k] = long_at(m, layout->beam_masks + uint32_t(20 * s.width + 4 * k));
+                }
+            } else if (layout->enemy_beam_draw && s.draw == layout->enemy_beam_draw &&
+                       long_at(m, s.draw) == 0x4A68002A && long_at(m, s.draw + 0x6A) == 0x203CFFF0) {
+                // The masks are constants of the routine. It is level code: the two longs above identify it.
+                s.beam = 2;
+                s.length = int16_t(w16(o + 0x28));
+                s.top = s.y;
+                s.bottom = int16_t(s.y + s.length);
+                s.left = s.x;
+                s.body = {0x000FFFFF, 0xBFD00000, 0xFFF00000, 0xFFF00000, 0xC0300000};
             }
             cur_.objects.push_back(s);
             o = long_at(m, o + 0x12) & m.chip_mask;
@@ -309,12 +355,20 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
         cur_.vars[i] = w16(layout->var_addr[size_t(i)]);
     if (edge_width && layout == &kDiskLayout) {
         for (const auto& enemy : cur_.objects) {
-            if ((enemy.list != 2 && enemy.list != 3) || enemy.draw != 0x128E || (enemy.x >= 0 && enemy.x < kWidth))
+            if (enemy.list > 3 || enemy.draw != 0x128E || (enemy.x >= 0 && enemy.x < kWidth))
                 continue;
             if (std::none_of(cur_.edge_bobs.begin(), cur_.edge_bobs.end(),
                              [&](const EdgeBob& bob) { return bob.object == enemy.addr; }))
                 capture_edge_bob(m, enemy.gfx, enemy.x, enemy.y, enemy.addr);
         }
+    }
+    for (EdgeBob& bob : cur_.edge_bobs) {
+        // An object with tiles of its own hides the part of it that is behind them: that stays as the game drew it.
+        const bool masked = std::any_of(cur_.blits.begin(), cur_.blits.end(), [&](const BlitCmd& b) {
+            return b.obj == bob.object && layout->tile_pc(b.pc);
+        });
+        bob.masked = masked;
+        bob.cut = !masked && (bob.x < 0 || bob.x + bob.width > kWidth);
     }
     if (edge_width && !steps_.empty() && !cur_.partial && swap_frame > steps_.back().swap_frame &&
         swap_frame - steps_.back().swap_frame <= 8)
@@ -353,13 +407,22 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
             continue;
         const auto* old = object(previous, bob.object);
         const auto* next = object(cur_, bob.object);
-        if (!old || !next || old->update != next->update)
+        if (old && next && old->update == next->update) {
+            const int dx = next->x - old->x, dy = next->y - old->y;
+            if (std::abs(dx) <= 24 && std::abs(dy) <= 24) {
+                bob.dx = dx;
+                bob.dy = dy;
+            }
             continue;
-        const int dx = next->x - old->x, dy = next->y - old->y;
-        if (std::abs(dx) <= 24 && std::abs(dy) <= 24) {
-            bob.dx = dx;
-            bob.dy = dy;
         }
+        // Its routine changed in this step: it is the same sprite if it is where its movement took it.
+        for (const auto& before : previous.edge_bobs)
+            if (before.object == bob.object && (before.dx || before.dy) &&
+                std::abs(bob.ax - before.ax - before.dx) <= 8 && std::abs(bob.ay - before.ay - before.dy) <= 8) {
+                bob.dx = bob.ax - before.ax;
+                bob.dy = bob.ay - before.ay;
+                break;
+            }
     }
     const size_t native_count = cur_.edge_bobs.size();
     for (const auto& bob : previous.edge_bobs) {
@@ -367,27 +430,41 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
         const bool left = bob.dx < 0 && (bob.retired_at_side || bob.x <= 8);
         if (!left && !right)
             continue;
-        if (std::any_of(cur_.edge_bobs.begin(), cur_.edge_bobs.begin() + native_count,
-                        [&](const EdgeBob& live) { return live.object == bob.object; }))
+        // Still drawn by the game? The slot alone does not say: the game gives it to something else at once.
+        const auto near = [&](const EdgeBob& live, double reach) {
+            return std::abs(live.ax - bob.ax - bob.dx) <= reach && std::abs(live.ay - bob.ay - bob.dy) <= reach;
+        };
+        const auto native_end = cur_.edge_bobs.begin() + std::ptrdiff_t(native_count);
+        if (std::any_of(cur_.edge_bobs.begin(), native_end,
+                        [&](const EdgeBob& live) { return live.object == bob.object && near(live, 24); }))
+            continue;
+        // Shot down before it crossed the edge: something new (its explosion) is drawn where it was.
+        const bool crossed = right ? bob.x + bob.width >= kWidth : bob.x <= 0;
+        if (!bob.retired_at_side && !bob.continuation && !crossed &&
+            std::any_of(cur_.edge_bobs.begin(), native_end, [&](const EdgeBob& live) { return near(live, 16); }))
             continue;
 
+        // It goes on to the end of the border: with the object's own movement while there is one, and with its last
+        // one from then on.
         auto continued = bob;
-        if (const auto* next = object(cur_, bob.object); !bob.retired_at_side && next && next->update != 0x0FEE) {
-            // While the enemy exists, use its actual trajectory even if the
-            // original draw code already rejected it at the old edge.
-            const auto* old = object(previous, bob.object);
-            if (!old || bob.update != next->update || old->update != next->update)
-                continue;
-            continued.dx = next->x - old->x;
-            continued.dy = next->y - old->y;
-            if ((left && continued.dx >= 0) || (right && continued.dx <= 0) || std::abs(continued.dx) > 24 ||
-                std::abs(continued.dy) > 24)
-                continue;
+        const auto* next = object(cur_, bob.object);
+        const auto* old = object(previous, bob.object);
+        if (!bob.retired_at_side && !bob.continuation && next && old && next->update != 0x0FEE &&
+            bob.update == next->update && old->update == next->update) {
+            const int dx = next->x - old->x, dy = next->y - old->y;
+            if ((right ? dx > 0 : dx < 0) && std::abs(dx) <= 24 && std::abs(dy) <= 24) {
+                continued.dx = dx;
+                continued.dy = dy;
+            }
         }
-        // A sprite removed at the edge continues in the presentation.
         continued.x += continued.dx;
         continued.y += continued.dy;
-        if (continued.x + continued.width <= -edge_width || continued.x >= kWidth + edge_width ||
+        continued.ax += continued.dx;
+        continued.ay += continued.dy;
+        continued.cut = !continued.masked;
+        // Kept until a whole step beyond the border: the picture is still on its way out of it before that.
+        if (continued.x + continued.width <= -edge_width - std::abs(continued.dx) ||
+            continued.x >= kWidth + edge_width + std::abs(continued.dx) ||
             continued.y >= kPlayfieldLines || continued.y + continued.height <= 0)
             continue;
         ++continued.continuation;
@@ -400,9 +477,11 @@ void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
     // Capture before $107E has a chance to clip the sprite or reject it.
     if (!edge_width)
         return;
-    uint32_t object = find_object(m, 2);
-    if (!object)
-        object = find_object(m, 3);
+    // The first four lists: the player's ship and what is mounted on it, then enemies and shots.
+    uint32_t object = 0;
+    for (const int list : {2, 3, 1, 0})
+        if (!object)
+            object = find_object(m, list);
     if (!object)
         return;
     if (auto* bob = capture_edge_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object);
@@ -453,10 +532,13 @@ EdgeBob* DrawCapture::capture_edge_bob(const Machine& m, uint32_t gfx, double an
         return nullptr;
     EdgeBob bob;
     bob.object = object;
+    bob.p2 = is_second_ship && is_second_ship(object);
     bob.update = long_at(m, object + 2) & 0xFFFFFF;
     bob.projectile = bob.update == 0x5850 || bob.update == 0x57BC;
     bob.x = x;
     bob.y = y;
+    bob.ax = anchor_x;
+    bob.ay = anchor_y;
     bob.width = width;
     bob.height = height;
     bob.pixels.resize(size_t(width) * height, 0xFF);

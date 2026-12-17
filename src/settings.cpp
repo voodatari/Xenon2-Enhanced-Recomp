@@ -35,6 +35,7 @@ void for_each_option(S& s, F&& f) {
     f("frame_delay", s.frame_delay, 0, 6);
     f.profile = true;
     f("two_players", s.two_players);
+    f("ships_collide", s.ships_collide);
     f.choice("extend", s.extend, {"off", "edge", "mirror"});
     f.shader("shader", s.shader);
     f("shader_custom", s.shader_custom);
@@ -43,8 +44,7 @@ void for_each_option(S& s, F&& f) {
     f("interp_scale", s.interp_scale, 1, 4);
     f.choice("zoom", s.zoom, {"original", "smooth", "native"});
     f("font_smooth", s.font_smooth);
-    f("starfield", s.starfield);
-    f("pixel_grid", s.pixel_grid);
+    f.choice("starfield", s.starfield, {"off", "on", "lowres"});
     f("volume", s.volume, 0, 100);
     f("music_volume", s.music_volume, 0, 100);
     f("sfx_volume", s.sfx_volume, 0, 100);
@@ -205,7 +205,7 @@ void apply_preset(Settings& s, Profile p) {
         preset.interp = false;
         preset.zoom = "original";
         preset.font_smooth = false;
-        preset.starfield = false;
+        preset.starfield = "off";
         preset.filter = FilterSetting::A500;
         preset.music = "amiga";
         preset.protect_music = preset.voices16 = preset.positional = false;

@@ -207,44 +207,100 @@ const Presenter::MenuZoom* Presenter::visible_menu_zoom(const std::vector<uint8_
     return visible;
 }
 
-bool Presenter::draw_menu_zoom(const MenuZoom* visible, double time, uint32_t* picture, int width, int border,
-                               const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette) {
-    if (!visible)
-        return false;
-    // Sample one animation on a continuous clock. The visible buffer only
-    // supplies the pixels to replace, so a Copper swap cannot reset the pose.
-    const MenuStarFrame* before = nullptr;
-    const MenuStarFrame* after = nullptr;
-    for (const auto& frame : menu_frames_) {
-        if (!frame.valid || frame.zoom.image != visible->image)
-            continue;
-        if (frame.frame >= time)
-            after = &frame;
-        if (frame.frame <= time) {
-            before = &frame;
-            break;
-        }
+void Presenter::record_zoom_key(const MenuStarFrame& frame) {
+    const MenuZoom& zoom = frame.zoom;
+    if (!zoom.image || !zoom.step)
+        return;
+    auto& run = zoom_runs_[0];
+    const double at = double(frame.frame);
+    if (!run.keys.empty() && at < run.keys.back().frame)
+        zoom_runs_ = {}; // a save was loaded
+    if (run.image != zoom.image || (!run.keys.empty() && at - run.keys.back().frame > 40)) {
+        std::rotate(zoom_runs_.begin(), zoom_runs_.end() - 1, zoom_runs_.end());
+        run = {};
+        run.image = zoom.image;
     }
-    ZoomPose pose = visible->pose;
-    if (before && after && after->frame - before->frame <= 8 && before->frame != after->frame)
-        pose =
-            zoom_between(before->zoom.pose, after->zoom.pose, (time - before->frame) / (after->frame - before->frame));
-    else if (before || after)
-        pose = (before ? before : after)->zoom.pose;
-    const int scale = scale_;
-    for (int y = 0; y < visible->height; ++y) {
-        const int row = visible->y + y + kFrameTop;
-        for (int x = 0; x < visible->width; ++x) {
-            const int ink = visible->original[size_t(y) * visible->width + x], column = visible->x + x;
-            if (!ink || index[size_t(row) * kFrameWidth + column] != ink)
-                continue;
-            for (int sy = 0; sy < scale; ++sy)
-                std::fill_n(picture + size_t(row * scale + sy) * width + border + column * scale, scale,
-                            menu_pixel(palette, row, 0));
-        }
+    auto& keys = run.keys;
+    // A picture that holds its size only needs the two ends of the hold.
+    if (keys.size() >= 2 && keys.back().step == zoom.step && keys[keys.size() - 2].step == zoom.step) {
+        keys.back().frame = at;
+        return;
     }
+    if (keys.size() >= 48)
+        keys.erase(keys.begin());
+    keys.push_back({at, zoom.step, zoom.pose});
+}
 
-    const auto& image = *visible->image;
+std::vector<Presenter::ZoomKey> Presenter::zoom_track(const ZoomRun& run) {
+    std::vector<ZoomKey> track = run.keys;
+    if (track.empty())
+        return track;
+    const bool logo = run.image->width != kFrameWidth;
+    // The pose the same movement has at another step (position is linear in the size).
+    auto at_step = [&](const ZoomKey& a, const ZoomKey& b, int step) {
+        const double t = double(step - a.step) / (b.step - a.step);
+        return ZoomPose{std::lerp(a.pose.x, b.pose.x, t), std::lerp(a.pose.y, b.pose.y, t), step / 16.0};
+    };
+    const ZoomKey first = track.front();
+    if (first.step == 15 && track.size() == 1 && !logo) {
+        // Only the first step of leaving has been drawn so far: the line is still at full size.
+        track.front() = {first.frame, 16, {first.pose.x - kFrameWidth / 32, first.pose.y - 0.5, 1}};
+        return track;
+    }
+    if (first.step <= 2) {
+        ZoomKey nothing{first.frame - 3 * first.step, 0, {}};
+        if (track.size() > 1 && track[1].step != first.step)
+            nothing.pose = at_step(first, track[1], 0);
+        else
+            nothing.pose = {first.pose.x + run.image->width * first.pose.scale / 2,
+                            first.pose.y + run.image->height * first.pose.scale / 2, 0};
+        track.insert(track.begin(), nothing);
+    } else if (first.step == 15 && track.size() > 1 && track[1].step == 14) {
+        // Leaving from full size. The first step only reaches the screen a few frames later, so the movement starts
+        // at full size where that step was drawn.
+        track.front() = {first.frame, 16, at_step(first, track[1], 16)};
+    }
+    const size_t n = track.size();
+    if (n > 1) {
+        const ZoomKey last = track[n - 1], previous = track[n - 2];
+        if (logo && last.step == 15 && previous.step == 14) // and it arrives at full size the same way
+            track.push_back({last.frame + std::min(last.frame - previous.frame, 8.0), 16, at_step(previous, last, 16)});
+        else if (last.step == 1 && previous.step == 2)
+            track.push_back({last.frame + 3, 0, at_step(previous, last, 0)});
+    }
+    return track;
+}
+
+namespace {
+template <class Keys> ZoomPose zoom_pose_at(const Keys& track, double time) {
+    // The game's steps take between two and seven frames each; a short moving average evens out the speed.
+    ZoomPose sum{0, 0, 0};
+    constexpr int kSamples = 7;
+    for (int i = 0; i < kSamples; ++i) {
+        const double t = time + i - kSamples / 2;
+        ZoomPose p = track.front().pose;
+        if (t >= track.back().frame) {
+            p = track.back().pose;
+        } else if (t > track.front().frame) {
+            size_t k = 1;
+            while (track[k].frame < t)
+                ++k;
+            p = zoom_between(track[k - 1].pose, track[k].pose,
+                             (t - track[k - 1].frame) / (track[k].frame - track[k - 1].frame));
+        }
+        sum.x += p.x / kSamples;
+        sum.y += p.y / kSamples;
+        sum.scale += p.scale / kSamples;
+    }
+    return sum;
+}
+} // namespace
+
+void Presenter::paint_menu_zoom(const MenuZoomImage& image, ZoomPose pose, uint32_t* picture, int width, int border,
+                                const std::vector<uint32_t>& palette) {
+    if (pose.scale <= 0.002)
+        return;
+    const int scale = scale_;
     if (eff_.zoom == ZoomMode::Native) {
         // The exact size and place for this instant, on the original grid: whole native pixels, repeated at the scale.
         raster_zoom(image.pixels.data(), image.width, image.height, pose, kFrameWidth, kFrameTop, kFrameTop + kLines,
@@ -261,10 +317,97 @@ bool Presenter::draw_menu_zoom(const MenuZoom* visible, double time, uint32_t* p
                   kFrameWidth * scale, width, kFrameTop * scale, (kFrameTop + kLines) * scale, true,
                   [&](int line, int ink) { return menu_pixel(palette, line, ink); });
     }
+}
+
+bool Presenter::draw_menu_zoom(const MenuZoom* visible, double time, uint32_t* picture, int width, int border,
+                               const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette) {
+    if (!visible)
+        return false;
+    // Sample one animation on a continuous clock. The visible buffer only
+    // supplies the pixels to replace, so a Copper swap cannot reset the pose.
+    ZoomPose pose = visible->pose;
+    bool leaving = false;
+    for (const auto& run : zoom_runs_) {
+        if (run.image == visible->image && !run.keys.empty()) {
+            pose = zoom_pose_at(zoom_track(run), time);
+            const auto step15 = std::find_if(run.keys.rbegin(), run.keys.rend(),
+                                             [](const ZoomKey& key) { return key.step == 15; });
+            leaving = visible->step == 15 && step15 != run.keys.rend() &&
+                      (step15 + 1 == run.keys.rend() || (step15 + 1)->step == 16);
+            break;
+        }
+    }
+    const int scale = scale_;
+    if (leaving && visible->image->width == kFrameWidth) {
+        // The game draws the first smaller step of a line over the full-size one, which is still in that buffer.
+        const int top = int(std::lround(visible->pose.y - visible->image->height / 2 * (1 - visible->pose.scale)));
+        for (int row = std::max(0, top - 1); row < std::min(kFrameHeight, top + visible->image->height + 2); ++row)
+            for (int sy = 0; sy < scale; ++sy)
+                std::fill_n(picture + size_t(row * scale + sy) * width + border, kFrameWidth * scale,
+                            menu_pixel(palette, row, 0));
+    }
+    for (int y = 0; y < visible->height; ++y) {
+        const int row = visible->y + y + kFrameTop;
+        for (int x = 0; x < visible->width; ++x) {
+            const int ink = visible->original[size_t(y) * visible->width + x], column = visible->x + x;
+            if (!ink || index[size_t(row) * kFrameWidth + column] != ink)
+                continue;
+            for (int sy = 0; sy < scale; ++sy)
+                std::fill_n(picture + size_t(row * scale + sy) * width + border + column * scale, scale,
+                            menu_pixel(palette, row, 0));
+        }
+    }
+    paint_menu_zoom(*visible->image, pose, picture, width, border, palette);
     ++menu_zoom_frames_;
-    if (image.source == 0x8836)
+    if (visible->image->source == 0x8836)
         ++ready_zoom_frames_;
     return true;
+}
+
+void Presenter::finish_menu_zooms(const MenuZoom* visible, double time, uint32_t* picture, int width, int border,
+                                  const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette,
+                                  bool& zoomed) {
+    // The picture is shown a few frames late. A zoom the game has already finished - the logo now at full size, or a
+    // line that is already gone - still has that much of its movement left.
+    for (const auto& run : zoom_runs_) {
+        if (!run.image || run.keys.empty() || (visible && run.image == visible->image))
+            continue;
+        const auto track = zoom_track(run);
+        if (track.back().frame <= run.keys.back().frame || time >= track.back().frame + 3 || time < track.front().frame - 8)
+            continue;
+        const int last = track.back().step;
+        if (last == 16) {
+            const auto& image = *run.image;
+            const int left = int(std::lround(track.back().pose.x)), top = int(std::lround(track.back().pose.y));
+            int inked = 0, matches = 0;
+            for (int pass = 0; pass < 2; ++pass) {
+                for (int y = 0; y < image.height; ++y) {
+                    for (int x = 0; x < image.width; ++x) {
+                        const int ink = image.pixels[size_t(y) * image.width + x], px = left + x, py = top + y;
+                        if (!ink || px < 0 || px >= kFrameWidth || py < 0 || py >= kFrameHeight)
+                            continue;
+                        const bool same = index[size_t(py) * kFrameWidth + px] == ink;
+                        if (!pass) {
+                            ++inked;
+                            matches += same;
+                        } else if (same) {
+                            for (int sy = 0; sy < scale_; ++sy)
+                                std::fill_n(picture + size_t(py * scale_ + sy) * width + border + px * scale_, scale_,
+                                            menu_pixel(palette, py, 0));
+                        }
+                    }
+                }
+                if (!pass && (!inked || matches * 10 < inked * 9))
+                    break; // not on the screen
+            }
+            if (!inked || matches * 10 < inked * 9)
+                continue;
+        } else if (last != 0) {
+            continue;
+        }
+        paint_menu_zoom(*run.image, zoom_pose_at(track, time), picture, width, border, palette);
+        zoomed = true;
+    }
 }
 
 void Presenter::attach_menu_stars(Machine& m) {
@@ -327,6 +470,7 @@ void Presenter::attach_menu_stars(Machine& m) {
     m.add_trap(finish, [this](Machine&) {
         if (!drawing_menu_.valid)
             return;
+        record_zoom_key(drawing_menu_);
         for (size_t i = menu_frames_.size() - 1; i > 0; --i)
             menu_frames_[i] = std::move(menu_frames_[i - 1]);
         menu_frames_[0] = std::move(drawing_menu_);
@@ -427,7 +571,9 @@ Canvas Presenter::menu_stars(double tau, const std::vector<uint8_t>& front) {
                         palette_pixel(star.y, 0));
     }
     const auto erased_end = erased.begin() + erased_count;
-    const bool zoomed = draw_menu_zoom(visible, tau - 5.0, out, width, border, index, palette);
+    bool zoomed = draw_menu_zoom(visible, tau - 5.0, out, width, border, index, palette);
+    if (eff_.zoom != ZoomMode::Original)
+        finish_menu_zooms(visible, tau - 5.0, out, width, border, index, palette, zoomed);
 
     if (eff_.starfield) {
         draw_hd_stars(tau, out, width, border, centre_width, zoomed, index, palette, erased, erased_count);
@@ -544,7 +690,7 @@ void Presenter::draw_hd_stars(double tau, uint32_t* out, int width, int border, 
     hd_mask_.assign(size_t(width) * size_t(height), 0);
     // With the zoom on the original grid the stars are drawn on that grid too: whole 320-wide pixels, nothing below
     // them. `unit_px` is the geometry unit in canvas pixels, `cell` the canvas pixels drawn together as one.
-    const bool grid = eff_.zoom == ZoomMode::Native;
+    const bool grid = eff_.starfield_lowres;
     const double unit_px = grid ? 1.0 : double(scale);
     const int cell = grid ? scale : 1;
     static const float kTint[8][3] = {
@@ -660,6 +806,17 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
                     ip_->capture.retire_edge_shot(mm, true);
             });
     }
+    if (eff_.interp && !boss_scroll_hook_ && layout_ == &kDiskLayout) {
+        // The last guardian's code goes on scrolling the background and the stars by itself once the scenery has
+        // reached its top ($55D84: with $CD0 at 0 it calls both scroll routines with the ship's pace). Everything
+        // stops together instead, until the ship takes the scroll back down.
+        boss_scroll_hook_ = true;
+        m.add_trap(0x55D84, [this](Machine& mm) {
+            if (eff_.interp && mm.read32(0x55D84) == 0x4A780CD0 && mm.read32(0x55D8E) == 0x0CDA4EB8 &&
+                mm.read32(0x55D92) == 0x0ED83038 && mm.read16(0xCD0) == 0)
+                mm.set_pc(0x55D9E);
+        });
+    }
     scale_ = eff_.interp || eff_.zoom != ZoomMode::Original ? std::clamp(eff_.scale, 1, 4) : 1;
     const bool need = eff_.interp || keep_capture || extend;
     if (need && !ip_) {
@@ -691,50 +848,213 @@ void Presenter::reset() {
     field_time_ = -1;
     pending_zoom_ = {};
     zoom_image_.reset();
+    zoom_runs_ = {};
 }
 
 void Presenter::observe(const Machine& m, const std::vector<uint8_t>& front) {
+    if (ip_)
+        ip_->capture.note_frame(m);
     auto long_at = [&m](uint32_t a) {
         return uint32_t(m.chip[a]) << 24 | uint32_t(m.chip[a + 1]) << 16 | uint32_t(m.chip[a + 2]) << 8 | m.chip[a + 3];
     };
-    // The shop module is running: its music driver is installed, and this is not the ending, which shares the module.
-    const bool shop = eff_.interp && layout_ == &kDiskLayout && m.chip.size() > 0x649CA && long_at(0x2090) == 0x6477C &&
-                      long_at(0x649C6) == 0x08F90001 && !m.chip[0x8FEC];
+    auto word_at = [&m](uint32_t a) { return int(int16_t(m.chip[a] << 8 | m.chip[a + 1])); };
+    // The shop module is running: its music driver is installed. The ending after the last guardian is the same module.
+    const bool shop = eff_.interp && layout_ == &kDiskLayout && m.chip.size() > 0x56C02 && long_at(0x2090) == 0x6477C &&
+                      long_at(0x649C6) == 0x08F90001;
     if (!shop) {
         shop_.clear();
+        shop_drawing_ = {};
         return;
     }
-    if (!shop_.empty() && shop_.back().rgba == front)
+    constexpr uint32_t kOutlines[] = {0x5721C, 0x5731C, 0x573CC, 0x574CC, 0x575CC, 0x5767C};
+    for (size_t i = 0; i < shop_masks_.size(); ++i) { // a sprite: hotspot, width, rows - 1; per row 4 planes and a mask
+        ShopMask& mask = shop_masks_[i];
+        mask.height = std::clamp(word_at(kOutlines[i] + 6) + 1, 0, int(mask.rows.size()));
+        for (int r = 0; r < mask.height; ++r)
+            mask.rows[size_t(r)] = long_at(kOutlines[i] + 24 + 20 * uint32_t(r));
+    }
+    // The game sets the positions, draws the back buffer with them and swaps: a picture belongs to the positions there
+    // were while its buffer was the back one.
+    ShopMotion now;
+    now.door = std::clamp(word_at(0x4EC), 0, 48);
+    now.cover = std::clamp(word_at(0x4EE), 0, 68);
+    for (size_t i = 0; i < now.cell.size(); ++i)
+        now.cell[i] = int8_t(std::clamp(word_at(0x56AC2 + uint32_t(i) * 16), -9, 0));
+    const uint32_t back = long_at(0x406), shown = long_at(0x40A);
+    if (back != shown) {
+        auto& slot = shop_drawing_[shop_drawing_[0].first == back || !shop_drawing_[0].first ? 0 : 1];
+        slot = {back, now};
+    }
+    if (!shop_.empty() && shop_.back().buffer == shown) {
+        if (shop_.back().rgba != front) // drawn straight into the picture on display (text, the end of a swap)
+            shop_.back().rgba = front;
         return;
+    }
+    ShopMotion motion = now;
+    for (const auto& [buffer, drawn] : shop_drawing_)
+        if (buffer == shown)
+            motion = drawn;
     if (shop_.size() == 6)
         shop_.erase(shop_.begin());
-    shop_.push_back({double(m.frame), front});
+    shop_.push_back({double(m.frame), front, shown, motion});
 }
 
-// The newest picture that had appeared by tau, faded in from the one before it over the time that one had lasted: one
-// picture of latency, as gameplay has one step.
+// The newest picture that had appeared by tau is reached from the one before it over the time that one had lasted: one
+// picture of latency, as gameplay has one step. A frame is left for the new picture to be complete.
 Canvas Presenter::shop_at(double tau) {
-    if (shop_.size() < 2)
+    if (shop_.empty())
         return {};
+    // A picture with nothing sliding in it, at the same scale as the ones with something: the filters and the shader
+    // treat a picture of another size differently, and the shop would turn softer whenever its doors stop.
+    auto still = [this](const ShopPicture& p) {
+        const int S = scale_, W = kFrameWidth * S, H = kFrameHeight * S;
+        shop_mix_.resize(size_t(W) * size_t(H) * 4);
+        const uint32_t* src = reinterpret_cast<const uint32_t*>(p.rgba.data());
+        uint32_t* out = reinterpret_cast<uint32_t*>(shop_mix_.data());
+        for (int Y = 0; Y < H; ++Y) {
+            uint32_t* row = out + size_t(Y) * size_t(W);
+            if (Y % S)
+                std::memcpy(row, row - W, size_t(W) * 4);
+            else
+                for (int X = 0; X < W; ++X)
+                    row[X] = src[size_t(Y / S) * kFrameWidth + size_t(X / S)];
+        }
+        return Canvas{shop_mix_.data(), W, H, S};
+    };
     size_t k = shop_.size();
-    while (k > 1 && shop_[k - 1].time > tau)
+    while (k > 1 && shop_[k - 1].time + 1 > tau)
         --k;
     const ShopPicture& b = shop_[k - 1];
     if (k == 1)
-        return {b.rgba.data(), kFrameWidth, kFrameHeight, 1};
+        return still(b);
     const ShopPicture& a = shop_[k - 2];
     double span = b.time - a.time;
     if (span > 6) // after a still stretch: the usual pace
         span = 3;
-    const int w = int(std::clamp((tau - b.time) / std::max(span, 1.0), 0.0, 1.0) * 256 + 0.5);
-    if (w >= 256)
-        return {b.rgba.data(), kFrameWidth, kFrameHeight, 1};
-    if (w <= 0)
-        return {a.rgba.data(), kFrameWidth, kFrameHeight, 1};
-    shop_mix_.resize(a.rgba.size());
-    for (size_t i = 0; i < shop_mix_.size(); ++i)
-        shop_mix_[i] = uint8_t((a.rgba[i] * (256 - w) + b.rgba[i] * w + 128) >> 8);
-    return {shop_mix_.data(), kFrameWidth, kFrameHeight, 1};
+    const double f = std::max((tau - b.time - 1) / std::max(span, 1.0), 0.0);
+    if (f >= 1)
+        return still(b);
+
+    const ShopMotion &ma = a.motion, &mb = b.motion;
+    auto slides = [](int from, int to, int most) { return from != to && std::abs(to - from) <= most; };
+    auto lines = [](int8_t cell) { return -3 * cell; };
+    bool moving = slides(ma.door, mb.door, 8) || slides(ma.cover, mb.cover, 8);
+    for (size_t i = 0; i < ma.cell.size(); ++i)
+        moving |= slides(lines(ma.cell[i]), lines(mb.cell[i]), 6);
+    if (!moving)
+        return still(a);
+
+    const int S = scale_, W = kFrameWidth * S;
+    shop_mix_.resize(size_t(W) * size_t(kFrameHeight * S) * 4);
+    uint32_t* out = reinterpret_cast<uint32_t*>(shop_mix_.data());
+    auto pixels = [](const ShopPicture& p) { return reinterpret_cast<const uint32_t*>(p.rgba.data()); };
+    auto at = [](const uint32_t* p, int x, int line) { return p[size_t(line + kFrameTop) * kFrameWidth + size_t(x)]; };
+    const uint32_t* pa = pixels(a);
+    for (int Y = 0; Y < kFrameHeight * S; ++Y)
+        for (int X = 0; X < W; ++X)
+            out[size_t(Y) * size_t(W) + size_t(X)] = pa[size_t(Y / S) * kFrameWidth + size_t(X / S)];
+    auto put = [&](int X, int Y, uint32_t v) { out[size_t(Y + kFrameTop * S) * size_t(W) + size_t(X)] = v; };
+
+    // A door at position o covers its `body` lines whole and, along its outline, what the masks of its three pieces
+    // cover from line `top` on; dir is +1 for a door that comes down as it closes and -1 for one that goes up.
+    struct Lines {
+        int from, to;
+        bool has(int q) const { return q >= from && q <= to; }
+    };
+    struct Door {
+        int dir;
+        Lines (*body)(int o);
+        const ShopMask* pieces;
+        int (*top)(int o, int height);
+    };
+    static constexpr Lines none{1, 0};
+    const Door upper{+1, [](int o) { return o > 8 ? Lines{9, o} : none; }, shop_masks_.data(),
+                     [](int o, int) { return o + 1; }};
+    const Door lower{-1, [](int o) { return o > 8 ? Lines{113 - o, 104} : none; }, shop_masks_.data() + 3,
+                     [](int o, int height) { return 113 - o - height; }};
+    const Door text{-1, [](int o) { return o > 0 ? Lines{183 - o, 182} : none; }, nullptr, nullptr};
+    auto covers = [](const Door& door, int o, int x, int q) {
+        if (door.body(o).has(q))
+            return true;
+        if (!door.pieces || o <= 0)
+            return false;
+        const ShopMask& piece = door.pieces[(x - 215) / 32];
+        const int row = q - door.top(o, piece.height);
+        return row >= 0 && row < piece.height && (piece.rows[size_t(row)] >> (31 - (x - 215) % 32) & 1) != 0;
+    };
+    auto draw_doors = [&](std::initializer_list<const Door*> doors, int oa, int ob, Lines window) {
+        if (!slides(oa, ob, 8))
+            return;
+        const bool closing = ob > oa;
+        const uint32_t* L = pixels(closing ? b : a); // the more closed picture: the doors come from it
+        const uint32_t* O = pixels(closing ? a : b); // the more open one: what is behind them does
+        const int ol = std::max(oa, ob), os = std::min(oa, ob);
+        const int o_sub = int(std::lround((oa + (ob - oa) * f) * S));
+        for (int Y = window.from * S; Y < (window.to + 1) * S; ++Y)
+            for (int X = 215 * S; X < 311 * S; ++X) {
+                const int x = X / S, y = Y / S;
+                bool done = false;
+                for (const Door* door : doors) {
+                    const int src = Y + door->dir * (ol * S - o_sub);
+                    const int q = src >= 0 ? src / S : -1;
+                    if (window.has(q) && covers(*door, ol, x, q)) {
+                        put(X, Y, at(L, x, q));
+                        done = true;
+                        break;
+                    }
+                }
+                if (done)
+                    continue;
+                bool behind_door = false;
+                for (const Door* door : doors)
+                    behind_door |= covers(*door, os, x, y);
+                put(X, Y, behind_door ? at(L, x, y) : at(O, x, y));
+            }
+    };
+    draw_doors({&lower, &upper}, ma.door, mb.door, {9, 104});
+    draw_doors({&text}, ma.cover, mb.cover, {114, 182});
+
+    // A cell's shutter rolls up: the picture of it with h lines is the lowest h lines of the closed one.
+    for (size_t i = 0; i < ma.cell.size(); ++i) {
+        const int ha = lines(ma.cell[i]), hb = lines(mb.cell[i]);
+        if (!slides(ha, hb, 6))
+            continue;
+        const uint32_t* L = pixels(hb > ha ? b : a);
+        const uint32_t* O = pixels(hb > ha ? a : b);
+        const int hl = std::max(ha, hb), h_sub = int(std::lround((ha + (hb - ha) * f) * S));
+        const int x0 = 4 + 41 * int(i % 5), y0 = 4 + 41 * int(i / 5);
+        for (int rel = 0; rel < 27 * S; ++rel)
+            for (int X = x0 * S; X < (x0 + 32) * S; ++X) {
+                const int Y = y0 * S + rel;
+                put(X, Y, rel < h_sub ? at(L, X / S, (Y + hl * S - h_sub) / S) : at(O, X / S, Y / S));
+            }
+    }
+    return {shop_mix_.data(), W, kFrameHeight * S, S};
+}
+
+// The dot a switched-off tube leaves, which the game shows after the shop: it draws it 14 pixels right of the middle
+// of its own picture. Nothing else is on the screen then.
+Canvas Presenter::centred_dot(const std::vector<uint8_t>& front) {
+    if (!eff_.interp || layout_ != &kDiskLayout)
+        return {};
+    constexpr int left = 172, top = kFrameTop + 100, width = 4, height = 3;
+    const uint32_t* f = reinterpret_cast<const uint32_t*>(front.data());
+    auto lit = [f](int x, int y) { return (f[size_t(y) * kFrameWidth + size_t(x)] & 0x00FFFFFFu) != 0; };
+    if (!lit(left + 1, top + 1))
+        return {};
+    for (int y = 0; y < kFrameHeight; ++y)
+        for (int x = 0; x < kFrameWidth; ++x)
+            if (lit(x, y) && (x < left || x >= left + width || y < top || y >= top + height))
+                return {};
+    const int S = scale_, W = kFrameWidth * S, H = kFrameHeight * S;
+    dot_.resize(size_t(W) * size_t(H) * 4);
+    uint32_t* out = reinterpret_cast<uint32_t*>(dot_.data());
+    std::fill(out, out + size_t(W) * size_t(H), f[0]);
+    constexpr int shift = (kFrameWidth - width) / 2 - left;
+    for (int Y = top * S; Y < (top + height) * S; ++Y)
+        for (int X = left * S; X < (left + width) * S; ++X)
+            out[size_t(Y) * size_t(W) + size_t(X + shift * S)] = f[size_t(Y / S) * kFrameWidth + size_t(X / S)];
+    return {dot_.data(), W, H, S};
 }
 
 Canvas Presenter::faithful(const std::vector<uint8_t>& front) {
@@ -763,6 +1083,8 @@ Canvas Presenter::at(double tau, const std::vector<uint8_t>& front, ShipInput sh
     if (intro_.active() && video_)
         return {intro_.render(tau, front, video_->front_palettes(), intro_scale_), kFrameWidth * intro_scale_,
                 kFrameHeight * intro_scale_, intro_scale_};
+    if (auto dot = centred_dot(front); dot.rgba)
+        return dot;
     if (auto shop = shop_at(tau); shop.rgba)
         return shop;
     if (auto menu = menu_stars(tau, front); menu.rgba)

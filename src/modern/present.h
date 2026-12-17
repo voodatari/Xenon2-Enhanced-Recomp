@@ -43,6 +43,7 @@ struct PresentOptions {
     bool font_smooth = true; // the menu font's gradient in steps of one pixel (modernised menu scenes only)
     bool starfield =
         true;          // the host's own, denser starfield with streaks in the menu scenes (the game's stars when off)
+    bool starfield_lowres = false; // ... drawn in whole Amiga pixels
     bool grid = false; // experimental: interpolated motion in whole Amiga pixels
     int render_threads = 0; // bands of one picture drawn in parallel (0: one per core, at most 8); the picture is the
                             // same for any number
@@ -82,6 +83,9 @@ public:
     }
     void end_intro() { intro_.stop(); }
     bool menu_stars_active() const { return menu_star_hooks_ && (interpolating() || menu_extensions()); }
+    // The shop is on display. It waits for its swaps as gameplay does, but its pictures are only known once drawn, so
+    // nothing of it can be shown ahead of the emulation.
+    bool shop_showing() const { return !shop_.empty(); }
     bool menu_scene_recent(uint32_t frame) const {
         return menu_frames_[0].valid && frame >= menu_frames_[0].frame && frame - menu_frames_[0].frame <= 8;
     }
@@ -167,6 +171,23 @@ private:
     void finish_menu_zoom(Machine& m, bool logo);
     void capture_zoom_pixels(Machine& m);
     const MenuZoom* visible_menu_zoom(const std::vector<uint8_t>& index, int preferred) const;
+    // One zoom as the game played it: the pose of every redraw, so it can be shown on its own continuous clock.
+    struct ZoomKey {
+        double frame;
+        int step;
+        ZoomPose pose;
+    };
+    struct ZoomRun {
+        std::shared_ptr<const MenuZoomImage> image;
+        std::vector<ZoomKey> keys;
+    };
+    std::array<ZoomRun, 3> zoom_runs_{}; // newest first
+    void record_zoom_key(const MenuStarFrame& frame);
+    static std::vector<ZoomKey> zoom_track(const ZoomRun& run);
+    void finish_menu_zooms(const MenuZoom* visible, double time, uint32_t* picture, int width, int border,
+                           const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette, bool& zoomed);
+    void paint_menu_zoom(const MenuZoomImage& image, ZoomPose pose, uint32_t* picture, int width, int border,
+                         const std::vector<uint32_t>& palette);
     bool draw_menu_zoom(const MenuZoom* visible, double time, uint32_t* picture, int width, int border,
                         const std::vector<uint8_t>& index, const std::vector<uint32_t>& palette);
     bool menu_extensions() const { return wide_px_ > 0 && eff_.extension != SceneryExtension::Off; }
@@ -177,21 +198,38 @@ private:
     std::shared_ptr<const MenuZoomImage> zoom_image_;
     bool menu_star_hooks_ = false;
     bool edge_bob_hook_ = false;
+    bool boss_scroll_hook_ = false;
     std::array<uint8_t, 8> menu_star_colours_{};
     uint64_t menu_star_frames_ = 0;
     uint64_t menu_extended_frames_ = 0;
     uint64_t menu_zoom_frames_ = 0;
     uint64_t native_zoom_frames_ = 0;
     uint64_t ready_zoom_frames_ = 0;
-    // The shop animates by whole pictures, a new one every three frames: the last ones, each with the frame it
-    // appeared at.
+    // The shop draws a new picture every three or four frames. What slides in it (the shopkeeper's doors and the
+    // shutters of the item cells) is drawn at its position in between; the rest changes when the game changes it.
+    struct ShopMotion {
+        int door = 0;                  // $4EC: how closed the two doors over the shopkeeper are, 0..48
+        int cover = 0;                 // $4EE: how closed the door over the text is, 0..68
+        std::array<int8_t, 20> cell{}; // $56AC2: per cell, -9..-1 = its shutter is 27..3 lines high
+    };
     struct ShopPicture {
-        double time = 0;
+        double time;               // the frame it was first on display
         std::vector<uint8_t> rgba;
+        uint32_t buffer;           // the screen buffer it was drawn in
+        ShopMotion motion;
     };
     std::vector<ShopPicture> shop_;
     std::vector<uint8_t> shop_mix_;
+    std::array<std::pair<uint32_t, ShopMotion>, 2> shop_drawing_{}; // what each screen buffer is being drawn with
+    // The masks of the six pieces that make the doors' outlines (three of the upper door, three of the lower one).
+    struct ShopMask {
+        int height = 0;
+        std::array<uint32_t, 16> rows{};
+    };
+    std::array<ShopMask, 6> shop_masks_{};
     Canvas shop_at(double tau);
+    std::vector<uint8_t> dot_;
+    Canvas centred_dot(const std::vector<uint8_t>& front);
     PresentOptions eff_;
     IntroZoom intro_;
     int intro_scale_ = 1;

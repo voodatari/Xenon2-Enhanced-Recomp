@@ -121,9 +121,16 @@ def assemble(out):
     tree(ROOT / 'data', out / 'data')
     tree(ROOT / 'shaders', out / 'shaders')
     tree(ROOT / 'packaging/licenses', out / 'licenses')
-    for name in ['ost.txt', 'ost.ref', 'ost2.mp3', 'introspeed.txt']:
+    for name in ['ost.txt', 'ost.ref', '02-Remix.mp3', 'introspeed.txt']:
         if (ROOT / 'music' / name).is_file():
             copy(ROOT / 'music' / name, out / 'music' / name)
+    originals = out / 'originals'
+    originals.mkdir(exist_ok=True)
+    (originals / 'README.txt').write_text(
+        'Put your Amiga disks of Xenon 2 here (the two disk images, or the LHA or ZIP that holds them)\n'
+        'and start Xenon2.exe: they are imported by themselves.\n\n'
+        'Deja aqui tus discos de Amiga de Xenon 2 (las dos imagenes de disco, o el LHA o ZIP que las contiene)\n'
+        'y arranca Xenon2.exe: se importan solos.\n', encoding='utf-8')
     compiler = out / 'compiler'
     for name in ['tools/first_run.py', 'tools/recomp/recomp.py', 'tools/recomp/m68k.py', 'tools/recomp/m68kdec.py',
                  'tools/recomp/emit.py', 'tools/recomp/module.cpp', 'src/cpu/m68k_ops.h', 'src/recomp/module.h',

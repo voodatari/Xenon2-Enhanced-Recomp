@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The MP3 soundtrack, described by music/ost.txt:
 //
-//   screen, filename, startsample, loopentrysample, loopreturnsample[, gain_db]
+//   screen, filename, startsample, loopentrysample, loopreturnsample[, volume]
 //
+// volume: a percentage (100% is the file as it is, 0% to 400%) or, without the sign, a gain in dB.
 // screen: intro, title, level, level1..level5, boss1..boss5 or shop. Positions are samples at 44100 Hz (an MP3 at
 // another rate is converted). Playback starts at startsample; on reaching loopentrysample it continues at
 // loopreturnsample. loopentrysample 0 is the end of the file. The intro plays once. A level without a line of its
@@ -43,7 +44,8 @@ std::shared_ptr<const Soundtrack> load_soundtrack(const std::vector<std::string>
 
 // The player's own copy of the game's soundtrack (--prepare --soundtrack=, or a file dropped on the menu). It is
 // compared with the fingerprint in `ref_path` (music/ost.ref): the same recording is put in dest_dir so that the
-// positions of ost.txt fall where they were chosen, as ost.mp3 (no offset) or cut to line up as ost.wav; anything else
+// positions of ost.txt fall where they were chosen, as 01-Megablast.mp3 (no offset) or cut to line up as
+// 01-Megablast.wav; anything else
 // is refused. `msg` says what was done or why not.
 bool import_soundtrack(const std::string& src, const std::string& ref_path, const std::string& dest_dir,
                        std::string& msg);

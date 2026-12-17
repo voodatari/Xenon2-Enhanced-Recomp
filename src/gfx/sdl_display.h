@@ -48,6 +48,10 @@ public:
     const char* renderer_name() const;
     // Refresh rate of the window's display, 0 if unknown.
     float refresh_hz() const;
+    // Waits for the next vertical blank of the display the window is on. False, at once, where the system has no way
+    // to wait for it: a present with vsync does not block until the refresh by itself, so without this the pictures
+    // are paced by a clock.
+    bool wait_vblank();
     // "" when the output shaders can be used (Vulkan), else why not.
     const std::string& shader_error() const { return shader_error_; }
     // Text screen (first-run import) in SDL's built-in 8x8 debug font: lines of 0xRRGGBB text, word-wrapped to
@@ -69,6 +73,8 @@ private:
     OverlayFn overlay_;
     int w_ = 0, h_ = 0;
     bool fullscreen_ = false, vsync_ = false;
+    unsigned vblank_adapter_ = 0, vblank_source_ = 0;
+    uint64_t vblank_checked_ = 0; // when the display under the window was last looked up
     std::string resolution_ = "auto";
 };
 

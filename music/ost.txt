@@ -1,6 +1,22 @@
-# screen, filename, startsample, loopentrysample, loopreturnsample[, gain_db]
-# Sample positions use 44100 Hz. A loop entry of 0 means the end of the file.
-intro, ost.mp3, 0, 0, 0
-# Puntos medidos a 48000 Hz: title 2403605, 8987358, 2403605 - level 1050836, 10302737, 1050836
-title, ost2.mp3, 2208312, 8257135, 2208312
-level, ost.mp3, 965456, 9465640, 965456
+# The music of the game, one line per screen:
+#
+#   screen, file, start, loop at, loop back to, volume
+#
+# start, loop at, loop back to: positions in samples at 44100 Hz (seconds x 44100). The music starts at "start" and,
+# when it reaches "loop at", it goes on from "loop back to". A "loop at" of 0 is the end of the file.
+# volume: 100% is the file as it is; less is quieter, more is louder (0% to 400%). The menu's music volume applies on
+# top of it.
+#
+# The files go in this folder. A line whose file is not here does nothing: each level plays its own file (03 to 07) if
+# it is here, the "level" line if not, and the Amiga music if there is neither.
+# The file is read when the game starts.
+
+intro,  01-Megablast.mp3, 0,       0,       0,       100%
+title,  02-Remix.mp3,     2208312, 8257135, 2208312, 100%
+level,  01-Megablast.mp3, 965456,  9465640, 965456,  100%
+
+level1, 03-Level1.mp3,    0,       0,       0,       100%
+level2, 04-Level2.mp3,    0,       0,       0,       100%
+level3, 05-Level3.mp3,    0,       0,       0,       100%
+level4, 06-Level4.mp3,    0,       0,       0,       100%
+level5, 07-Level5.mp3,    0,       0,       0,       100%

@@ -128,6 +128,39 @@ double read_intro_speed(const std::vector<std::string>& dirs) {
 }
 constexpr uint32_t kIntroFirstPart = 1280; // emulated frames of the intro before the Xenon 2 logo appears
 
+// The player's disks left in the folder "originals" (beside the program, or in the data folder) are imported without
+// asking. False when there is none or they are not a game this program knows.
+bool import_originals(const std::string& data, const std::string& assets) {
+    std::vector<std::string> dirs;
+    if (const char* base = SDL_GetBasePath())
+        dirs.push_back(std::string(base) + "originals");
+    dirs.push_back(data + "originals");
+    for (const std::string& dir : dirs) {
+        std::vector<std::string> files;
+        std::error_code ec;
+        for (auto it = fs::recursive_directory_iterator(fs::path(dir), ec);
+             !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+            std::string ext = it->path().extension().string();
+            for (char& ch : ext)
+                ch = char(std::tolower(static_cast<unsigned char>(ch)));
+            if (it->is_regular_file(ec) && ext != ".txt" && ext != ".md")
+                files.push_back(it->path().string());
+        }
+        if (files.empty())
+            continue;
+        std::sort(files.begin(), files.end());
+        const auto result = x2::import::import_paths(files);
+        for (const auto& item : result.messages)
+            std::printf("%s\n", x2::import::format_message(item).c_str());
+        std::string why;
+        if (result.status == x2::import::Status::Ok && x2::import::write_assets(assets, result, why)) {
+            std::printf("imported the disks from %s\n", dir.c_str());
+            return true;
+        }
+    }
+    return false;
+}
+
 bool import_mp3(const Options& o, const std::string& path, std::string& msg) {
     std::string ref;
     for (const std::string& d : music_dirs(o))
@@ -224,6 +257,7 @@ struct Session {
         return true;
     }
     bool intro_left = false;
+    bool first_start = false; // there were no saved options: the full screen mode is chosen
 
     // Boots the game and, the first time, installs everything that watches it (these sit at game addresses, so never
     // while the intro runs there).
@@ -417,8 +451,8 @@ struct Session {
             p.zoom = zoom_mode(set.zoom);
             p.scale = set.interp_scale;
             p.font_smooth = set.font_smooth;
-            p.starfield = set.starfield;
-            p.grid = set.pixel_grid;
+            p.starfield = set.starfield != "off";
+            p.starfield_lowres = set.starfield == "lowres";
             p.extension = set.extend == "edge"     ? x2::modern::SceneryExtension::Repeat
                           : set.extend == "mirror" ? x2::modern::SceneryExtension::Mirror
                                                    : x2::modern::SceneryExtension::Off;
@@ -476,6 +510,7 @@ struct Session {
             music->set_source(set.music == "amiga" ? x2::cdtv::MusicSource::Amiga : x2::cdtv::MusicSource::Mp3);
         }
         two.set_enabled(set.two_players);
+        two.set_collide(set.ships_collide);
         for (const int port : {1, 2}) {
             input->autofire(port).set_enabled(set.autofire);
             input->autofire(port).set_rate(set.autofire_rate);
@@ -485,8 +520,7 @@ struct Session {
         if (hooked) {
             apply_effects();
             if (before.extend != set.extend || before.interp != set.interp || before.interp_scale != set.interp_scale ||
-                before.zoom != set.zoom || before.font_smooth != set.font_smooth || before.starfield != set.starfield ||
-                before.pixel_grid != set.pixel_grid)
+                before.zoom != set.zoom || before.font_smooth != set.font_smooth || before.starfield != set.starfield)
                 configure_picture();
         }
     }
@@ -594,6 +628,13 @@ int run(Session& s) {
         s.display->set_gpu_wait(s.set.gpu_wait);
         {
             std::string list;
+            if (s.first_start) {
+                if (const auto modes = s.display->resolutions(); !modes.empty()) {
+                    s.set.resolution = modes.back();
+                    s.display->set_resolution(s.set.resolution);
+                    s.save_settings();
+                }
+            }
             for (const std::string& r : s.display->resolutions())
                 list += (list.empty() ? "" : " ") + r;
             std::printf("video: fullscreen 16:9 modes at 60 Hz: %s; using %s\n", list.empty() ? "none" : list.c_str(),
@@ -612,7 +653,10 @@ int run(Session& s) {
     m.paula.configure(s.paula);
     s.video.attach(m);
     s.presenter.set_layout(&x2::modern::kDiskLayout);
-    s.presenter.second_ship = [&s](uint32_t r) { return s.two.is_second_ship(r); };
+    s.presenter.second_ship = [&s](uint32_t r) {
+        s.two.tint_shots = false; // the second ship's shots keep the game's colours
+        return s.two.is_second_ship(r);
+    };
     s.presenter.set_index_source(&s.video);
     std::string error;
     if (!x2::recomp::enable(m, error)) {
@@ -773,7 +817,7 @@ int run(Session& s) {
                 s.effects.reset();
                 s.audio_out.flush();
                 if (s.music)
-                    s.music->reset();
+                    s.music->state_loaded(m, m.read16(build.var_ships) != 0);
                 frames_due = 0;
                 restart_clocks();
             }
@@ -823,6 +867,18 @@ int run(Session& s) {
 
     uint64_t modern_host_frame = 0;
     bool intro_fire_held = true; // until the first frame says otherwise
+    // The press that skipped the intro is not the game's: still down when the game starts, it would skip the credits.
+    bool skip_press = false;
+    const auto hide_skip_press = [&]() {
+        if (!skip_press)
+            return;
+        if (!m.fire_held()) {
+            skip_press = false;
+            return;
+        }
+        m.set_joystick(false, false, false, false, false);
+        m.set_joystick_port1(false, false, false, false, false);
+    };
     for (uint32_t f = 0; opt.frames == 0 || f < opt.frames; ++f) {
         uint8_t dirs = 0;
         for (const InputEvent& e : opt.input)
@@ -957,7 +1013,8 @@ int run(Session& s) {
                     // back.
                     double tau_show = tau;
                     const bool playing =
-                        (m.read16(build.var_ships) != 0 || s.two.p1_out()) && !s.presenter.menu_scene_recent(m.frame);
+                        (m.read16(build.var_ships) != 0 || s.two.p1_out()) && !s.presenter.menu_scene_recent(m.frame) &&
+                        !s.presenter.shop_showing();
                     if (ip)
                         ip->capture.early_close = playing;
                     if (ip && playing) {
@@ -979,7 +1036,9 @@ int run(Session& s) {
                     const x2::modern::Canvas c = s.presenter.at(tau_show, s.video.front(), ship);
                     delay.ready(SDL_GetTicksNS());
                     show(c);
-                    now = finish_refresh(slot_at);
+                    // A present with vsync does not wait for the refresh by itself, and a clock drifts against it,
+                    // which shows as a picture repeated now and then: the real vertical blank paces the pictures.
+                    now = s.display->wait_vblank() ? SDL_GetTicksNS() : finish_refresh(slot_at);
                     delay.presented(now, present_grid.period());
                     present_grid.presented(now);
                     slot_pending = false;
@@ -1100,9 +1159,11 @@ int run(Session& s) {
                 std::printf("intro: skipped at frame %u\n", m.frame - intro_frame0);
                 end_intro();
                 s.input->release_all("intro skipped");
+                skip_press = true;
             }
             intro_fire_held = held;
         }
+        hide_skip_press();
         s.two.frame_start(m.port1_stick());
         if (!s.in_intro) {
             for (const x2::cli::Poke& p : opt.pokes)
@@ -1285,6 +1346,7 @@ int main(int argc, char** argv) {
     // ---- the saved options ----
     x2::Settings set;
     const bool window = !opt.headless;
+    const bool first_start = window && !data.empty() && !fs::exists(data + "options.json");
     if (window && !data.empty()) {
         std::error_code ec;
         fs::create_directories(data, ec);
@@ -1318,7 +1380,7 @@ int main(int argc, char** argv) {
             return 3;
         opt.assets = data + "assets";
         std::string why;
-        if (!x2::import::verify_assets(opt.assets, why)) {
+        if (!x2::import::verify_assets(opt.assets, why) && !import_originals(data, opt.assets)) {
             if (window && !SDL_getenv("RECOMPLAUNCHER_DATA")) {
                 if (!x2::astra::import_screen(opt.assets))
                     return 3;
@@ -1366,6 +1428,7 @@ int main(int argc, char** argv) {
 
     Session session(opt, assets, window ? data : std::string());
     session.set = set;
+    session.first_start = first_start;
     if (window && !opt.frames_set)
         opt.frames = 0; // until quit
     return run(session);

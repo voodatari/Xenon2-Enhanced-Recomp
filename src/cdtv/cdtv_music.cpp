@@ -144,6 +144,12 @@ void CdtvMusic::queue_play(Machine& m, const Moment& mo, bool again, const char*
     Cue c{m.paula.frames_out(), Cue::Play, mo.track, {}, again};
     if (!again)
         c.choice = decided ? *decided : choose(mo);
+    if (from_loop_ && c.choice.kind == audio::MusicChoice::Track && c.choice.spec &&
+        c.choice.spec->loop_start < c.choice.spec->loop_end) {
+        auto spec = std::make_shared<audio::StreamSpec>(*c.choice.spec);
+        spec->start = spec->loop_start;
+        c.choice.spec = std::move(spec);
+    }
     if (!again) {
         // The tracker is muted from the cue itself (this runs inside the emulation, at the driver's entry), so none of
         // the original tune reaches the mix.
@@ -459,6 +465,7 @@ void CdtvMusic::after_frame(Machine& m) {
         apply(c);
     }
     pending_.clear();
+    from_loop_ = false;
     render_to(end);
     mixed_ = end;
     player_.tick();
@@ -506,8 +513,26 @@ void CdtvMusic::check_boss(Machine& m) {
         queue_play(m, boss, false, "boss", 0, &choice);
 }
 
+void CdtvMusic::state_loaded(Machine& m, bool in_level) {
+    reset();
+    if (game_mode_)
+        return;
+    cues_ = std::max<uint32_t>(cues_, 1); // the game has had its music: the shop's track may start
+    // The resident driver is installed and its "playing" flag is set.
+    constexpr uint32_t playing = kMusicInit + 0x5F0;
+    if (m.read32(tags_.music_ptr) != tags_.music_tick || !m.read8(playing))
+        return;
+    const int level = m.read16(kLevelWord);
+    Moment mo;
+    mo.slot = in_level ? (level >= 1 && level <= 5 ? level : 1) : 0;
+    mo.track = map_.track[size_t(mo.slot)];
+    from_loop_ = true;
+    queue_play(m, mo, false, "state", 0);
+}
+
 void CdtvMusic::reset() {
     pending_.clear();
+    from_loop_ = false;
     shop_on_ = false;
     wanted_ = 0;
     last_ = Moment();

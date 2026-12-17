@@ -148,6 +148,9 @@ public:
     void after_frame(Machine& m);
     // Host reset: the CD stops (the game starts its title tune again from boot).
     void reset();
+    // A saved state has been loaded into `m`: no cue will come for the tune it was playing, so the soundtrack's track
+    // for it is started here, from the point its loop returns to. `in_level`: a game is in progress (else the title).
+    void state_loaded(Machine& m, bool in_level);
 
     int wanted_track() const { return wanted_; } // the track the game's state asks for (0 = none)
     uint32_t cues() const { return cues_; }
@@ -206,6 +209,7 @@ private:
     bool intro_active_ = false;
     bool intro_on_screen_ = false;
     bool continuous_disk_title_ = false;
+    bool from_loop_ = false; // tracks cued before the end of this frame start where their loop returns to
 };
 
 } // namespace x2::cdtv

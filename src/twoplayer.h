@@ -33,6 +33,8 @@ public:
 
     // The option: with it on, "2 PLAYER GAME" in the menu starts the game with the two ships.
     void set_enabled(bool on) { enabled_ = on; }
+    // The option: the two ships are solid to each other (off: one flies over the other).
+    void set_collide(bool on) { collide_ = on; }
 
     // The second player's stick for the next frame (the main loop calls it once per emulated frame, before it).
     void frame_start(const Machine::Stick& stick);
@@ -49,6 +51,7 @@ public:
     bool is_second_ship(uint32_t record) const;
     // True while the second player's variables are in the game's place.
     bool in_p2() const { return in_p2_; }
+    bool tint_shots = true; // false: the second player's shots (not its missiles) keep the game's colours
     // The second player has no ship left.
     bool p2_out() const { return active_ && p2_out_; }
     // The cheat "infinite money": both players' money is set to the value (the first player's is the game's, the
@@ -60,11 +63,17 @@ public:
 private:
     Machine* m_ = nullptr;
     bool enabled_ = false;
+    bool collide_ = false;
+    uint32_t moving_ = 0;                   // the ship whose update is running
+    std::array<int16_t, 6> moving_from_{}; // its x, y and hit box before it
+    void note_ship_move(uint32_t record);
+    void stop_at_other_ship();
     bool requested_ = false; // "2 PLAYER" was chosen in the menu
     bool active_ = false;    // the second ship exists in the running game
     bool p2_out_ = false;    // the second player lost the last ship
     bool p1_out_ = false;    // the first player lost the last ship while the second one still plays
     bool in_p2_ = false;     // the second player's variables are in place
+    bool z_pending_ = false; // the second player took a "Z" pick-up, whose routine is still to run
     bool in_long_ = false;   // ... for a long call (the shop): the interrupts run and the stick is the live one
     bool shop_p2_ = false;
     bool p2_shop_done_ = false; // the second player's shop already ran inside the first player's loader session
@@ -148,6 +157,23 @@ private:
     bool charge_second_life(); // the second ship is lost: a ship less, the energy back; false when none is left
     void hide_ship(bool second);
     void revive_second_player();
+    // "Super Nashwan Power": a player's weapons are put aside, all weapons are given for a while and then the ones put
+    // aside come back. The game does it with its one weapon list, which here is shared: each player has its own.
+    struct Nashwan {
+        bool on = false;
+        std::vector<uint32_t> weapons;   // the records put aside, in list order
+        std::array<uint8_t, 42> slots{}; // and the player's weapon slots ($C66)
+    };
+    Nashwan nashwan_[2];
+    uint8_t* weapon_slots(int who);
+    void free_record(uint32_t record);
+    void nashwan_begin(int who);
+    void nashwan_end(int who);
+    // Each player's ship and accessories are drawn together, the first player's above the second one's. The game draws
+    // every ship and then every accessory, so the lists are relinked while they are drawn and put back afterwards.
+    std::vector<std::pair<uint32_t, uint32_t>> ships_links_, shots_links_; // address, value to put back
+    void split_draw_planes();
+    void restore_links(std::vector<std::pair<uint32_t, uint32_t>>& links);
     void hit_test_box(Machine& m);
     void hit_test_point(Machine& m);
     void on_update_call(Machine& m);

@@ -60,6 +60,15 @@ inline uint16_t minterm_masks(const uint16_t* mk, uint16_t a, uint16_t b, uint16
                     (a & nb & nc & mk[4]) | (a & nb & c & mk[5]) | (a & b & nc & mk[6]) | (a & b & c & mk[7]));
 }
 
+// The far layer's ring row the step was drawn with: its first copy runs from that row to the end of the ring. The
+// variable is not always it, because in some places (the top of the last boss) the game moves it after drawing.
+int drawn_ring(const Step& s) {
+    for (const BlitCmd& b : s.blits)
+        if (!b.obj && b.pc == s.layout->far_copy_a && b.h > 0 && b.h <= 192)
+            return (192 - b.h) % 192;
+    return int(s.vars[kRing]);
+}
+
 // Playfield (lines 0-191) entirely colour 0: the game cleared the screen.
 bool blank(const Step& s) {
     if (s.image.empty())
@@ -284,7 +293,7 @@ void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) c
         const std::vector<uint32_t>&A = pa->second, &B = pb->second;
         std::vector<int> partner(A.size(), -1);
         std::vector<char> taken(B.size(), 0);
-        bool common[2] = {true, true}, any = false;
+        bool common[2] = {true, true}, any = false, told[2] = {false, false};
         float offset[2] = {0, 0};
         for (size_t i = 0; i < A.size(); ++i) {
             const BlitCmd& p = a.blits[A[i]];
@@ -312,11 +321,17 @@ void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) c
             taken[size_t(partner[i])] = 1;
             place_of(b, b.blits[B[size_t(partner[i])]], qp);
             const float extra[2] = {float(qp.x - pp.x) - move[0], float(qp.y - pp.y) - move[1]};
+            const int own[2] = {qp.x - pp.x, qp.y - pp.y};
             for (int axis = 0; axis < 2; ++axis) {
-                if (!any)
+                // A piece that stays where it is while the record moves (the wall in front of an enemy coming out of
+                // it) says nothing about the others.
+                if (!own[axis] && move[axis] != 0)
+                    continue;
+                if (!told[axis])
                     offset[axis] = extra[axis];
                 else if (offset[axis] != extra[axis])
                     common[axis] = false;
+                told[axis] = true;
             }
             any = true;
         }
@@ -351,12 +366,26 @@ void Interpolator::measure_beams(const Step& a, const Step& b, PairMotion& mo) c
     const uint32_t draw = a.layout->beam_draw;
     if (!draw)
         return;
-    std::unordered_map<uint32_t, const ObjectSnap*> in_a;
+    std::unordered_map<uint32_t, const ObjectSnap*> in_a, tanks;
     for (const ObjectSnap& o : a.objects)
-        if (o.draw == draw)
+        if (o.beam == 1)
             in_a[o.addr] = &o;
+        else if (o.beam == 2)
+            tanks[o.addr] = &o;
+    // A tank's beam grows and then flies on; one that is only in one of the steps appears or goes where it is.
     for (const ObjectSnap& o : b.objects) {
-        if (o.draw != draw)
+        if (o.beam != 2)
+            continue;
+        const auto it = tanks.find(o.addr);
+        if (it == tanks.end() || it->second->update != o.update)
+            continue;
+        const ObjectSnap& p = *it->second;
+        const PairMotion::BeamMove m{float(o.left - p.left), float(o.top - p.top), float(o.bottom - p.bottom)};
+        if (std::fabs(m.top) <= 48 && std::fabs(m.bottom) <= 48 && std::fabs(m.dx) <= 48)
+            mo.beams_a[o.addr] = mo.beams_b[o.addr] = m;
+    }
+    for (const ObjectSnap& o : b.objects) {
+        if (o.beam != 1)
             continue;
         const auto it = in_a.find(o.addr);
         if (it != in_a.end()) {
@@ -397,7 +426,7 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
     }
 
     // Far layer: content moves down by the decrease of the ring row.
-    mo.far_step = wrap192(int(a.vars[kRing]) - int(b.vars[kRing]));
+    mo.far_step = wrap192(drawn_ring(a) - drawn_ring(b));
     if (std::abs(mo.far_step) > 4) {
         mo.why = "far layer jump";
         return mo;
@@ -406,7 +435,7 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
     mo.far_to = float(mo.far_step);
     // Constant speed: the layer moves every other step in the original, so show the two-step average.
     if (z && gameplay(*z) && z->index + 1 == a.index) {
-        int prev = wrap192(int(z->vars[kRing]) - int(a.vars[kRing]));
+        int prev = wrap192(drawn_ring(*z) - drawn_ring(a));
         if (std::abs(prev) <= 4) {
             // Positions relative to a: z at -prev, a at 0, b at far_step; show the two-step moving average.
             mo.far_from = -0.5f * float(prev);
@@ -435,8 +464,16 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
     if (!votes.empty())
         mo.fg_dy =
             std::max_element(votes.begin(), votes.end(), [](auto& p, auto& q) { return p.second < q.second; })->first;
-    else
+    else {
         mo.fg_dy = int16_t(a.vars[kScrollCD0] - b.vars[kScrollCD0]);
+        // With no tiles on screen a jump of the counter is the game rebasing it (the last boss arrives): nothing moved.
+        const auto tiles = [](const Step& s) {
+            return std::any_of(s.blits.begin(), s.blits.end(),
+                               [&](const BlitCmd& t) { return !t.obj && s.layout->tile_pc(t.pc); });
+        };
+        if (std::abs(mo.fg_dy) > 8 && !tiles(a) && !tiles(b))
+            mo.fg_dy = 0;
+    }
     if (std::abs(mo.fg_dy) > 8) {
         mo.why = "foreground scroll jump";
         return mo;
@@ -448,15 +485,22 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
     std::unordered_map<uint32_t, const ObjectSnap*> pa;
     for (const ObjectSnap& o : a.objects)
         pa[o.addr] = &o;
+    // Only what is drawn says whether the scene was cut: the game also moves records about before showing them.
+    std::unordered_map<uint32_t, bool> drawn;
+    for (const Step* s : {&a, &b})
+        for (const BlitCmd& c : s->blits)
+            if (c.obj)
+                drawn[c.obj] = true;
     int matched = 0, jumped = 0;
     for (const ObjectSnap& o : b.objects) {
         auto it = pa.find(o.addr);
         if (it == pa.end() || it->second->update != o.update)
             continue;
-        ++matched;
+        const bool seen = drawn.count(o.addr) != 0;
+        matched += seen;
         int dx = o.x - it->second->x, dy = o.y - it->second->y;
         if (std::abs(dx) > opt.max_object_jump || std::abs(dy) > opt.max_object_jump) {
-            ++jumped;
+            jumped += seen;
             continue;
         }
         mo.objects[o.addr] = {float(dx), float(dy)};
@@ -676,6 +720,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
     };
 
     float ship_dx = 0.0f, ship_dy = 0.0f;
+    led_.clear();
+    led_dx_ = led_dy_ = 0.0f;
     if (ship.object && (ship.x || ship.y)) {
         const auto motion = mo.objects.find(ship.object);
         const auto obj = std::find_if(s.objects.begin(), s.objects.end(),
@@ -686,6 +732,16 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             const float x = obj->x + f * motion->second[0], y = obj->y + f * motion->second[1];
             ship_dx = std::clamp(float(ship.x), std::min(0.0f, 14.0f - x), std::max(0.0f, 304.0f - x));
             ship_dy = std::clamp(float(ship.y), std::min(0.0f, 16.0f - y), std::max(0.0f, 176.0f - y));
+            // What is mounted on the ship is in the ship's two lists and moves exactly as it does: it goes with it.
+            for (const ObjectSnap& o : s.objects) {
+                if (o.list > 1 || std::abs(o.x - obj->x) > 96 || std::abs(o.y - obj->y) > 96)
+                    continue;
+                const auto own = mo.objects.find(o.addr);
+                if (o.addr == ship.object || (own != mo.objects.end() && own->second == motion->second))
+                    led_.push_back(o.addr);
+            }
+            led_dx_ = ship_dx;
+            led_dy_ = ship_dy;
         }
     }
     bool shifted_ship = false;
@@ -720,7 +776,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         if (!obj || beams.find(obj) == beams.end())
             return nullptr;
         for (const ObjectSnap& o : s.objects)
-            if (o.addr == obj && o.draw == s.layout->beam_draw && o.width < 3)
+            if (o.addr == obj && o.beam)
                 return &o;
         return nullptr;
     };
@@ -736,6 +792,10 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             switch (layer_of(b, *s.layout)) {
                 case Layer::Object:
                 case Layer::Object2:
+                    if (b.obj && std::find(owned_.begin(), owned_.end(), b.obj) != owned_.end()) {
+                        ++bi;
+                        continue;
+                    }
                     if (auto it = mo.objects.find(b.obj); it != mo.objects.end()) {
                         dx = f * it->second[0];
                         dy = f * it->second[1];
@@ -746,11 +806,12 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                     }
                     if (const ObjectSnap* beam = beam_of(b.obj)) { // each end of a beam moves as that end
                         const PairMotion::BeamMove& m = beams.at(b.obj);
-                        const bool lower = beam->length >= 65 && b.y > beam->y - beam->length / 2;
+                        const bool lower = beam->beam == 2 ? b.y > (beam->top + beam->bottom) / 2 - 6
+                                                           : beam->length >= 65 && b.y > beam->y - beam->length / 2;
                         dx = f * m.dx;
                         dy = f * (lower ? m.bottom : m.top);
                     }
-                    if (ship.object && b.obj == ship.object) {
+                    if (!b.p2 && std::find(led_.begin(), led_.end(), b.obj) != led_.end()) {
                         shifted_ship |= px(dx + ship_dx) != px(dx) || px(dy + ship_dy) != px(dy);
                         dx += ship_dx;
                         dy += ship_dy;
@@ -789,8 +850,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                 filled.push_back(w.obj);
                 const PairMotion::BeamMove& m = beams.at(w.obj);
                 const float x = snap(f * m.dx) * float(S);
-                const float top = (float(kGutterLines + beam->y - beam->length + 1) + snap(f * m.top)) * float(S);
-                const float bottom = (float(kGutterLines + beam->y + 1) + snap(f * m.bottom)) * float(S);
+                const float top = (float(kGutterLines + beam->top) + snap(f * m.top)) * float(S);
+                const float bottom = (float(kGutterLines + beam->bottom) + snap(f * m.bottom)) * float(S);
                 const auto part = [](float v) { return int(std::lround((v - std::floor(v)) * 128.0f)); };
                 int wx = part(x), wt = part(top), wb = part(bottom);
                 const int fx = int(std::floor(x)) + wx / 128, ft = int(std::floor(top)) + wt / 128,
@@ -799,7 +860,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                 Body body{{fx, fx + (wx > 0)},
                           {ft, ft + (wt > 0)},
                           {fb, fb + (wb > 0)},
-                          beam->x + 4 - 2 * int(beam->width),
+                          beam->left,
                           beam->body};
                 const int wy = wt ? wt : wb;
                 Cmd c{false,
@@ -818,7 +879,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                 cmds_.push_back(c);
                 // A beam that leaves the ship during this step has no lower end yet: it is the one the next step
                 // draws.
-                if (from_a && other_ && beam->length < 65 && m.bottom < 0)
+                if (from_a && other_ && beam->beam == 1 && beam->length < 65 && m.bottom < 0)
                     for (uint32_t i = 0; i < other_->blits.size(); ++i) {
                         const BlitCmd& end = other_->blits[i];
                         if (end.obj != w.obj || end.buffer != 0)
@@ -1070,36 +1131,80 @@ void Interpolator::sides(const uint32_t* pal, uint32_t* out, size_t stride, int 
     }
 }
 
+std::array<double, 2> Interpolator::bob_place(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion,
+                                              float fraction, bool from_a) const {
+    double x = bob.x, y = bob.y;
+    if (!bob.p2 && std::find(led_.begin(), led_.end(), bob.object) != led_.end()) {
+        x += led_dx_;
+        y += led_dy_;
+    }
+    if (motion.ok) {
+        // The same sprite in the other step, by the object's position: its frames do not share a hotspot.
+        const EdgeBob* other = nullptr;
+        double best = 1e9;
+        for (const EdgeBob& candidate : adjacent.edge_bobs) {
+            const double dx = std::abs(candidate.ax - bob.ax), dy = std::abs(candidate.ay - bob.ay);
+            if (candidate.object == bob.object && candidate.update == bob.update && dx <= 24 && dy <= 24 &&
+                dx + dy < best) {
+                best = dx + dy;
+                other = &candidate;
+            }
+        }
+        if (other) {
+            const float f = from_a ? fraction : -fraction;
+            x += f * (other->ax - bob.ax);
+            y += f * (other->ay - bob.ay);
+        } else if (bob.continuation || bob.dx || bob.dy) {
+            x += fraction * bob.dx;
+            y += fraction * bob.dy;
+        } else if (const auto it = motion.objects.find(bob.object); it != motion.objects.end()) {
+            x += fraction * it->second[0];
+            y += fraction * it->second[1];
+        }
+    }
+    if (opt.grid) {
+        x = std::floor(x + 0.5);
+        y = std::floor(y + 0.5);
+    }
+    return {x, y};
+}
+
+void Interpolator::find_owned(const Step& step, const Step& adjacent, const PairMotion& motion, float fraction,
+                              bool from_a) {
+    owned_.clear();
+    if (opt.wide <= 0 || opt.extension == SceneryExtension::Off || step.layout != &kDiskLayout)
+        return;
+    for (const auto& bob : step.edge_bobs) {
+        if (bob.retired_at_side || bob.continuation || bob.masked)
+            continue;
+        const int left = int(std::lround(bob_place(bob, adjacent, motion, fraction, from_a)[0] * opt.scale));
+        if (!bob.cut && left >= 0 && left + bob.width * opt.scale <= w_)
+            continue;
+        const bool plain = std::any_of(step.objects.begin(), step.objects.end(), [&](const ObjectSnap& o) {
+            return o.addr == bob.object && (o.list == 2 || o.list == 3) && o.draw == 0x128E;
+        });
+        // One sprite (the game sometimes draws the same one twice), not an object made of several.
+        const bool alone = std::all_of(step.edge_bobs.begin(), step.edge_bobs.end(), [&](const EdgeBob& b) {
+            return b.object != bob.object || b.continuation ||
+                   (b.x == bob.x && b.y == bob.y && b.width == bob.width && b.height == bob.height);
+        });
+        if (plain && alone)
+            owned_.push_back(bob.object);
+    }
+}
+
 void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const PairMotion& motion, float fraction,
                                   bool from_a, const uint32_t* palette, uint32_t* out, size_t stride) {
     if (opt.wide <= 0 || opt.extension == SceneryExtension::Off)
         return;
     const int scale = opt.scale, border = opt.wide * scale;
     for (const auto& bob : step.edge_bobs) {
-        double x_pos = bob.x, y_pos = bob.y;
-        if (motion.ok) {
-            const auto other =
-                std::find_if(adjacent.edge_bobs.begin(), adjacent.edge_bobs.end(), [&](const EdgeBob& candidate) {
-                    return candidate.object == bob.object && candidate.update == bob.update &&
-                           std::abs(candidate.x - bob.x) <= 24 && std::abs(candidate.y - bob.y) <= 24;
-                });
-            if (other != adjacent.edge_bobs.end()) {
-                const float f = from_a ? fraction : -fraction;
-                x_pos += f * (other->x - bob.x);
-                y_pos += f * (other->y - bob.y);
-            } else if (!bob.continuation) {
-                if (const auto it = motion.objects.find(bob.object); it != motion.objects.end()) {
-                    x_pos += fraction * it->second[0];
-                    y_pos += fraction * it->second[1];
-                }
-            }
-        }
-        if (opt.grid) {
-            x_pos = std::floor(x_pos + 0.5);
-            y_pos = std::floor(y_pos + 0.5);
-        }
+        const auto [x_pos, y_pos] = bob_place(bob, adjacent, motion, fraction, from_a);
+        const bool whole = !bob.retired_at_side &&
+                           (bob.cut || (!bob.continuation &&
+                                        std::find(owned_.begin(), owned_.end(), bob.object) != owned_.end()));
         const int left = int(std::lround(x_pos * scale)), top = int(std::lround(y_pos * scale));
-        if (!bob.retired_at_side && left >= 0 && left + bob.width * scale <= w_)
+        if (!bob.retired_at_side && !whole && left >= 0 && left + bob.width * scale <= w_)
             continue;
         bool drawn = false;
         for (int sy = 0; sy < bob.height; ++sy) {
@@ -1108,7 +1213,16 @@ void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const 
                 const int x = left + sx * scale, ink = bob.pixels[size_t(sy) * bob.width + sx];
                 if (ink >= 16)
                     continue;
-                const uint32_t colour = palette[16 * int(Layer::Object) + ink];
+                const uint32_t colour = palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink];
+                if (whole) {
+                    const int x0 = std::max(x, -border), x1 = std::min(x + scale, w_ + border);
+                    for (int row = std::max(0, y); x0 < x1 && row < std::min(y + scale, kPlayfieldLines * scale);
+                         ++row) {
+                        std::fill_n(out + size_t(row) * stride + x0, x1 - x0, colour);
+                        drawn = true;
+                    }
+                    continue;
+                }
                 for (int side : {0, 1}) {
                     const int x0 = std::max(x, side ? w_ : -border);
                     // This shot was already removed by the game. Fill the
@@ -1149,10 +1263,12 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     }
     base(s);
     cmds_.clear();
+    led_.clear();
     std::fill(std::begin(weight_), std::end(weight_), 0);
     const float f = from_a ? t : t - 1.0f;
     // Without motion the commands are replayed in place when the surround needs them.
     other_ = from_a ? &b : &a;
+    find_owned(s, *other_, mo, f, from_a);
     if (mo.ok)
         build(s, mo, f, from_a, ship);
     else if (opt.wide > 0)
@@ -1174,8 +1290,8 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     // Palette blended per channel from a's to b's: exact at t = 0 and 1 (index = the canvas byte, Layer << 4 | colour).
     uint32_t pal[16 * 6];
     for (int i = 0; i < 16; ++i) {
-        uint32_t p = rgba_of(s.palette[i]);
-        if (mo.ok) {
+        uint32_t p = rgba_of(palette_override ? palette_override[i] : s.palette[i]);
+        if (mo.ok && !palette_override) {
             const uint32_t ca = rgba_of(a.palette[i]), cb = rgba_of(b.palette[i]);
             p = 0xFF000000u;
             for (int k = 0; k < 24; k += 8) {
@@ -1231,6 +1347,7 @@ void InterpPresenter::attach(Machine& m, int lines_per_frame) {
 bool InterpPresenter::frame_held(uint32_t* out, size_t stride) {
     if (!held_)
         return false;
+    interp.palette_override = nullptr;
     interp.render(*held_, *held_, PairMotion{}, 0.0f, out, stride);
     return true;
 }
@@ -1255,7 +1372,8 @@ bool InterpPresenter::frame(double tau, uint32_t* out, size_t stride, ShipInput 
     const bool next_known = n < st.size() && st[n].index == b.index + 1;
     const double next_span = next_known ? step_time(st[n]) - step_time(b) : 0.0;
     const double span = next_span >= 2.0 && next_span <= 8.0 ? next_span : previous_span;
-    if (tau - step_time(b) > std::max(hold_frames, span)) { // no new picture for a while
+    interp.palette_override = capture.flash_at(tau);
+    if (!interp.palette_override && tau - step_time(b) > std::max(hold_frames, span)) { // no new picture for a while
         if (Interpolator::gameplay(b))
             held_ = &b;
         return false;
