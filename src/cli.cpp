@@ -189,6 +189,8 @@ bool parse_modern(const std::string& spec, Options& o) {
             o.present.ships_on_top = true;
         else if (item == "fade")
             o.present.text_fade = true;
+        else if (item == "levelfade")
+            o.present.level_fade = true;
         else if (item == "bottom")
             o.present.bottom = true;
         else if (item == "noshade")

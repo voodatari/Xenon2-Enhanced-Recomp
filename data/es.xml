@@ -28,6 +28,7 @@
   <s id="font_smooth">Degradado suave de la fuente</s>
   <s id="ships_on_top">Nave siempre encima</s>
   <s id="text_fade">Fundido en los textos</s>
+  <s id="level_fade">Fundido al entrar y salir de los niveles</s>
   <s id="extend_bottom">Scroll bajo el marcador</s>
   <s id="bottom_shade">Marcador semitransparente</s>
   <s id="original">Original</s>
@@ -35,6 +36,7 @@
   <s id="native">Suave, baja resolución</s>
   <s id="help_ships_on_top">La nave y sus accesorios se dibujan por encima de los enemigos. En el original un enemigo grande los tapa cuando pasan por encima.</s>
   <s id="help_text_fade">Los textos de los menús y de los créditos aparecen y desaparecen con un fundido rápido en vez de hacerlo de golpe. Necesita la interpolación o un zoom distinto de Original.</s>
+  <s id="help_level_fade">El nivel aparece con un fundido al empezar (también al volver de la tienda o tras perder una nave) y se oscurece poco a poco al salir hacia la tienda o a la pantalla de carga, en vez de cortarse de golpe. Necesita el movimiento interpolado o Extender a 16:9.</s>
   <s id="help_bottom_shade">El scroll por detrás del marcador se oscurece, como visto a través de él. Desmárcalo para verlo con todo su brillo.</s>
   <s id="help_extend_bottom">El nivel y los sprites siguen desplazándose por detrás de las partes vacías del marcador, abajo. Necesita la interpolación.</s>
   <s id="help_font_smooth">El texto de los menús cambia de color en cada fila de píxeles, con un color intermedio entre cada par, en vez de cada dos filas. Necesita la interpolación o un zoom distinto de Original.</s>

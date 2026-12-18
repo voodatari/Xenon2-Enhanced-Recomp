@@ -152,6 +152,7 @@
         "reverb_music": "0",
         "menu_opacity": "65",
         "text_fade": "on",
+        "level_fade": "on",
         "extend_bottom": "on",
         "ships_on_top": "on",
         "menu_frosted": "on",
@@ -580,6 +581,29 @@
           "label": "Off",
           "set": {
             "text_fade": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "level_fade",
+      "label": "Fade levels in and out",
+      "group": "Video",
+      "defaults": {
+        "level_fade": "on"
+      },
+      "help": "A level fades in when it starts and fades out when it is left for the shop or the loading screen, instead of cutting at once.",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "level_fade": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "level_fade": "off"
           }
         }
       ]

@@ -48,6 +48,7 @@ void for_each_option(S& s, F&& f) {
     f("font_smooth", s.font_smooth);
     f("ships_on_top", s.ships_on_top);
     f("text_fade", s.text_fade);
+    f("level_fade", s.level_fade);
     f("extend_bottom", s.extend_bottom);
     f("bottom_shade", s.bottom_shade);
     f.choice("starfield", s.starfield, {"off", "on", "lowres"});
@@ -213,6 +214,7 @@ void apply_preset(Settings& s, Profile p) {
         preset.font_smooth = false;
         preset.ships_on_top = false;
         preset.text_fade = false;
+        preset.level_fade = false;
         preset.extend_bottom = false;
         preset.starfield = "off";
         preset.filter = FilterSetting::A500;

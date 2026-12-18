@@ -1252,6 +1252,54 @@ bool Presenter::held_matches(const Step& s, const std::vector<uint8_t>& front) {
 }
 
 Canvas Presenter::at(double tau, const std::vector<uint8_t>& front, ShipInput ship) {
+    level_shown_ = false;
+    return level_faded(tau, scene_at(tau, front, ship));
+}
+
+// A level comes on from black, and when it is left (for the shop, a loading screen, GET READY after a lost ship) its
+// last picture goes dark before what follows is shown: the game itself cuts. Measured in emulated frames.
+Canvas Presenter::level_faded(double tau, const Canvas& scene) {
+    constexpr double kFadeIn = 30, kFadeOut = 20;
+    const double elapsed = light_time_ < 0 ? 0.0 : std::clamp(tau - light_time_, 0.0, 8.0);
+    light_time_ = tau;
+    if (!eff_.level_fade) {
+        level_light_ = 1;
+        level_left_ = false;
+        return scene;
+    }
+    Canvas picture = scene;
+    if (level_shown_) {
+        level_light_ = std::min(1.0, level_light_ + elapsed / kFadeIn);
+        level_left_ = true;
+    } else if (level_left_ && level_light_ > 0 && level_canvas_.rgba == level_.data() &&
+               level_.size() == size_t(level_canvas_.w) * size_t(level_canvas_.h) * 4) {
+        level_light_ = std::max(0.0, level_light_ - elapsed / kFadeOut);
+        picture = level_canvas_;
+    } else {
+        level_left_ = false;
+        level_light_ = 0;
+        return scene;
+    }
+    if (level_light_ >= 1)
+        return scene;
+    if (level_light_ <= 0 && !level_shown_) {
+        level_left_ = false;
+        return scene;
+    }
+    const size_t n = size_t(picture.w) * size_t(picture.h);
+    dimmed_.resize(n * 4);
+    const uint32_t k = uint32_t(std::lround(level_light_ * 256.0));
+    const auto* from = reinterpret_cast<const uint32_t*>(picture.rgba);
+    auto* to = reinterpret_cast<uint32_t*>(dimmed_.data());
+    for (size_t i = 0; i < n; ++i) {
+        const uint32_t c = from[i];
+        to[i] = (c & 0xFF000000u) | (((c & 0x00FF00FFu) * k >> 8) & 0x00FF00FFu) |
+                (((c & 0x0000FF00u) * k >> 8) & 0x0000FF00u);
+    }
+    return {dimmed_.data(), picture.w, picture.h, picture.scale};
+}
+
+Canvas Presenter::scene_at(double tau, const std::vector<uint8_t>& front, ShipInput ship) {
     if (intro_.active() && video_)
         return {intro_.render(tau, front, video_->front_palettes(), intro_scale_), kFrameWidth * intro_scale_,
                 kFrameHeight * intro_scale_, intro_scale_};
@@ -1284,8 +1332,8 @@ Canvas Presenter::at(double tau, const std::vector<uint8_t>& front, ShipInput sh
         }
     }
     const int S = scale_, WS = wide_px_ * S, Wc = kFrameWidth * S, W = Wc + 2 * WS, H = kFrameHeight * S;
-    full_.resize(size_t(W) * size_t(H) * 4);
-    uint32_t* out = reinterpret_cast<uint32_t*>(full_.data());
+    level_.resize(size_t(W) * size_t(H) * 4);
+    uint32_t* out = reinterpret_cast<uint32_t*>(level_.data());
     uint32_t* centre = out + WS;
     bool have = replay && ip_->frame(tau, centre + size_t(kFrameTop * S) * size_t(W), size_t(W), ship);
     // A game pause stops the steps, and the frame on display stays the held step's picture: keep showing that picture
@@ -1342,7 +1390,9 @@ Canvas Presenter::at(double tau, const std::vector<uint8_t>& front, ShipInput sh
             std::fill(dst + Wc, dst + Wc + WS, 0xFF000000u);
         }
     }
-    return {full_.data(), W, H, S};
+    level_shown_ = true;
+    level_canvas_ = {level_.data(), W, H, S};
+    return level_canvas_;
 }
 
 void PresentClock::frame_done(uint64_t now_ns, double frames) {

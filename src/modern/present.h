@@ -48,6 +48,7 @@ struct PresentOptions {
     bool bottom = false;           // the scroll goes on behind the status panel (needs interp)
     bool bottom_shade = true;      // darkened there
     bool text_fade = false;        // texts of the menu scenes fade in and out instead of popping
+    bool level_fade = false;       // a level fades in when it comes on and out when it is left
     bool ships_on_top = false;     // the ships and their accessories are drawn above the enemies (TwoPlayer)
     int render_threads = 0; // bands of one picture drawn in parallel (0: one per core, at most 8); the picture is the
                             // same for any number
@@ -268,6 +269,15 @@ private:
     bool keep_capture_ = false;
     std::unique_ptr<InterpPresenter> ip_;
     std::vector<uint8_t> full_;
+    // The picture at() shows before the level's fades: the level's own picture is drawn in level_, which keeps the
+    // last one while it fades out.
+    Canvas scene_at(double tau, const std::vector<uint8_t>& front, ShipInput ship);
+    Canvas level_faded(double tau, const Canvas& scene);
+    std::vector<uint8_t> level_, dimmed_;
+    Canvas level_canvas_;
+    bool level_shown_ = false; // scene_at() returned the level's picture
+    bool level_left_ = false;  // the level was on display and has not faded out yet
+    double level_light_ = 0, light_time_ = -1;
 };
 
 class PresentClock {

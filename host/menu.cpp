@@ -230,6 +230,7 @@ void Menu::refresh() {
             toggle("font_smooth", s.font_smooth);
             toggle("ships_on_top", s.ships_on_top);
             toggle("text_fade", s.text_fade);
+            toggle("level_fade", s.level_fade);
             toggle("extend_bottom", s.extend_bottom);
             if (s.extend_bottom)
                 toggle("bottom_shade", s.bottom_shade);
