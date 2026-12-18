@@ -911,16 +911,21 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             bool star = s.layout->star_pc(w.pc);
             if (star && w.buffer == 0) {
                 uint32_t off = w.addr - s.draw_buf;
-                for (uint32_t back : {0u, 0x28u, 0x50u}) {
-                    auto it = star_at.find(off - back);
-                    if (it != star_at.end() && (s.stars[size_t(3 * it->second + 1)] & (w.value & ~w.old))) {
-                        // From the line it was drawn on to where the star really is at this time. Without the
-                        // sub-line part the star would fall back to its drawn line at every step.
-                        if (mo.star_ok[size_t(it->second)])
-                            dy = star_frac(s, it->second) + f * mo.star_dy[size_t(it->second)];
-                        break;
+                // The table can already hold the next position: during a boss the game moves its stars after drawing
+                // them, one or two lines on. Search a few lines below, the drawn line first.
+                bool found = false;
+                for (uint32_t ahead = 0; ahead <= 3 && !found; ++ahead)
+                    for (uint32_t back : {0u, 0x28u, 0x50u}) {
+                        auto it = star_at.find((off - back + ahead * kLineBytes) % (192 * kLineBytes));
+                        if (it != star_at.end() && (s.stars[size_t(3 * it->second + 1)] & (w.value & ~w.old))) {
+                            // From the line it was drawn on to where the star really is at this time. Without the
+                            // sub-line part the star would fall back to its drawn line at every step.
+                            if (mo.star_ok[size_t(it->second)])
+                                dy = float(ahead) + star_frac(s, it->second) + f * mo.star_dy[size_t(it->second)];
+                            found = true;
+                            break;
+                        }
                     }
-                }
             }
             Cmd c{false, star,          uint8_t(int(star ? Layer::Stars : Layer::Other) << 4), 0, 0, false, false,
                   0,     uint32_t(wi++)};
