@@ -368,7 +368,18 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
         const bool masked = std::any_of(cur_.blits.begin(), cur_.blits.end(),
                                         [&](const BlitCmd& b) { return b.obj == bob.object && layout->tile_pc(b.pc); });
         bob.masked = masked;
-        bob.cut = !masked && !bob.drawn_inside && (bob.x < 0 || bob.x + bob.width > kWidth);
+        for (const BlitCmd& b : cur_.blits) {
+            const uint8_t side = b.x < 16 ? 1 : b.x + 16 * b.w >= kWidth ? 2 : 0;
+            if (!side || !b.obj || b.obj == bob.object || b.seq < bob.seq || !layout->tile_pc(b.pc))
+                continue;
+            const int top = int(std::floor(bob.y));
+            for (int row = std::max(0, b.y - top); row < std::min(bob.height, b.y + b.h - top); ++row) {
+                bob.walled.resize(size_t(bob.height));
+                bob.walled[size_t(row)] |= side;
+            }
+        }
+        // In a wall it stays as the game drew it, with its part beyond that side hidden on those rows.
+        bob.cut = !masked && bob.walled.empty() && !bob.drawn_inside && (bob.x < 0 || bob.x + bob.width > kWidth);
     }
     if (edge_width && !steps_.empty() && !cur_.partial && swap_frame > steps_.back().swap_frame &&
         swap_frame - steps_.back().swap_frame <= 8)
@@ -539,6 +550,7 @@ EdgeBob* DrawCapture::capture_edge_bob(const Machine& m, uint32_t gfx, double an
         return nullptr;
     EdgeBob bob;
     bob.object = object;
+    bob.seq = seq_;
     bob.p2 = is_second_ship && is_second_ship(object);
     bob.update = long_at(m, object + 2) & 0xFFFFFF;
     bob.projectile = bob.update == 0x5850 || bob.update == 0x57BC;

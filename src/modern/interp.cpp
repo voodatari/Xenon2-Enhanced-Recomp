@@ -1418,7 +1418,7 @@ void Interpolator::find_owned(const Step& step, const Step& adjacent, const Pair
     if (opt.wide <= 0 || opt.extension == SceneryExtension::Off || step.layout != &kDiskLayout)
         return;
     for (const auto& bob : step.edge_bobs) {
-        if (bob.retired_at_side || bob.continuation || bob.masked)
+        if (bob.retired_at_side || bob.continuation || bob.masked || !bob.walled.empty())
             continue;
         const int left = int(std::lround(bob_place(bob, adjacent, motion, fraction, from_a)[0] * opt.scale));
         if (!bob.cut && left >= 0 && left + bob.width * opt.scale <= w_)
@@ -1452,13 +1452,17 @@ void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const 
         bool drawn = false;
         for (int sy = 0; sy < bob.height; ++sy) {
             const int y = top + sy * scale;
+            // Where it is in a wall nothing of it is drawn from the inner edge of the wall's tiles outwards.
+            const uint8_t wall = bob.walled.empty() ? 0 : bob.walled[size_t(sy)];
+            const int inner_left = wall & 1 ? 16 * scale : -border,
+                      inner_right = wall & 2 ? w_ - 16 * scale : w_ + border;
             for (int sx = 0; sx < bob.width; ++sx) {
                 const int x = left + sx * scale, ink = bob.pixels[size_t(sy) * bob.width + sx];
                 if (ink >= 16)
                     continue;
                 const uint32_t colour = palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink];
                 if (whole) {
-                    const int x0 = std::max(x, -border), x1 = std::min(x + scale, w_ + border);
+                    const int x0 = std::max(x, inner_left), x1 = std::min(x + scale, inner_right);
                     for (int row = std::max(0, y); x0 < x1 && row < std::min(y + scale, kPlayfieldLines * scale);
                          ++row) {
                         std::fill_n(out + size_t(row) * stride + x0, x1 - x0, colour);
@@ -1467,10 +1471,10 @@ void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const 
                     continue;
                 }
                 for (int side : {0, 1}) {
-                    const int x0 = std::max(x, side ? w_ : -border);
+                    const int x0 = std::max(x, side ? w_ : inner_left);
                     // This shot was already removed by the game. Fill the
                     // few missing pixels between its retirement and the seam.
-                    const int x1 = std::min(x + scale, side ? w_ + border : bob.retired_at_side ? w_ : 0);
+                    const int x1 = std::min(x + scale, side ? inner_right : bob.retired_at_side ? w_ : 0);
                     if (x1 <= x0)
                         continue;
                     for (int row = std::max(0, y); row < std::min(y + scale, kPlayfieldLines * scale); ++row) {
