@@ -10,6 +10,11 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [0.5.0] - 2026-12-17
 
+- **Fade levels in and out** (Video, on by default): a level fades in when it starts, also back from the shop or after a
+  lost ship, and fades out when it is left for the shop or the loading screen, where the game cuts at once.
+- The ship's accessories are no longer cut at the edge of the 16:9 area, and the ship shows on the line above the status
+  panel when it flies over it.
+- The scroll behind the status panel no longer goes black when the ship pulls the scroll back for a while.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
 - **Keep the GPU clock up** (Timing, on by default): the GPU gets extra work after each picture, so its power saving no
   longer lowers the clock until pictures miss their refresh. This was the stutter seen during bosses on NVIDIA cards.

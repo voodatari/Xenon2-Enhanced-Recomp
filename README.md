@@ -74,6 +74,12 @@ In the menus and the credits the Amiga makes lines of text appear and disappear 
 
 <p align="center"><img src="docs/images/compare-fade.webp" alt="The main menu side by side at half speed: on the left the text appears and disappears at once, on the right it fades in and out"></p>
 
+### Levels that fade in and out
+
+The Amiga cuts from a level to the shop or to the loading screen at once, and brings a level in with a very short fade.
+With **Fade levels in and out** the level comes up from black in half a second and goes dark in a third of a second
+when it is left.
+
 ### The scroll goes on behind the score
 
 At the bottom the Amiga keeps eight black lines for the status panel. With **Scroll behind the status panel** the level

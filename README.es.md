@@ -75,6 +75,12 @@ Con **Fundido en los textos** tardan un tercio de segundo.
 
 <p align="center"><img src="docs/images/compare-fade.webp" alt="El menú principal lado a lado, a media velocidad: a la izquierda el texto aparece y desaparece de golpe, a la derecha entra y sale con un fundido"></p>
 
+### Niveles con fundido
+
+El Amiga pasa de un nivel a la tienda o a la pantalla de carga de golpe, y hace entrar el nivel con un fundido muy
+corto. Con **Fundido al entrar y salir de los niveles** el nivel aparece desde negro en medio segundo y se oscurece en
+un tercio de segundo al salir.
+
 ### El scroll sigue por detrás del marcador
 
 Abajo, el Amiga reserva ocho líneas negras para el marcador. Con **Scroll bajo el marcador** el nivel y los sprites
