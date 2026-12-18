@@ -322,6 +322,7 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             s.list = l;
             s.update = long_at(m, o + 2) & 0xFFFFFF;
             s.draw = long_at(m, o + 6) & 0xFFFFFF;
+            s.sprite = s.draw == 0x128E || (w16(s.draw) == 0x4EF9 && long_at(m, s.draw + 2) == 0x128E);
             s.hit = long_at(m, o + 0xA) & 0xFFFFFF;
             s.gfx = long_at(m, o + 0x16) & 0xFFFFFF;
             s.x = int16_t(w16(o + 0x20));
@@ -355,7 +356,7 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
         cur_.vars[i] = w16(layout->var_addr[size_t(i)]);
     if (edge_width && layout == &kDiskLayout) {
         for (const auto& enemy : cur_.objects) {
-            if (enemy.list > 3 || enemy.draw != 0x128E || (enemy.x >= 0 && enemy.x < kWidth))
+            if (enemy.list > 3 || !enemy.sprite || (enemy.x >= 0 && enemy.x < kWidth))
                 continue;
             if (std::none_of(cur_.edge_bobs.begin(), cur_.edge_bobs.end(),
                              [&](const EdgeBob& bob) { return bob.object == enemy.addr; }))

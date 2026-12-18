@@ -1424,7 +1424,7 @@ void Interpolator::find_owned(const Step& step, const Step& adjacent, const Pair
         if (!bob.cut && left >= 0 && left + bob.width * opt.scale <= w_)
             continue;
         const bool plain = std::any_of(step.objects.begin(), step.objects.end(), [&](const ObjectSnap& o) {
-            return o.addr == bob.object && (o.list == 2 || o.list == 3) && o.draw == 0x128E;
+            return o.addr == bob.object && (o.list == 2 || o.list == 3) && o.sprite;
         });
         // One sprite (the game sometimes draws the same one twice), not an object made of several.
         const bool alone = std::all_of(step.edge_bobs.begin(), step.edge_bobs.end(), [&](const EdgeBob& b) {

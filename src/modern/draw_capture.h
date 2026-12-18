@@ -79,7 +79,8 @@ struct ObjectSnap {
     uint32_t addr = 0;
     uint8_t list = 0;
     uint32_t update = 0, draw = 0, hit = 0, gfx = 0; // +2, +6, +$A, +$16
-    int16_t x = 0, y = 0;                            // +$20, +$24
+    bool sprite = false;  // drawn by the plain sprite routine: $128E, or a jump to it (the API slot $E12)
+    int16_t x = 0, y = 0; // +$20, +$24
     // A wide beam, the player's (beam 1) or a tank's (beam 2): its length in lines (+$28), the lines its body covers
     // [top, bottom), the left of the body's 32-pixel window and the masks of one line of it.
     uint8_t beam = 0;
