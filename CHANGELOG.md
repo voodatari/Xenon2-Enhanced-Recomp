@@ -14,6 +14,7 @@ This project contains no game data. See `README.md` for the legal position.
   lost ship, and fades out when it is left for the shop or the loading screen, where the game cuts at once.
 - The ship's accessories are no longer cut at the edge of the 16:9 area, and the ship shows on the line above the status
   panel when it flies over it.
+- The snake of level 3 is no longer cut where its segments cross the edge of the original screen in the 16:9 area.
 - The scroll behind the status panel no longer goes black when the ship pulls the scroll back for a while.
 - Last guardian: the background and the stars go on scrolling at the top of its scene again, as in the original. Its
   own code scrolls them there on purpose; 0.4.0 had stopped them.
