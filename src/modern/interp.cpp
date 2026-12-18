@@ -1591,7 +1591,7 @@ void InterpPresenter::attach(Machine& m, int lines_per_frame) {
     lines_ = lines_per_frame;
     capture.capture_data = true;
     capture.keep = true;
-    capture.max_kept = 3;
+    capture.max_kept = 12; // the scroll behind the panel follows the steps a late picture skips
     capture.attach(m);
 }
 
@@ -1635,11 +1635,16 @@ bool InterpPresenter::frame(double tau, uint32_t* out, size_t stride, ShipInput 
         motion_for_ = b.index;
         previous_tau_ = -1.0;
     }
-    // A step that was passed over without being shown: the scroll behind the panel still has to follow it.
-    if (interp.opt.bottom && interpolate && consecutive && n >= 3 && st[n - 3].index + 1 == st[n - 2].index &&
-        !interp.below_knows(st[n - 2].index) && interp.below_knows(st[n - 3].index))
-        interp.below_link(st[n - 3].index, st[n - 2].index,
-                          interp.analyse(n >= 4 ? &st[n - 4] : nullptr, st[n - 3], st[n - 2]));
+    // Steps that were passed over without being shown (a late picture can skip several): the scroll behind the panel
+    // still has to follow them, from the newest step it knows.
+    if (interp.opt.bottom && interpolate && consecutive && n >= 3 && !interp.below_knows(st[n - 2].index)) {
+        size_t known = n - 2;
+        while (known > 0 && st[known - 1].index + 1 == st[known].index && !interp.below_knows(st[known].index))
+            --known;
+        for (size_t i = known; i + 2 < n && interp.below_knows(st[i].index); ++i)
+            interp.below_link(st[i].index, st[i + 1].index,
+                              interp.analyse(i > 0 ? &st[i - 1] : nullptr, st[i], st[i + 1]));
+    }
     auto t0 = std::chrono::steady_clock::now();
     if (consecutive && motion_.ok && interpolate && span > 0) {
         double t = std::clamp((tau - step_time(b)) / span, 0.0, 1.0);
