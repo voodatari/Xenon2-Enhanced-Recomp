@@ -1181,7 +1181,9 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
                               bool from_a, const uint32_t* palette, uint32_t* out, size_t stride) {
     constexpr int kKept = 40; // lines above the playfield's end that are remembered
     constexpr int kPanel = kLines - kPlayfieldLines;
-    const int S = opt.scale, G = kGutterLines * S, slots = (kKept + kPanel + 24) * S;
+    // Scenery that has gone down past the panel stays remembered this far: pulled back, the scroll brings it up again.
+    constexpr int kBack = 512;
+    const int S = opt.scale, G = kGutterLines * S, slots = (kKept + kPanel + kBack) * S;
     auto reset = [&](History& h) {
         h.pixels.assign(size_t(slots) * size_t(w_), 0xFF);
         h.rows.assign(size_t(slots), INT64_MIN);
