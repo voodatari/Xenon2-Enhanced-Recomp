@@ -15,6 +15,8 @@ This project contains no game data. See `README.md` for the legal position.
 - The ship's accessories are no longer cut at the edge of the 16:9 area, and the ship shows on the line above the status
   panel when it flies over it.
 - The scroll behind the status panel no longer goes black when the ship pulls the scroll back for a while.
+- Last guardian: the background and the stars go on scrolling at the top of its scene again, as in the original. Its
+  own code scrolls them there on purpose; 0.4.0 had stopped them.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
 - **Keep the GPU clock up** (Timing, on by default): the GPU gets extra work after each picture, so its power saving no
   longer lowers the clock until pictures miss their refresh. This was the stutter seen during bosses on NVIDIA cards.

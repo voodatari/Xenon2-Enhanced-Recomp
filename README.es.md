@@ -259,8 +259,6 @@ con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre
   - Al vender o sustituir un arma queda, donde había un enlace a otro registro, un puntero a la rutina de «no dibujar
     nada» del juego, y la limpieza de armas escribe después un cero encima de esa rutina. Podía romper el juego al cargar
     el nivel siguiente. Arreglado aquí.
-  - Arriba del todo en la escena del último guardián, el primer plano se para, pero el código del guardián sigue moviendo
-    el fondo y las estrellas. Arreglado aquí con la interpolación puesta.
   - Una línea de los créditos que empieza a encogerse se ve dos veces durante tres fotogramas: su primer paso pequeño se
     dibuja encima de la línea a tamaño completo, sin borrarla. Arreglado aquí con el zoom suave.
 - **En xenon2-recomp, el port del que parte este proyecto** (los tres en su interpolación): las estrellas del fondo retrocedían un

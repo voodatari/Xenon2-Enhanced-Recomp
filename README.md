@@ -254,8 +254,6 @@ Choosing *Amiga* by hand keeps the Amiga music for good.
   - Selling or replacing a weapon leaves a pointer to the game's "draw nothing" routine where a link to another record
     used to be, and the weapon clean-up then writes a zero over that routine. It could break the game while loading the
     next level. Fixed here.
-  - At the top of the last guardian's scene the foreground stops, but the guardian's code keeps scrolling the background
-    and the stars. Fixed here with interpolation on.
   - A line of the credits that starts to zoom out shows twice for three frames: its first smaller step is drawn over the
     full-size line without clearing it. Fixed here with the smooth zoom.
 - **In xenon2-recomp, the port this project starts from** (all three in its interpolation): the background stars stepped
