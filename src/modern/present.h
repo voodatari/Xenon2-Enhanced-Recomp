@@ -222,7 +222,6 @@ private:
     std::shared_ptr<const MenuZoomImage> zoom_image_;
     bool menu_star_hooks_ = false;
     bool edge_bob_hook_ = false;
-    bool boss_scroll_hook_ = false;
     std::array<uint8_t, 8> menu_star_colours_{};
     uint64_t menu_star_frames_ = 0;
     uint64_t menu_extended_frames_ = 0;

@@ -972,17 +972,6 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
                     ip_->capture.retire_edge_shot(mm, true);
             });
     }
-    if (eff_.interp && !boss_scroll_hook_ && layout_ == &kDiskLayout) {
-        // The last guardian's code goes on scrolling the background and the stars by itself once the scenery has
-        // reached its top ($55D84: with $CD0 at 0 it calls both scroll routines with the ship's pace). Everything
-        // stops together instead, until the ship takes the scroll back down.
-        boss_scroll_hook_ = true;
-        m.add_trap(0x55D84, [this](Machine& mm) {
-            if (eff_.interp && mm.read32(0x55D84) == 0x4A780CD0 && mm.read32(0x55D8E) == 0x0CDA4EB8 &&
-                mm.read32(0x55D92) == 0x0ED83038 && mm.read16(0xCD0) == 0)
-                mm.set_pc(0x55D9E);
-        });
-    }
     scale_ = eff_.interp || eff_.zoom != ZoomMode::Original ? std::clamp(eff_.scale, 1, 4) : 1;
     const bool need = eff_.interp || keep_capture || extend;
     if (need && !ip_) {
