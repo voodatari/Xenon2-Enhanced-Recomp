@@ -367,7 +367,7 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
         const bool masked = std::any_of(cur_.blits.begin(), cur_.blits.end(),
                                         [&](const BlitCmd& b) { return b.obj == bob.object && layout->tile_pc(b.pc); });
         bob.masked = masked;
-        bob.cut = !masked && (bob.x < 0 || bob.x + bob.width > kWidth);
+        bob.cut = !masked && !bob.drawn_inside && (bob.x < 0 || bob.x + bob.width > kWidth);
     }
     if (edge_width && !steps_.empty() && !cur_.partial && swap_frame > steps_.back().swap_frame &&
         swap_frame - steps_.back().swap_frame <= 8)
@@ -476,18 +476,23 @@ void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
     // Capture before $107E has a chance to clip the sprite or reject it.
     if (!edge_width && !below)
         return;
-    // The first four lists: the player's ship and what is mounted on it, then enemies and shots.
+    // The first four lists: the player's ship and what is mounted on it, then enemies and shots. While it draws, the
+    // game can chain several lists into the fifth one (the ship's, its mountings' and others' records, the first
+    // lists left empty): the record is looked for there last.
     uint32_t object = 0;
-    for (const int list : {2, 3, 1, 0})
-        if (!object)
-            object = find_object(m, list);
+    int found = -1;
+    for (const int list : {2, 3, 1, 0, 4})
+        if (!object && (object = find_object(m, list)) != 0)
+            found = list;
     if (!object)
         return;
-    if (auto* bob = capture_edge_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object);
-        bob && flash)
-        for (auto& ink : bob->pixels)
-            if (ink != 0xFF)
-                ink = 7; // OR the mask into planes 0–2 and clear it in plane 3.
+    if (auto* bob = capture_edge_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object)) {
+        bob->drawn_inside = found == 4;
+        if (flash)
+            for (auto& ink : bob->pixels)
+                if (ink != 0xFF)
+                    ink = 7; // OR the mask into planes 0–2 and clear it in plane 3.
+    }
 }
 
 void DrawCapture::retire_edge_shot(Machine& m, bool player) {

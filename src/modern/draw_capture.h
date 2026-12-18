@@ -100,6 +100,7 @@ struct EdgeBob {
     bool projectile = false, retired_at_side = false;
     bool p2 = false;             // the second player's (drawn tinted)
     bool cut = false;            // the game drew it clipped at a side, or not at all: its part inside is drawn here too
+    bool drawn_inside = false;   // the game draws its part inside itself, clipped at the side (the chained fifth list)
     std::vector<uint8_t> pixels; // 0..15 palette indices, 0xFF transparent
 };
 
