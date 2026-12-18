@@ -17,6 +17,7 @@ This project contains no game data. See `README.md` for the legal position.
 - Level 3 snake in the 16:9 area: it is no longer cut where it crosses the edge of the original screen, and where it
   goes into the holes of the walls at the sides it stays inside the wall beyond the edge too.
 - The scroll behind the status panel no longer goes black when the ship pulls the scroll back for a while.
+  It also stays right after a late picture that skips several steps, which used to forget it and show black again.
 - Last guardian: the background and the stars go on scrolling at the top of its scene again, as in the original. Its
   own code scrolls them there on purpose; 0.4.0 had stopped them.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
