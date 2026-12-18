@@ -79,7 +79,7 @@ Con **Fundido en los textos** tardan un tercio de segundo.
 
 El Amiga pasa de un nivel a la tienda o a la pantalla de carga de golpe, y hace entrar el nivel con un fundido muy
 corto. Con **Fundido al entrar y salir de los niveles** el nivel aparece desde negro en medio segundo y se oscurece en
-un tercio de segundo al salir.
+algo menos de medio segundo al salir.
 
 ### El scroll sigue por detrás del marcador
 

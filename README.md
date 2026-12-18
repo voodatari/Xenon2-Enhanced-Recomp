@@ -77,8 +77,8 @@ In the menus and the credits the Amiga makes lines of text appear and disappear 
 ### Levels that fade in and out
 
 The Amiga cuts from a level to the shop or to the loading screen at once, and brings a level in with a very short fade.
-With **Fade levels in and out** the level comes up from black in half a second and goes dark in a third of a second
-when it is left.
+With **Fade levels in and out** the level comes up from black in half a second and goes dark in a little under half
+a second when it is left.
 
 ### The scroll goes on behind the score
 
