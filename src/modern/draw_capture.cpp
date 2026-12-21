@@ -504,9 +504,11 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
             return std::none_of(previous.edge_bobs.begin(), previous.edge_bobs.end(),
                                 [&](const EdgeBob& old) { return old.object == live.object; });
         };
-        // Still drawn by the game, or shot down: something new (its explosion) is drawn where it was.
+        // Still drawn by the game, or shot down: something new of another kind (its explosion) is drawn where it was. A
+        // new one of the same kind is the next of a stream of shots.
         if (std::any_of(native_begin, native_stop, [&](const EdgeBob& live) {
-                return (live.object == bob.object && near(live, 24)) || (is_new(live) && near(live, 16));
+                return (live.object == bob.object && near(live, 24)) ||
+                       (live.update != bob.update && is_new(live) && near(live, 16));
             }))
             continue;
         if (std::any_of(native_stop, native_begin + std::ptrdiff_t(side_count),
@@ -514,8 +516,10 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
             continue; // carried on at the side
         if (!bob.leaving_bottom) {
             const auto* next = object(cur_, bob.object);
-            if (next && next->update == bob.update && next->sprite)
-                continue; // alive and drawn some other way
+            // Alive and drawn some other way. Not a new object given the same record somewhere else.
+            if (next && next->update == bob.update && next->sprite && std::abs(next->x - bob.ax - bob.dx) <= 32 &&
+                std::abs(next->y - bob.ay - bob.dy) <= 32)
+                continue;
         }
         auto continued = bob;
         continued.x += continued.dx;
