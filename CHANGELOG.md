@@ -20,6 +20,8 @@ This project contains no game data. See `README.md` for the legal position.
   It also stays right after a late picture that skips several steps, which used to forget it and show black again.
 - Enemies and shots going down behind the status panel no longer break at its edge: the part behind the panel joins
   the part above it, and small shots no longer vanish there.
+  Shots and enemies that the game removes as they reach the panel go on down out of the picture instead of
+  vanishing.
 - Last guardian: the background and the stars go on scrolling at the top of its scene again, as in the original. Its
   own code scrolls them there on purpose; 0.4.0 had stopped them.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
