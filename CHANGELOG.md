@@ -23,6 +23,7 @@ This project contains no game data. See `README.md` for the legal position.
   Shots and enemies that the game removes as they reach the panel go on down out of the picture instead of
   vanishing.
 - The holes in the walls that enemies come out of no longer shake when an enemy comes out or leaves.
+- No part of those holes shakes any more, and an enemy coming out of one stays hidden behind the wall, also under the status panel.
 - Last guardian: the background and the stars go on scrolling at the top of its scene again, as in the original. Its
   own code scrolls them there on purpose; 0.4.0 had stopped them.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
