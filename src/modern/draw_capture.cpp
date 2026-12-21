@@ -381,7 +381,7 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
         // In a wall it stays as the game drew it, with its part beyond that side hidden on those rows.
         bob.cut = !masked && bob.walled.empty() && !bob.drawn_inside && (bob.x < 0 || bob.x + bob.width > kWidth);
     }
-    if (edge_width && !steps_.empty() && !cur_.partial && swap_frame > steps_.back().swap_frame &&
+    if ((edge_width || below) && !steps_.empty() && !cur_.partial && swap_frame > steps_.back().swap_frame &&
         swap_frame - steps_.back().swap_frame <= 8)
         continue_edge_bobs(steps_.back());
     for (int i = 0; i < kStars * 3; ++i)
@@ -437,6 +437,10 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
     }
     const size_t native_count = cur_.edge_bobs.size();
     for (const auto& bob : previous.edge_bobs) {
+        if (!edge_width)
+            break;
+        if (bob.leaving_bottom)
+            continue;
         const bool right = bob.dx > 0 && (bob.retired_at_side || bob.x + bob.width >= kWidth - 8);
         const bool left = bob.dx < 0 && (bob.retired_at_side || bob.x <= 8);
         if (!left && !right)
@@ -477,6 +481,50 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
         if (continued.x + continued.width <= -edge_width - std::abs(continued.dx) ||
             continued.x >= kWidth + edge_width + std::abs(continued.dx) || continued.y >= kPlayfieldLines ||
             continued.y + continued.height <= 0)
+            continue;
+        ++continued.continuation;
+        cur_.edge_bobs.push_back(std::move(continued));
+    }
+
+    // At the panel the game removes its shots and stops drawing some enemies while part of them still shows behind it:
+    // those go on down with their last movement until they are out of the picture.
+    if (!below)
+        return;
+    const size_t side_count = cur_.edge_bobs.size();
+    for (const auto& bob : previous.edge_bobs) {
+        const auto native_begin = cur_.edge_bobs.begin();
+        const auto native_stop = native_begin + std::ptrdiff_t(native_count);
+        if (bob.retired_at_side || (bob.continuation && !bob.leaving_bottom) || bob.dy <= 0 ||
+            bob.y + bob.height + bob.dy <= kPlayfieldLines || bob.y >= kLines)
+            continue;
+        const auto near = [&](const EdgeBob& live, double reach) {
+            return std::abs(live.ax - bob.ax - bob.dx) <= reach && std::abs(live.ay - bob.ay - bob.dy) <= reach;
+        };
+        const auto is_new = [&](const EdgeBob& live) {
+            return std::none_of(previous.edge_bobs.begin(), previous.edge_bobs.end(),
+                                [&](const EdgeBob& old) { return old.object == live.object; });
+        };
+        // Still drawn by the game, or shot down: something new (its explosion) is drawn where it was.
+        if (std::any_of(native_begin, native_stop, [&](const EdgeBob& live) {
+                return (live.object == bob.object && near(live, 24)) || (is_new(live) && near(live, 16));
+            }))
+            continue;
+        if (std::any_of(native_stop, native_begin + std::ptrdiff_t(side_count),
+                        [&](const EdgeBob& side) { return side.object == bob.object; }))
+            continue; // carried on at the side
+        if (!bob.leaving_bottom) {
+            const auto* next = object(cur_, bob.object);
+            if (next && next->update == bob.update && next->sprite)
+                continue; // alive and drawn some other way
+        }
+        auto continued = bob;
+        continued.x += continued.dx;
+        continued.y += continued.dy;
+        continued.ax += continued.dx;
+        continued.ay += continued.dy;
+        continued.cut = false;
+        continued.leaving_bottom = true;
+        if (continued.y >= kLines)
             continue;
         ++continued.continuation;
         cur_.edge_bobs.push_back(std::move(continued));

@@ -1359,8 +1359,9 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
         const auto [x_pos, y_pos] = bob_place(bob, from_a ? b : a, mo, f, from_a);
         const int left = int(std::lround(x_pos * S)), top = int(std::lround(y_pos * S));
         // The game cut the sprite at the end of the playfield. Drawn higher than in its step, its picture there stops
-        // short of that line: the rows between come from the sprite itself, where nothing else is drawn.
-        const int gap = std::max(0, int(std::lround((bob.y - y_pos) * S)));
+        // short of that line: the rows between come from the sprite itself, where nothing else is drawn. One the game
+        // no longer draws is drawn whole.
+        const int gap = bob.leaving_bottom ? kPlayfieldLines * S : std::max(0, int(std::lround((bob.y - y_pos) * S)));
         for (int sy = 0; sy < bob.height; ++sy) {
             const int y0 = std::max(top + sy * S, kPlayfieldLines * S - gap),
                       y1 = std::min(top + (sy + 1) * S, kLines * S);

@@ -99,10 +99,11 @@ struct EdgeBob {
     double dx = 0, dy = 0; // displacement per native draw step
     unsigned continuation = 0;
     bool projectile = false, retired_at_side = false;
-    bool p2 = false;           // the second player's (drawn tinted)
-    bool cut = false;          // the game drew it clipped at a side, or not at all: its part inside is drawn here too
-    bool drawn_inside = false; // the game draws its part inside itself, clipped at the side (the chained fifth list)
-    uint32_t seq = 0;          // when it was captured, in the order of the step's blits
+    bool p2 = false;             // the second player's (drawn tinted)
+    bool cut = false;            // the game drew it clipped at a side, or not at all: its part inside is drawn here too
+    bool drawn_inside = false;   // the game draws its part inside itself, clipped at the side (the chained fifth list)
+    bool leaving_bottom = false; // gone from the game at the panel: it goes on down until it is out of the picture
+    uint32_t seq = 0;            // when it was captured, in the order of the step's blits
     // Per row, the side (1 left, 2 right) where another object's tile, drawn after it over the first or last 16 pixels,
     // covers it: it is in a wall there (the level 3 snake goes in and out of holes at the sides). Empty: nowhere.
     std::vector<uint8_t> walled;
