@@ -69,6 +69,21 @@ int drawn_ring(const Step& s) {
     return int(s.vars[kRing]);
 }
 
+// The line the foreground tiles of the step start on, modulo 16 (-1: none drawn).
+int foreground_phase(const Step& s) {
+    for (const BlitCmd& t : s.blits)
+        if (!t.obj && t.buffer == 0 && t.h == 16 && s.layout->tile_pc(t.pc))
+            return (t.y % 16 + 16) % 16;
+    return -1;
+}
+
+// An enemy coming out of a hole draws the wall in front of it with tiles of its own, in their place on the map. One
+// that only one of the steps has (the enemy has just come out, or has left the hole) stays where the wall is.
+bool on_foreground_grid(const Step& s, int phase, const BlitCmd& t) {
+    return phase >= 0 && t.obj && t.buffer == 0 && t.h <= 16 && t.x % 16 == 0 && t.y % 16 == phase &&
+           s.layout->tile_pc(t.pc);
+}
+
 // Playfield (lines 0-191) entirely colour 0: the game cleared the screen.
 bool blank(const Step& s) {
     if (s.image.empty())
@@ -376,6 +391,38 @@ void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) c
     }
 }
 
+// A piece of a that has no partner in b (or whose record draws nothing in b), but came from z with the scenery while
+// its record moved some other way, is the wall in front of an enemy coming out of a hole: the enemy has left it and no
+// longer draws it. It goes on with the scenery instead of with the enemy.
+void Interpolator::measure_walls(const Step& z, const Step& a, PairMotion& mo) const {
+    const int phase = foreground_phase(a);
+    std::unordered_map<uint32_t, const ObjectSnap*> before;
+    for (const ObjectSnap& o : z.objects)
+        before[o.addr] = &o;
+    for (uint32_t i = 0; i < a.blits.size() && i < mo.part_a.size(); ++i) {
+        PairMotion::PartMove& m = mo.part_a[i];
+        const BlitCmd& t = a.blits[i];
+        if ((m.set && !m.alone) || !on_foreground_grid(a, phase, t))
+            continue;
+        const auto record =
+            std::find_if(a.objects.begin(), a.objects.end(), [&](const ObjectSnap& o) { return o.addr == t.obj; });
+        const auto old = before.find(t.obj);
+        if (record == a.objects.end() || old == before.end() || old->second->update != record->update)
+            continue;
+        const int moved[2] = {record->x - old->second->x, record->y - old->second->y};
+        if (moved[0] == 0 && moved[1] == mo.fg_dy)
+            continue; // the record moved with the scenery too: nothing tells the piece from the rest of it
+        const bool came = std::any_of(z.blits.begin(), z.blits.end(), [&](const BlitCmd& p) {
+            // one the end of the playfield cuts loses the lines it moved on
+            const bool cut = t.y + t.h >= kPlayfieldLines && p.h - t.h == mo.fg_dy;
+            return p.obj == t.obj && p.pc == t.pc && p.apt == t.apt && (p.h == t.h || cut) && p.buffer == 0 &&
+                   p.plane == t.plane && p.x == t.x && t.y - p.y == mo.fg_dy;
+        });
+        if (came)
+            m = {true, 0.0f, float(mo.fg_dy), false};
+    }
+}
+
 // The movement of the player's wide beams. A beam first grows upwards out of the ship (its record stays, its length
 // grows) and then flies off (both ends move), 32 lines per step either way.
 void Interpolator::measure_beams(const Step& a, const Step& b, PairMotion& mo) const {
@@ -529,6 +576,8 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
         return mo;
     }
     measure_parts(a, b, mo);
+    if (z && gameplay(*z) && z->index + 1 == a.index)
+        measure_walls(*z, a, mo);
     measure_beams(a, b, mo);
 
     // Stars: continuous line position, wrapping at line 192.
@@ -772,6 +821,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
 
     const std::vector<PairMotion::PartMove>& parts = from_a ? mo.part_a : mo.part_b;
     const std::vector<PairMotion::PartMove>& other_parts = from_a ? mo.part_b : mo.part_a;
+    const int tile_phase = foreground_phase(s);
+    const auto in_wall = [&](const BlitCmd& t) { return on_foreground_grid(s, tile_phase, t); };
     // A big object made of tiles gains and loses rows at the top of the screen as it moves, and the game only draws
     // the rows that are on screen in each step. Moving this step's rows would leave the background showing where only
     // the other step has a row, so that row is taken from there.
@@ -817,6 +868,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                     if (auto it = mo.objects.find(b.obj); it != mo.objects.end()) {
                         dx = f * it->second[0];
                         dy = f * it->second[1];
+                    } else if (in_wall(b)) { // an enemy that has just come out of a hole: the wall in front of it
+                        dy = f * float(mo.fg_dy);
                     }
                     if (bi < parts.size() && parts[bi].set) { // the piece's own movement
                         dx = f * parts[bi].dx;

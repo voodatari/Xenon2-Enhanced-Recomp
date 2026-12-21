@@ -155,6 +155,7 @@ private:
         uint8_t colour;
     };
     void measure_parts(const Step& a, const Step& b, PairMotion& mo) const;
+    void measure_walls(const Step& z, const Step& a, PairMotion& mo) const;
     void build(const Step& s, const PairMotion& mo, float f, bool from_a, ShipInput ship = {});
     void base(const Step& s);
     // One band of a render: the replay of the commands into the canvas, then the picture of the band (palette,
