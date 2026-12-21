@@ -1358,8 +1358,12 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
             continue;
         const auto [x_pos, y_pos] = bob_place(bob, from_a ? b : a, mo, f, from_a);
         const int left = int(std::lround(x_pos * S)), top = int(std::lround(y_pos * S));
+        // The game cut the sprite at the end of the playfield. Drawn higher than in its step, its picture there stops
+        // short of that line: the rows between come from the sprite itself, where nothing else is drawn.
+        const int gap = std::max(0, int(std::lround((bob.y - y_pos) * S)));
         for (int sy = 0; sy < bob.height; ++sy) {
-            const int y0 = std::max(top + sy * S, kPlayfieldLines * S), y1 = std::min(top + (sy + 1) * S, kLines * S);
+            const int y0 = std::max(top + sy * S, kPlayfieldLines * S - gap),
+                      y1 = std::min(top + (sy + 1) * S, kLines * S);
             for (int y = y0; y < y1; ++y)
                 for (int sx = 0; sx < bob.width; ++sx) {
                     const int ink = bob.pixels[size_t(sy) * bob.width + sx];
@@ -1367,7 +1371,11 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
                         continue;
                     const uint32_t colour = palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink];
                     for (int x = std::max(left + sx * S, -border); x < std::min(left + (sx + 1) * S, w_ + border); ++x)
-                        if (x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)])
+                        if (y < kPlayfieldLines * S) {
+                            if (x >= 0 && x < w_ &&
+                                (canvas_[size_t(G + y) * size_t(w_) + size_t(x)] >> 4) < int(Layer::Stars))
+                                out[size_t(y) * stride + x] = colour;
+                        } else if (x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)])
                             out[size_t(y) * stride + x] = colour;
                 }
         }
