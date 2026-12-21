@@ -18,6 +18,8 @@ This project contains no game data. See `README.md` for the legal position.
   goes into the holes of the walls at the sides it stays inside the wall beyond the edge too.
 - The scroll behind the status panel no longer goes black when the ship pulls the scroll back for a while.
   It also stays right after a late picture that skips several steps, which used to forget it and show black again.
+- Enemies and shots going down behind the status panel no longer break at its edge: the part behind the panel joins
+  the part above it, and small shots no longer vanish there.
 - Last guardian: the background and the stars go on scrolling at the top of its scene again, as in the original. Its
   own code scrolls them there on purpose; 0.4.0 had stopped them.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
