@@ -179,7 +179,7 @@ void DrawCapture::capture_words(const Machine& m, BlitCmd& b) {
         return uint16_t(((uint32_t(cur) << 16 | old) << sh) >> 16);
     };
     b.data = uint32_t(cur_.words.size());
-    for (int y = 0; y < b.h; ++y) {
+    for (int y = 0; y < b.h + b.below; ++y) {
         for (int x = 0; x < b.w; ++x) {
             if (use_a) {
                 adat = rd(apt);
@@ -254,8 +254,14 @@ void DrawCapture::blit(Machine& m) {
     b.buffer =
         locate(b.dpt, long_at(m, layout->draw_ptr), long_at(m, layout->show_ptr), b.plane, b.y, xbyte, m.chip_mask);
     b.x = (xbyte & ~1) * 8 + (b.line_mode() ? 0 : b.ash());
+    constexpr int kTileLines = 16;
+    if (below && b.obj && b.buffer == 0 && !b.line_mode() && layout->tile_pc(b.pc) && b.h < kTileLines &&
+        b.y + b.h == kPlayfieldLines)
+        b.below = uint16_t(kTileLines - b.h);
     if (capture_data && !b.fill_mode())
         capture_words(m, b);
+    else
+        b.below = 0;
     cur_.blits.push_back(b);
 }
 

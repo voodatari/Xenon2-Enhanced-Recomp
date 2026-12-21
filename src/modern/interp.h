@@ -50,7 +50,9 @@ struct InterpOptions {
 };
 
 // Which part of the picture a draw command belongs to (how it is moved).
-enum class Layer : uint8_t { Other, Far, Tiles, Stars, Object, Object2 }; // Object2: the second player's ship, tinted
+// Object2: the second player's ship, tinted. Cover: an object's tiles that belong to the scenery (the wall in front of
+// an enemy coming out of a hole): they move with it, and hide what is behind them.
+enum class Layer : uint8_t { Other, Far, Tiles, Stars, Cover, Object, Object2 };
 Layer layer_of(const BlitCmd& b, const CaptureLayout& L);
 
 // Motion between two consecutive steps, a -> b, in Amiga pixels.
@@ -145,6 +147,13 @@ private:
         std::array<uint32_t, 5> masks;
     };
     std::vector<Body> bodies_;
+    // The tiles of the wall in front of an enemy that the game cut at the end of the playfield (BlitCmd::below), as
+    // placed in the canvas: their rest hides the enemy behind the panel.
+    struct CoverBelow {
+        uint32_t blit;
+        int ox, oy;
+    };
+    std::vector<CoverBelow> cover_below_;
     // The ship that is drawn ahead of its step by the live stick, with what is mounted on it: records and offset.
     std::vector<uint32_t> led_;
     float led_dx_ = 0, led_dy_ = 0;
@@ -155,7 +164,7 @@ private:
         uint8_t colour;
     };
     void measure_parts(const Step& a, const Step& b, PairMotion& mo) const;
-    void measure_walls(const Step& z, const Step& a, PairMotion& mo) const;
+    void measure_walls(const Step* z, const Step& a, const Step& b, PairMotion& mo) const;
     void build(const Step& s, const PairMotion& mo, float f, bool from_a, ShipInput ship = {});
     void base(const Step& s);
     // One band of a render: the replay of the commands into the canvas, then the picture of the band (palette,
@@ -219,7 +228,7 @@ private:
     std::vector<uint8_t> weights_,
         weights2_; // per canvas pixel: the fraction (of 128) its owner's motion is past the pixel
     std::vector<uint8_t> snap_idx2_;
-    int weight_[6] = {}; // per Layer: the fraction (of 128) of the scenery's motion past the whole pixel
+    int weight_[7] = {}; // per Layer: the fraction (of 128) of the scenery's motion past the whole pixel
     bool two_passes_ = false;
     std::vector<uint8_t> base_; // the replayed step's own picture at the canvas scale
     uint64_t base_key_ = ~0ull; // step and scale base_ holds

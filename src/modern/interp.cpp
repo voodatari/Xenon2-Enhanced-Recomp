@@ -391,36 +391,52 @@ void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) c
     }
 }
 
-// A piece of a that has no partner in b (or whose record draws nothing in b), but came from z with the scenery while
-// its record moved some other way, is the wall in front of an enemy coming out of a hole: the enemy has left it and no
-// longer draws it. It goes on with the scenery instead of with the enemy.
-void Interpolator::measure_walls(const Step& z, const Step& a, PairMotion& mo) const {
-    const int phase = foreground_phase(a);
+// The wall in front of an enemy coming out of a hole: tiles of the enemy's own on the scenery's grid that move with the
+// scenery. One the pairing of the pieces left without a partner (the enemy has just come out or has left the hole, or
+// the end of the playfield cuts it a line more each step) is the same tile of the same enemy one scroll step on in the
+// other step, or, for a piece of a whose enemy draws nothing there, came from z with the scenery while the enemy moved
+// some other way. It moves with the scenery instead of with the enemy.
+void Interpolator::measure_walls(const Step* z, const Step& a, const Step& b, PairMotion& mo) const {
+    const int fg = mo.fg_dy;
+    // p, then q one step later: the same tile one scroll step further on (one the end of the playfield cuts has lost
+    // the lines it moved on)
+    const auto moved_on = [&](const Step& sp, const BlitCmd& p, const Step& sq, const BlitCmd& q) {
+        return p.obj == q.obj && p.apt == q.apt && p.plane == q.plane && p.x == q.x && p.buffer == 0 && q.buffer == 0 &&
+               q.y - p.y == fg && (p.h == q.h || (q.y + q.h == kPlayfieldLines && p.h - q.h == fg)) &&
+               sp.layout->tile_pc(p.pc) && sq.layout->tile_pc(q.pc);
+    };
     std::unordered_map<uint32_t, const ObjectSnap*> before;
-    for (const ObjectSnap& o : z.objects)
-        before[o.addr] = &o;
-    for (uint32_t i = 0; i < a.blits.size() && i < mo.part_a.size(); ++i) {
-        PairMotion::PartMove& m = mo.part_a[i];
-        const BlitCmd& t = a.blits[i];
-        if ((m.set && !m.alone) || !on_foreground_grid(a, phase, t))
-            continue;
+    if (z)
+        for (const ObjectSnap& o : z->objects)
+            before[o.addr] = &o;
+    const auto came_from_z = [&](const BlitCmd& t) {
         const auto record =
             std::find_if(a.objects.begin(), a.objects.end(), [&](const ObjectSnap& o) { return o.addr == t.obj; });
         const auto old = before.find(t.obj);
         if (record == a.objects.end() || old == before.end() || old->second->update != record->update)
-            continue;
-        const int moved[2] = {record->x - old->second->x, record->y - old->second->y};
-        if (moved[0] == 0 && moved[1] == mo.fg_dy)
-            continue; // the record moved with the scenery too: nothing tells the piece from the rest of it
-        const bool came = std::any_of(z.blits.begin(), z.blits.end(), [&](const BlitCmd& p) {
-            // one the end of the playfield cuts loses the lines it moved on
-            const bool cut = t.y + t.h >= kPlayfieldLines && p.h - t.h == mo.fg_dy;
-            return p.obj == t.obj && p.pc == t.pc && p.apt == t.apt && (p.h == t.h || cut) && p.buffer == 0 &&
-                   p.plane == t.plane && p.x == t.x && t.y - p.y == mo.fg_dy;
-        });
-        if (came)
-            m = {true, 0.0f, float(mo.fg_dy), false};
-    }
+            return false;
+        if (record->x == old->second->x && record->y - old->second->y == fg)
+            return false; // the record moved with the scenery too: nothing tells the piece from the rest of it
+        return std::any_of(z->blits.begin(), z->blits.end(), [&](const BlitCmd& p) { return moved_on(*z, p, a, t); });
+    };
+    const auto mark = [&](const Step& s, std::vector<PairMotion::PartMove>& parts, const Step& other, bool first) {
+        const int phase = foreground_phase(s);
+        for (uint32_t i = 0; i < s.blits.size() && i < parts.size(); ++i) {
+            PairMotion::PartMove& m = parts[i];
+            const BlitCmd& t = s.blits[i];
+            if ((m.set && !m.alone) || !on_foreground_grid(s, phase, t))
+                continue;
+            const bool wall = std::any_of(other.blits.begin(), other.blits.end(),
+                                          [&](const BlitCmd& q) {
+                                              return first ? moved_on(s, t, other, q) : moved_on(other, q, s, t);
+                                          }) ||
+                              (first && z && came_from_z(t));
+            if (wall)
+                m = {true, 0.0f, float(fg), false};
+        }
+    };
+    mark(a, mo.part_a, b, true);
+    mark(b, mo.part_b, a, false);
 }
 
 // The movement of the player's wide beams. A beam first grows upwards out of the ship (its record stays, its length
@@ -576,8 +592,7 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
         return mo;
     }
     measure_parts(a, b, mo);
-    if (z && gameplay(*z) && z->index + 1 == a.index)
-        measure_walls(*z, a, mo);
+    measure_walls(z && gameplay(*z) && z->index + 1 == a.index ? z : nullptr, a, b, mo);
     measure_beams(a, b, mo);
 
     // Stars: continuous line position, wrapping at line 192.
@@ -850,6 +865,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         return nullptr;
     };
     bodies_.clear();
+    cover_below_.clear();
     std::vector<uint32_t> filled; // beams whose body has its command already
     size_t bi = 0, wi = 0;
     uint32_t tiled = 0; // the object being replayed, once it has drawn a tile
@@ -858,7 +874,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         float dx = 0, dy = 0;
         if (blit) {
             const BlitCmd& b = s.blits[bi];
-            switch (layer_of(b, *s.layout)) {
+            Layer layer = layer_of(b, *s.layout);
+            switch (layer) {
                 case Layer::Object:
                 case Layer::Object2:
                     if (b.obj && std::find(owned_.begin(), owned_.end(), b.obj) != owned_.end()) {
@@ -887,6 +904,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                         dx += ship_dx;
                         dy += ship_dy;
                     }
+                    if (!b.p2 && mo.fg_dy && dx == 0 && dy == f * float(mo.fg_dy) && in_wall(b))
+                        layer = Layer::Cover;
                     break;
                 case Layer::Far:
                     dy = far;
@@ -897,11 +916,12 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                 default:
                     break;
             }
-            const Layer layer = layer_of(b, *s.layout);
             Cmd c{true, false, uint8_t(int(layer) << 4), 0, 0, false, false, 0, uint32_t(bi++)};
             place(c, dx, dy);
             if (layer == Layer::Far || layer == Layer::Tiles)
                 weight_[int(layer)] = c.w;
+            if (layer == Layer::Cover && b.below && b.data != ~0u)
+                cover_below_.push_back({c.index, c.ox, c.oy});
             cmds_.push_back(c);
             if (b.obj) {
                 if (s.layout->tile_pc(b.pc))
@@ -1301,9 +1321,12 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
             far_below_.rows[fs] = fr;
             std::memset(fd, 0xFF, size_t(w_));
         }
+        const uint8_t* drawn = &canvas_[size_t(G + y) * size_t(w_)];
         for (int x = 0; x < w_; ++x) {
             const int layer = src[x] >> 4;
-            if (layer == int(Layer::Tiles))
+            if ((drawn[x] >> 4) == int(Layer::Cover)) // the wall in front of an enemy is scenery too
+                td[x] = drawn[x];
+            else if (layer == int(Layer::Tiles))
                 td[x] = src[x];
             else if (layer == int(Layer::Far)) { // what the tiles cover keeps what was seen there before
                 td[x] = 0xFF;
@@ -1311,6 +1334,39 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
             }
         }
     }
+    // The rest of a tile of the wall in front of an enemy, which the game cut at the end of the playfield: behind the
+    // panel it hides the enemy as the wall above does.
+    for (const CoverBelow& cb : cover_below_) {
+        const BlitCmd& t = s.blits[cb.blit];
+        const int x0 = t.x - t.ash();
+        const uint8_t plane = uint8_t(1 << t.plane);
+        for (int r = 0; r < t.below; ++r)
+            for (int i = 0; i < t.w; ++i) {
+                const size_t k = size_t(t.data) + 3 * (size_t(t.h + r) * t.w + size_t(i));
+                const uint16_t mask = s.words[k], ink = s.words[k + 1];
+                for (int bit = 0; bit < 16; ++bit) {
+                    if (!(mask & (0x8000 >> bit)))
+                        continue;
+                    const int X0 = (x0 + 16 * i + bit) * S + cb.ox, Y0 = (t.y + t.h + r) * S + cb.oy;
+                    for (int Y = Y0; Y < Y0 + S; ++Y) {
+                        const int64_t tr = Y - tiles.at;
+                        const size_t ts = slot(tr);
+                        uint8_t* row = &tiles_below_.pixels[ts * size_t(w_)];
+                        if (tiles_below_.rows[ts] != tr) {
+                            tiles_below_.rows[ts] = tr;
+                            std::memset(row, 0xFF, size_t(w_));
+                        }
+                        for (int X = std::max(X0, 0); X < std::min(X0 + S, w_); ++X) {
+                            uint8_t v = row[X];
+                            if ((v >> 4) != int(Layer::Cover))
+                                v = uint8_t(int(Layer::Cover) << 4);
+                            row[X] = ink & (0x8000 >> bit) ? uint8_t(v | plane) : uint8_t(v & ~plane);
+                        }
+                    }
+                }
+            }
+    }
+
     // The remembered scenery at a canvas row, blended between the two passes like the playfield's own.
     const auto seen = [&](int y, int c, int pass) -> uint8_t {
         const int64_t tr = y - tiles.at - (pass && tiles.w ? 1 : 0), fr = y - far.at - (pass && far.w ? 1 : 0);
@@ -1328,7 +1384,10 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
             v1 = v0;
         if (v0 == 0xFF)
             return false;
-        const bool near = (v0 >> 4) == int(Layer::Tiles) || (v1 >> 4) == int(Layer::Tiles);
+        const auto near_layer = [](uint8_t v) {
+            return (v >> 4) == int(Layer::Tiles) || (v >> 4) == int(Layer::Cover);
+        };
+        const bool near = near_layer(v0) || near_layer(v1);
         const int w = near ? tiles.w : far.w;
         colour = v0 == v1 || !w ? palette[v0] : lerp_pixel(palette[v0], palette[v1], w);
         return true;
@@ -1429,7 +1488,8 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
                             if (x >= 0 && x < w_ &&
                                 (canvas_[size_t(G + y) * size_t(w_) + size_t(x)] >> 4) < int(Layer::Stars))
                                 out[size_t(y) * stride + x] = colour;
-                        } else if (x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)])
+                        } else if ((x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)]) &&
+                                   (seen(y, column(x), 0) >> 4) != int(Layer::Cover)) // behind the wall of its hole
                             out[size_t(y) * stride + x] = colour;
                 }
         }
@@ -1574,6 +1634,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     }
     base(s);
     cmds_.clear();
+    cover_below_.clear();
     led_.clear();
     std::fill(std::begin(weight_), std::end(weight_), 0);
     const float f = from_a ? t : t - 1.0f;
@@ -1599,7 +1660,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     }
 
     // Palette blended per channel from a's to b's: exact at t = 0 and 1 (index = the canvas byte, Layer << 4 | colour).
-    uint32_t pal[16 * 6];
+    uint32_t pal[16 * 7];
     for (int i = 0; i < 16; ++i) {
         uint32_t p = rgba_of(palette_override ? palette_override[i] : s.palette[i]);
         if (mo.ok && !palette_override) {
@@ -1610,7 +1671,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
                 p |= uint32_t(std::lround(va + (vb - va) * t)) << k;
             }
         }
-        for (int l = 0; l < 5; ++l)
+        for (int l = 0; l < int(Layer::Object2); ++l)
             pal[l * 16 + i] = p;
         pal[int(Layer::Object2) * 16 + i] = second_ship_tint(p);
     }

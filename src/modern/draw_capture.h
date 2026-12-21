@@ -59,6 +59,9 @@ struct BlitCmd {
     // With DrawCapture::capture_data: index into Step::words of w*h triples {A, B, C}: A after the first/last
     // word masks and the shifter, B after the shifter, C as read. ~0u = not captured (line or fill mode).
     uint32_t data = ~0u;
+    // An object's tile cut at the end of the playfield (the wall in front of an enemy coming out of a hole): the rows
+    // of it the game did not draw, captured after the h rows the same way (their C is not the picture).
+    uint16_t below = 0;
     bool line_mode() const { return con1 & 1; }
     bool fill_mode() const { return con1 & 0x18; }
     int ash() const { return con0 >> 12; }
