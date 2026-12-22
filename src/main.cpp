@@ -413,7 +413,7 @@ struct Session {
                 --heavy_steps;
         });
     }
-    bool late_input_now = false; // the option, when it applies (set by the frame loop)
+    bool late_input_now = false; // read the stick late: where low latency cannot be used (set by the frame loop)
     int heavy_steps = 0;
     double step_start = -1;
     uint32_t held_from = 0; // the frame at which the current hold began (0: none)
