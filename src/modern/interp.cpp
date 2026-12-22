@@ -610,7 +610,7 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
 }
 
 void Interpolator::replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, bool clip, uint8_t layer, int y0,
-                               int y1, uint8_t* cv, uint8_t* wp, uint8_t wt) {
+                               int y1, uint8_t* cv, uint8_t* wp, uint8_t wt, uint32_t behind, int pass) {
     if (b.data == ~0u || !(b.con0 & 0x100))
         return; // line / fill mode (not used in gameplay), or no D
     const int S = opt.scale;
@@ -633,6 +633,13 @@ void Interpolator::replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, 
     const int ylimit = std::min(y1, clip ? (kGutterLines + kPlayfieldLines) * S : h_);
     const uint16_t* wd = &s.words[b.data];
     uint32_t dpt = b.dpt;
+    // A word that reaches into the wall of the enemy's hole is drawn pixel by pixel, without the pixels inside it.
+    const auto near_wall = [&](int xa, int xb, int ya, int yb) {
+        for (const Wall& wl : walls_)
+            if (behind && wl.obj == behind && xa <= wl.x1 && xb >= wl.x0 && ya <= wl.y1 && yb >= wl.y0)
+                return true;
+        return false;
+    };
     for (int y = 0; y < b.h; ++y, dpt += uint32_t(dmod)) {
         for (int x = 0; x < b.w; ++x, wd += 3, dpt += uint32_t(inc)) {
             const int64_t off = int64_t(dpt & s.chip_mask) - base;
@@ -651,7 +658,7 @@ void Interpolator::replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, 
             const uint8_t pbit = uint8_t(1 << (off % kLineBytes / kRowBytes));
             const int px0 = int(off % kRowBytes) * 8;
             const int X0w = px0 * S + ox;
-            if (X0w >= 0 && X0w + n16 <= w_) {
+            if (X0w >= 0 && X0w + n16 <= w_ && !near_wall(X0w, X0w + n16, ya, yb)) {
                 // The whole word is on the canvas: its sixteen pixels as byte masks, applied to each row at once.
                 alignas(16) uint8_t Ms[64], Mc[64], Mt[64];
                 std::memcpy(Ms, ex + size_t(set >> 8) * size_t(n8), size_t(n8));
@@ -688,6 +695,18 @@ void Interpolator::replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, 
                     continue;
                 for (int Y = ya; Y < yb; ++Y) {
                     uint8_t* row = &cv[size_t(Y) * size_t(w_)];
+                    if (behind) {
+                        for (int X = xa; X < xb; ++X) {
+                            if (behind_wall(behind, X, Y, pass))
+                                continue;
+                            if (with_weights)
+                                wp[size_t(Y) * size_t(w_) + size_t(X)] = wt;
+                            row[X] = set & m   ? uint8_t(((row[X] | pbit) & 15) | layer)
+                                     : clr & m ? uint8_t((row[X] & 15 & ~pbit) | layer)
+                                               : uint8_t(((row[X] ^ pbit) & 15) | layer);
+                        }
+                        continue;
+                    }
                     if (layer >= uint8_t(int(Layer::Stars) << 4))
                         std::memset(&wp[size_t(Y) * size_t(w_) + size_t(xa)], wt, size_t(xb - xa));
                     if (set & m)
@@ -1007,6 +1026,44 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         }
     }
     stats.responsive_ship += shifted_ship;
+
+    // An enemy coming out of a hole in a wall, or going into one, draws after itself the tiles of the wall in front of
+    // it (Layer::Cover). While in the hole its back reaches past them over the rock of the wall, where the game showed
+    // it: its own sprite is kept out of the wall beyond that column (Wall).
+    walls_.clear();
+    const int64_t base = int64_t(s.draw_buf) - int64_t(kGutterLines) * kLineBytes;
+    for (const Cmd& c : cmds_) {
+        if (!c.blit || c.from || c.layer >> 4 != int(Layer::Cover))
+            continue;
+        const BlitCmd& t = s.blits[c.index];
+        const int64_t off = int64_t(t.dpt & s.chip_mask) - base;
+        if (!t.obj || off < 0)
+            continue;
+        const int line = int(off / kLineBytes), x = int(off % kRowBytes) * 8;
+        constexpr int kFar = 1 << 24;
+        const bool right = 2 * x + 16 * t.w > kWidth; // the wall on the right side of the screen
+        walls_.push_back({t.obj, right ? (x + 16 * t.w) * S + c.ox : -kFar, right ? kFar : x * S + c.ox,
+                          line * S + c.oy, (line + t.h + t.below) * S + c.oy, c.fx, c.fy});
+    }
+    if (!walls_.empty())
+        for (Cmd& c : cmds_) {
+            if (!c.blit || c.from || c.layer >> 4 != int(Layer::Object))
+                continue;
+            const BlitCmd& t = s.blits[c.index];
+            if (t.obj && !s.layout->tile_pc(t.pc) &&
+                std::any_of(walls_.begin(), walls_.end(), [&](const Wall& w) { return w.obj == t.obj; }))
+                c.behind = t.obj;
+        }
+}
+
+bool Interpolator::behind_wall(uint32_t obj, int x, int y, int pass) const {
+    for (const Wall& w : walls_)
+        if (w.obj == obj) {
+            const int dx = pass && w.fx, dy = pass && w.fy;
+            if (x >= w.x0 + dx && x < w.x1 + dx && y >= w.y0 + dy && y < w.y1 + dy)
+                return true;
+        }
+    return false;
 }
 
 void Interpolator::base(const Step& s) {
@@ -1042,7 +1099,7 @@ void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8
     auto draw_blit = [&](const Cmd& c) {
         const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0);
         const Step& from = c.from ? *c.from : s;
-        replay_blit(from, from.blits[c.index], ox, oy, ox || oy, c.layer, y0, y1, cv, wp, c.w);
+        replay_blit(from, from.blits[c.index], ox, oy, ox || oy, c.layer, y0, y1, cv, wp, c.w, c.behind, pass);
     };
     const bool extend = opt.wide > 0 && opt.extension != SceneryExtension::Off;
     if (extend) {
@@ -1483,7 +1540,10 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
                     if (ink >= 16)
                         continue;
                     const uint32_t colour = palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink];
-                    for (int x = std::max(left + sx * S, -border); x < std::min(left + (sx + 1) * S, w_ + border); ++x)
+                    for (int x = std::max(left + sx * S, -border); x < std::min(left + (sx + 1) * S, w_ + border);
+                         ++x) {
+                        if (behind_wall(bob.object, x, G + y, 0)) // inside the wall of its hole
+                            continue;
                         if (y < kPlayfieldLines * S) {
                             if (x >= 0 && x < w_ &&
                                 (canvas_[size_t(G + y) * size_t(w_) + size_t(x)] >> 4) < int(Layer::Stars))
@@ -1491,6 +1551,7 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
                         } else if ((x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)]) &&
                                    (seen(y, column(x), 0) >> 4) != int(Layer::Cover)) // behind the wall of its hole
                             out[size_t(y) * stride + x] = colour;
+                    }
                 }
         }
     }
@@ -1635,6 +1696,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     base(s);
     cmds_.clear();
     cover_below_.clear();
+    walls_.clear();
     led_.clear();
     std::fill(std::begin(weight_), std::end(weight_), 0);
     const float f = from_a ? t : t - 1.0f;

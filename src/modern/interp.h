@@ -138,6 +138,7 @@ private:
         uint32_t index;             // into Step::blits or Step::writes
         int body = -1;              // or a beam's body: index into bodies_
         const Step* from = nullptr; // a blit taken from the other step of the pair
+        uint32_t behind = 0;        // an enemy's sprite that is not drawn inside the wall of its hole (walls_)
     };
     const Step* other_ = nullptr; // the other step of the pair while building
     // The body of a wide beam, to fill between its interpolated ends. Canvas coordinates, one value per pass.
@@ -154,6 +155,17 @@ private:
         int ox, oy;
     };
     std::vector<CoverBelow> cover_below_;
+    // The wall beside the hole an enemy comes out of or goes into: from the column of tiles the enemy draws in front of
+    // itself to the side of the screen that wall is on, over the rows of that column. Canvas pixels of the first pass
+    // (fx, fy: one further in the second). The game draws no tiles there, and the back of the enemy showed over the
+    // rock: the enemy's own sprite is not drawn inside it.
+    struct Wall {
+        uint32_t obj;
+        int x0, x1, y0, y1;
+        bool fx, fy;
+    };
+    std::vector<Wall> walls_;
+    bool behind_wall(uint32_t obj, int x, int y, int pass) const;
     // The ship that is drawn ahead of its step by the live stick, with what is mounted on it: records and offset.
     std::vector<uint32_t> led_;
     float led_dx_ = 0, led_dy_ = 0;
@@ -182,7 +194,7 @@ private:
     void draw_edge_bobs(const Step& step, const Step& adjacent, const PairMotion& motion, float fraction, bool from_a,
                         const uint32_t* palette, uint32_t* out, size_t stride);
     void replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, bool clip, uint8_t layer, int y0, int y1,
-                     uint8_t* cv, uint8_t* wp, uint8_t w);
+                     uint8_t* cv, uint8_t* wp, uint8_t w, uint32_t behind = 0, int pass = 0);
     void replay_write(const Step& s, const CpuWrite& w, int ox, int oy, bool clip, bool star, uint8_t layer, int y0,
                       int y1, uint8_t* cv, uint8_t* wp, uint8_t wt);
     void place_side_stars(const Step& s, const PairMotion& mo, float f);
