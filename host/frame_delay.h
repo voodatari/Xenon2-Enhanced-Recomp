@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace x2::astra {
+namespace x2::startup {
 class FrameDelay {
     double work = 0, penalty = 0;
     uint64_t previous = 0, start = 0;
@@ -39,4 +39,4 @@ public:
         previous = now;
     }
 };
-} // namespace x2::astra
+} // namespace x2::startup

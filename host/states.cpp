@@ -14,7 +14,9 @@ namespace x2 {
 // device objects, container layouts, generated dispatch tables or temporary patches.
 bool Snapshot::transfer(Machine& m, Video& v, uint64_t image, const std::string& path, bool save, std::string& err) {
     auto& p = m.paula;
-    std::string bytes = "ASTRAS04";
+    // Saves written up to 1.0.0 began with the program's earlier name instead, and still load.
+    static constexpr char kMagic[] = "X2ERS004", kEarlierMagic[] = "ASTRAS04";
+    std::string bytes = kMagic;
     auto add = [&](auto x) { bytes.append(reinterpret_cast<const char*>(&x), sizeof x); };
     add(image);
     add(m.chip_size);
@@ -70,15 +72,17 @@ bool Snapshot::transfer(Machine& m, Video& v, uint64_t image, const std::string&
     }
     std::ifstream in(path, std::ios::binary);
     std::string disk(offset + 4, '\0');
-    if (!in.read(disk.data(), disk.size()) || in.peek() != EOF || disk.compare(0, header, bytes, 0, header)) {
-        err = astra::spanish ? "Estado incompatible. Comprueba el perfil y la CPU."
-                             : "Incompatible state. Check profile and CPU.";
+    if (!in.read(disk.data(), disk.size()) || in.peek() != EOF ||
+        (disk.compare(0, 8, kMagic) != 0 && disk.compare(0, 8, kEarlierMagic) != 0) ||
+        disk.compare(8, header - 8, bytes, 8, header - 8)) {
+        err = startup::spanish ? "Estado incompatible. Comprueba el perfil y la CPU."
+                               : "Incompatible state. Check profile and CPU.";
         return false;
     }
     uint32_t crc;
     std::memcpy(&crc, disk.data() + offset, 4);
     if (checksum(disk, offset) != crc) {
-        err = astra::spanish ? "Partida dañada" : "Corrupt save";
+        err = startup::spanish ? "Partida dañada" : "Corrupt save";
         return false;
     }
     bytes.swap(disk);

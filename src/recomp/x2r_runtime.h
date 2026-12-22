@@ -5,7 +5,7 @@
 #pragma once
 #include "recomp/module.h"
 
-extern const AstraBus* astra;
+extern const ModuleBus* x2r_bus;
 
 #define X2R_NOINLINE __attribute__((noinline))
 
@@ -17,10 +17,10 @@ extern const AstraBus* astra;
 static X2R_NOINLINE bool x2r_boundary(uint32_t want) {
     if (x2::cpu::g_cpu->cycles <= 0)
         return true;
-    astra->hook(x2::cpu::g_cpu->pc);
+    x2r_bus->hook(x2::cpu::g_cpu->pc);
     // a trap moved the PC, or holds the CPU until the next interrupt: the instruction does not run now
     if (x2::cpu::g_cpu->pc != want || x2::cpu::g_cpu->stopped) {
-        *astra->hooked = 1;
+        *x2r_bus->hooked = 1;
         return true;
     }
     return false;
@@ -28,10 +28,10 @@ static X2R_NOINLINE bool x2r_boundary(uint32_t want) {
 // The bytes in memory must be the ones this code was translated from (w[0] is the opcode): otherwise the dispatcher
 // tries another translation of this address (another level module). The hook for this boundary has already run.
 static X2R_NOINLINE bool x2r_fetch(uint32_t at, uint32_t want, const uint16_t* w, int n) {
-    const uint8_t* ram = *astra->ram;
+    const uint8_t* ram = *x2r_bus->ram;
     for (int i = 0; i < n; ++i)
         if (uint16_t(ram[at + 2 * i] << 8 | ram[at + 2 * i + 1]) != w[i]) {
-            *astra->hooked = 1;
+            *x2r_bus->hooked = 1;
             return true;
         }
     x2::cpu::g_cpu->ppc = want;

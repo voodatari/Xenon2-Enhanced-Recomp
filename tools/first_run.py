@@ -25,7 +25,7 @@ def find_zig():
     for folder in (ROOT / 'zig', ROOT.parent / 'deps' / 'zig'):
         if (folder / exe).is_file():
             return str(folder / exe)
-    return os.environ.get('ASTRA_ZIG', exe)
+    return os.environ.get('X2_ZIG', exe)
 
 
 def run(*args):

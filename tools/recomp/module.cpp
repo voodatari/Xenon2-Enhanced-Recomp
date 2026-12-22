@@ -2,12 +2,12 @@
 // The entry point of the module built from the player's disks.
 #include "recomp/module.h"
 
-const AstraBus* astra;
+const ModuleBus* x2r_bus;
 
-extern "C" __declspec(dllexport) const x2r_module* astra_init(const AstraBus* api, unsigned bytes, unsigned cpu_bytes) {
-    if (sizeof(AstraBus) != bytes || sizeof(x2::cpu::Cpu) != cpu_bytes)
+extern "C" __declspec(dllexport) const x2r_module* x2r_init(const ModuleBus* api, unsigned bytes, unsigned cpu_bytes) {
+    if (sizeof(ModuleBus) != bytes || sizeof(x2::cpu::Cpu) != cpu_bytes)
         return nullptr;
-    astra = api;
+    x2r_bus = api;
     x2::cpu::g_cpu = api->cpu;
     x2::cpu::g_bus = api->bus;
     return x2r_modules;

@@ -43,7 +43,7 @@ bool SdlDisplay::open(const std::string& title, int width, int height, bool full
         return false;
     }
     window_ = SDL_CreateWindow(title.c_str(), ww, wh,
-                               (SDL_getenv("ASTRA_HIDDEN") ? SDL_WINDOW_HIDDEN : 0) | SDL_WINDOW_VULKAN |
+                               (SDL_getenv("X2_HIDDEN") ? SDL_WINDOW_HIDDEN : 0) | SDL_WINDOW_VULKAN |
                                    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!window_) {
         error = SDL_GetError();
@@ -207,7 +207,7 @@ void SdlDisplay::redraw(const View& v) {
     if (ow <= 0 || oh <= 0)
         return;
     busy_check();
-    const auto* shot = SDL_getenv("ASTRA_SHOT");
+    const auto* shot = SDL_getenv("X2_SHOT");
     SDL_Texture* capture = nullptr;
     if (shot) {
         capture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, ow, oh);

@@ -187,8 +187,8 @@ void reset_machine(x2::Machine& m, const x2::GameAssets& assets) {
 
 void error_box(const std::string& text) {
     std::fprintf(stderr, "%s\n", text.c_str());
-    if (!SDL_getenv("ASTRA_HIDDEN"))
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Xenon 2", text.c_str(), nullptr);
+    if (!SDL_getenv("X2_HIDDEN"))
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Xenon 2 Megablast: Enhanced Recomp", text.c_str(), nullptr);
 }
 
 struct Session {
@@ -637,10 +637,11 @@ int run(Session& s) {
             std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
             return 4;
         }
-        x2::astra::game_priority();
+        x2::startup::game_priority();
         s.display = std::make_unique<x2::SdlDisplay>();
         std::string error;
-        if (!s.display->open("Xenon 2 Megablast", kW, x2::modern::kLines, s.set.fullscreen, error, s.set.resolution)) {
+        if (!s.display->open("Xenon 2 Megablast: Enhanced Recomp", kW, x2::modern::kLines, s.set.fullscreen, error,
+                             s.set.resolution)) {
             error_box("Cannot open the Vulkan window: " + error);
             return 4;
         }
@@ -718,7 +719,7 @@ int run(Session& s) {
     bool paused = false, menu_open = false, quit = false;
     uint32_t frames_due = 0;
     uint64_t last_frame_ns = 0;
-    x2::astra::FrameDelay delay;
+    x2::startup::FrameDelay delay;
     x2::modern::VsyncTimeline present_grid;
     // The emulated frame lasts what its sound lasts: 312 lines with the fast CPU, 313 at the Amiga's own speed. A pacer
     // set for the other one makes a little less sound than the device plays, and the audio queue runs dry.
@@ -812,9 +813,9 @@ int run(Session& s) {
         pacer.reset(SDL_GetTicksNS());
     }
 
-    std::unique_ptr<x2::astra::Menu> menu;
+    std::unique_ptr<x2::startup::Menu> menu;
     if (window) {
-        x2::astra::MenuHooks hooks;
+        x2::startup::MenuHooks hooks;
         hooks.current = [&]() {
             s.set.fullscreen = s.display->fullscreen();
             return s.set;
@@ -822,7 +823,7 @@ int run(Session& s) {
         hooks.apply = [&](const x2::Settings& next) {
             const x2::Settings before = s.set;
             s.set = next;
-            x2::astra::spanish = s.set.language == "es";
+            x2::startup::spanish = s.set.language == "es";
             s.apply(before);
             restart_clocks();
             s.save_settings();
@@ -833,11 +834,11 @@ int run(Session& s) {
         };
         hooks.state = [&](int slot, bool save, std::string& msg) {
             if (s.in_intro) {
-                msg = x2::astra::spanish ? "No disponible durante la intro" : "Not available during the intro";
+                msg = x2::startup::spanish ? "No disponible durante la intro" : "Not available during the intro";
                 return false;
             }
             if (s.two.active()) {
-                msg = x2::astra::spanish ? "No disponible con dos naves" : "Not available with two ships";
+                msg = x2::startup::spanish ? "No disponible con dos naves" : "Not available with two ships";
                 return false;
             }
             const std::string path = s.data + "saves/slot" + std::to_string(slot) + ".sav";
@@ -869,7 +870,7 @@ int run(Session& s) {
             s.input->release_all(open ? "menu opened" : "menu closed"); // the key-ups went to the menu
             freeze();
         };
-        menu = std::make_unique<x2::astra::Menu>(std::move(hooks), s.data);
+        menu = std::make_unique<x2::startup::Menu>(std::move(hooks), s.data);
         s.display->set_overlay([&menu](SDL_Renderer* r, int w, int h) { menu->draw(r, w, h); });
     }
     auto open_menu = [&]() {
@@ -1009,9 +1010,10 @@ int run(Session& s) {
                 end_intro();
             else {
                 if (window)
-                    error_box(x2::astra::spanish ? "Falta traducir una parte del juego. Se añadirá al volver a abrirlo."
-                                                 : "A part of the game still needs translating. It is added the next "
-                                                   "time you start the game.");
+                    error_box(x2::startup::spanish
+                                  ? "Falta traducir una parte del juego. Se añadirá al volver a abrirlo."
+                                  : "A part of the game still needs translating. It is added the next "
+                                    "time you start the game.");
                 return 7;
             }
         }
@@ -1539,7 +1541,7 @@ int main(int argc, char** argv) {
         set.fullscreen = opt.fullscreen == 1;
     if (const char* mode = SDL_getenv("RECOMPLAUNCHER_MODE"); mode && std::string(mode) == "bigpicture")
         set.fullscreen = true;
-    x2::astra::spanish = set.language == "es";
+    x2::startup::spanish = set.language == "es";
 
     // ---- the imported disks ----
     bool imported_now = false; // the disks were imported in this run: a first start
@@ -1551,9 +1553,9 @@ int main(int argc, char** argv) {
         imported_now = !x2::import::verify_assets(opt.assets, why);
         if (imported_now && !import_originals(data, opt.assets)) {
             if (window && !SDL_getenv("RECOMPLAUNCHER_DATA")) {
-                if (!x2::astra::import_screen(opt.assets))
+                if (!x2::startup::import_screen(opt.assets))
                     return 3;
-                set.language = x2::astra::spanish ? "es" : "en";
+                set.language = x2::startup::spanish ? "es" : "en";
             } else {
                 std::fprintf(stderr, "Amiga disks required: %s\n", why.c_str());
                 return 3;
@@ -1586,14 +1588,14 @@ int main(int argc, char** argv) {
             std::puts(msg.c_str());
         }
     }
-    if (!x2::astra::first_run(opt.assets, data, opt.headless))
+    if (!x2::startup::first_run(opt.assets, data, opt.headless))
         return 5;
     // Without RecompLauncher, a first start asks for the Megablast MP3 too, once the game is compiled.
     if (imported_now && window && !opt.prepare && !SDL_getenv("RECOMPLAUNCHER_DATA") && !has_megablast(opt))
-        x2::astra::soundtrack_screen(
+        x2::startup::soundtrack_screen(
             [&](const std::string& path, std::string& msg) { return import_mp3(opt, path, msg); });
     if (opt.prepare) {
-        if (!x2::atomic_file(data + "cache/ready", ASTRA_CACHE_VERSION, error))
+        if (!x2::atomic_file(data + "cache/ready", X2_CACHE_VERSION, error))
             return 5;
         std::puts("progress 1 Ready");
         return 0;

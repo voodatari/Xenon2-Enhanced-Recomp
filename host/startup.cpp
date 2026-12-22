@@ -18,7 +18,7 @@
 #include <mutex>
 #include <sstream>
 
-namespace x2::astra {
+namespace x2::startup {
 namespace fs = std::filesystem;
 bool spanish = false;
 void game_priority() {
@@ -52,8 +52,8 @@ struct Screen {
     bool open() {
         if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) || !SDL_HideCursor())
             return false;
-        window = SDL_CreateWindow("Xenon 2 Megablast   /   Astra", 920, 460,
-                                  SDL_WINDOW_VULKAN | (SDL_getenv("ASTRA_HIDDEN") ? SDL_WINDOW_HIDDEN : 0));
+        window = SDL_CreateWindow("Xenon 2 Megablast: Enhanced Recomp", 920, 460,
+                                  SDL_WINDOW_VULKAN | (SDL_getenv("X2_HIDDEN") ? SDL_WINDOW_HIDDEN : 0));
         if (window)
             render = vulkan_renderer(window);
         if (render)
@@ -73,10 +73,14 @@ struct Screen {
             auto f = ui2d_font_px(size, 1);
             while (size > 14 && ui2d_text_w(f, txt.c_str()) > 820)
                 f = ui2d_font_px(--size, 1);
+            if (centre == 2) { // aligned on the right at x
+                x -= int(ui2d_text_w(f, txt.c_str()));
+                centre = 0;
+            }
             ui2d_text(u, f, txt.c_str(), x, y, color, centre);
         };
         label("XENON 2    /    MEGABLAST", 74, 63, 29, 0xf1f6ff);
-        label("AMIGA     •     ASTRA", 673, 66, 19, 0x65efde);
+        label("ENHANCED RECOMP", 870, 66, 19, 0x65efde, 2);
         ui2d_rrect(u, 48, 119, 824, 275, 16, 0x112339, 0x2d4d69, 2);
         label(title, 460, 178, 32, 0xf1f6ff, 1);
         label(note, 460, 235, 20, 0xb3c4dc, 1);
@@ -121,7 +125,7 @@ bool import_disks(SDL_Window* window, const std::vector<std::string>& paths, con
         std::string why;
         if (import::write_assets(assets, result, why))
             return true;
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Astra", why.c_str(), window);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Xenon 2 Megablast: Enhanced Recomp", why.c_str(), window);
     }
     return false;
 }
@@ -296,17 +300,17 @@ bool import_screen(const std::string& assets) {
         }
     }
 }
-} // namespace x2::astra
+} // namespace x2::startup
 
-#ifdef ASTRA_RUNTIME
+#ifdef X2_RUNTIME
 #include "recomp/recomp.h"
 #include "import/sha1.h"
-namespace x2::astra {
+namespace x2::startup {
 bool first_run(const std::string& assets, const std::string& data, bool headless) {
     auto fail = [&](const std::string& text) {
         std::fprintf(stderr, "%s\n", text.c_str());
-        if (!headless && !SDL_getenv("ASTRA_HIDDEN"))
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Xenon 2 Astra", text.c_str(), nullptr);
+        if (!headless && !SDL_getenv("X2_HIDDEN"))
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Xenon 2 Megablast: Enhanced Recomp", text.c_str(), nullptr);
         return false;
     };
     auto hash = [](fs::path p) {
@@ -328,13 +332,13 @@ bool first_run(const std::string& assets, const std::string& data, bool headless
     auto tools = base / "compiler";
     if (!fs::exists(tools / "tools/first_run.py"))
         tools = (base / "..").lexically_normal(); // dev build/
-    const auto directory = fs::absolute(fs::path(data) / "cache" / ASTRA_CACHE_VERSION / key);
+    const auto directory = fs::absolute(fs::path(data) / "cache" / X2_CACHE_VERSION / key);
     const auto dll = directory / "amiga.dll";
     auto attach = [&]() {
         auto* so = SDL_LoadObject(dll.string().c_str());
         if (!so)
             return false;
-        auto init = reinterpret_cast<AstraInit>(SDL_LoadFunction(so, "astra_init"));
+        auto init = reinterpret_cast<ModuleInit>(SDL_LoadFunction(so, "x2r_init"));
         if (recomp::attach(init))
             return true; // module must stay resident until process exit
         SDL_UnloadObject(so);
@@ -345,7 +349,7 @@ bool first_run(const std::string& assets, const std::string& data, bool headless
     if (ec)
         return fail(ec.message());
     if (fs::is_regular_file(dll) && attach()) {
-        std::printf("Astra: cached disk module\n");
+        std::printf("recomp: cached disk module\n");
         return true;
     }
     const auto python = tools / "python/python.exe";
@@ -408,8 +412,8 @@ bool first_run(const std::string& assets, const std::string& data, bool headless
     if (status != 0 || !attach())
         return fail(std::string(spanish ? "Error de compilación. Consulta " : "Compilation failed. See ") +
                     (directory / "build.log").string() + "\n" + SDL_GetError());
-    std::printf("Astra: first run complete\n");
+    std::printf("recomp: first run complete\n");
     return true;
 }
-} // namespace x2::astra
+} // namespace x2::startup
 #endif

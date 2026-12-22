@@ -14,8 +14,8 @@ class Machine;
 
 namespace x2::recomp {
 
-// Takes the dispatch tables of a loaded module (its astra_init). False if it was built for another program.
-bool attach(AstraInit init);
+// Takes the dispatch tables of a loaded module (its x2r_init). False if it was built for another program.
+bool attach(ModuleInit init);
 // Makes `m` run the attached module.
 bool enable(Machine& m, std::string& err);
 // Instructions in the attached module.

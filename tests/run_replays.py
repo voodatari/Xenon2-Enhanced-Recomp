@@ -34,7 +34,7 @@ def main():
     args.data_dir = str(Path(args.data_dir).resolve())
     listed = [line.split() for line in (HERE / 'verified.txt').read_text().splitlines() if line and line[0] != '#']
     todo = [(n, int(f)) for n, f in listed if not args.names or n in args.names]
-    env = dict(os.environ, ASTRA_HIDDEN='1')
+    env = dict(os.environ, X2_HIDDEN='1')
     failed = 0
     for name, frames in todo:
         done = subprocess.run([args.exe, '--headless', '--assets', args.assets, '--data-dir', args.data_dir,

@@ -55,8 +55,8 @@ int run_translated(uint32_t pc) {
 
 } // namespace
 
-bool attach(AstraInit init) {
-    static const AstraBus api{&cpu::cpu, &cpu::bus_table, &g_ram, &g_hooked, &hook};
+bool attach(ModuleInit init) {
+    static const ModuleBus api{&cpu::cpu, &cpu::bus_table, &g_ram, &g_hooked, &hook};
     if (!init || g_mods)
         return false;
     const x2r_module* mods = init(&api, sizeof api, sizeof(cpu::Cpu));

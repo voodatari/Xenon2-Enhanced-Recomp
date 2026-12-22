@@ -34,7 +34,7 @@ INCLUDES = ['src', 'host', 'port', 'third_party', 'third_party/puff', 'third_par
 
 
 def version():
-    return re.search(r'ASTRA_VERSION "([^"]+)"', (ROOT / 'src/version.h').read_text())[1]
+    return re.search(r'X2_RELEASE "([^"]+)"', (ROOT / 'src/version.h').read_text())[1]
 
 
 def sources():
@@ -69,7 +69,7 @@ def compile_one(source):
         return obj, None
     cpp = source.suffix == '.cpp'
     flags = TARGET + ['-O2', '-g0', '-w', '-DNDEBUG', '-DUNICODE', '-D_USE_MATH_DEFINES', '-ffp-contract=off',
-                      '-DX2_HAVE_SDL=1', '-DX2_HAVE_RECOMP=1', '-DASTRA_RUNTIME=1', f'-DX2_VERSION="{version()}"',
+                      '-DX2_HAVE_SDL=1', '-DX2_HAVE_RECOMP=1', '-DX2_RUNTIME=1', f'-DX2_VERSION="{version()}"',
                       '-I', str(SDL / 'include')] + [a for i in INCLUDES for a in ('-I', str(ROOT / i))]
     flags += ['-std=c++20'] if cpp else ['-std=c99']
     if not cpp:

@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace x2::astra {
+namespace x2::startup {
 
 struct MenuHooks {
     std::function<Settings()> current;          // the options in force
@@ -79,4 +79,4 @@ private:
     std::string tr(const std::string& id) const;
 };
 
-} // namespace x2::astra
+} // namespace x2::startup

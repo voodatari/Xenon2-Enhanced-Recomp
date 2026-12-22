@@ -11,7 +11,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace x2::astra {
+namespace x2::startup {
 namespace {
 
 constexpr int W = 1200, H = 740, kTop = 166, kStep = 47, kVisible = 10;
@@ -836,4 +836,4 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
     }
 }
 
-} // namespace x2::astra
+} // namespace x2::startup

@@ -1,3 +1,3 @@
 #pragma once
-#define ASTRA_VERSION "1.0.0"
-#define ASTRA_CACHE_VERSION "v4"
+#define X2_RELEASE "1.0.0"
+#define X2_CACHE_VERSION "v5"
