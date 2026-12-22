@@ -1,7 +1,8 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Xenon 2 Megablast (Astra, Amiga)",
+  "name": "Xenon 2 Megablast: Enhanced Recomp",
+  "repo": "voodatari/Xenon2-Enhanced-Recomp",
   "inputs": [
     {
       "id": "disc1",
@@ -236,7 +237,8 @@
     "2": "Check options.json and the command line.",
     "3": "Select a supported Amiga disk set or a complete archive.",
     "4": "Check Vulkan support and the shader files.",
-    "5": "Local compilation failed. See the build.log under cache/v4 in the game data folder."
+    "5": "Local compilation failed. See the build.log under cache/v4 in the game data folder.",
+    "7": "A part of the game still needed translating. It is added the next time you start the game."
   },
   "settings": [
     {
@@ -724,7 +726,8 @@
             "gpu_busy": "off"
           }
         }
-      ]
+      ],
+      "help": "Extra work for the GPU after each picture, so its power saving does not lower the clock until a picture misses its refresh (NVIDIA cards do). Uses a little more power and backs off by itself on a GPU with no time to spare. The other latency choices are fixed at what measured best."
     },
     {
       "id": "volume",
@@ -784,7 +787,8 @@
         "max": 200,
         "step": 5,
         "format": "%.0f"
-      }
+      },
+      "help": "The sound card buffer. 45 ms never dropped out in the tests; 20 ms answers a little sooner but the sound drops out."
     },
     {
       "id": "audio_filter",
@@ -1086,23 +1090,43 @@
         "actions": [
           {
             "key": "p2_up",
-            "label": "Up"
+            "label": "Player 1 up"
           },
           {
             "key": "p2_down",
-            "label": "Down"
+            "label": "Player 1 down"
           },
           {
             "key": "p2_left",
-            "label": "Left"
+            "label": "Player 1 left"
           },
           {
             "key": "p2_right",
-            "label": "Right"
+            "label": "Player 1 right"
           },
           {
             "key": "p2_fire",
-            "label": "Fire"
+            "label": "Player 1 fire"
+          },
+          {
+            "key": "p1_up",
+            "label": "Player 2 up"
+          },
+          {
+            "key": "p1_down",
+            "label": "Player 2 down"
+          },
+          {
+            "key": "p1_left",
+            "label": "Player 2 left"
+          },
+          {
+            "key": "p1_right",
+            "label": "Player 2 right"
+          },
+          {
+            "key": "p1_fire",
+            "label": "Player 2 fire"
           }
         ]
       },
@@ -1111,7 +1135,12 @@
         "p2_down": "Down",
         "p2_left": "Left",
         "p2_right": "Right",
-        "p2_fire": "Z, X, Left Ctrl, Right Ctrl"
+        "p2_fire": "Z, X, Left Ctrl, Right Ctrl",
+        "p1_up": "W",
+        "p1_down": "S",
+        "p1_left": "A",
+        "p1_right": "D",
+        "p1_fire": "Left Shift"
       }
     }
   ]
