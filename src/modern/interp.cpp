@@ -1619,7 +1619,14 @@ void Interpolator::find_owned(const Step& step, const Step& adjacent, const Pair
         if (bob.retired_at_side || bob.continuation || bob.masked || !bob.walled.empty())
             continue;
         const int left = int(std::lround(bob_place(bob, adjacent, motion, fraction, from_a)[0] * opt.scale));
-        if (!bob.cut && left >= 0 && left + bob.width * opt.scale <= w_)
+        // The game frees a shot near the edge while it is still inside, and the next step goes on with it: its last
+        // picture has no partner there and would stand still, so it is drawn as it moves towards that copy.
+        const bool leaving = from_a && motion.ok &&
+                             std::any_of(adjacent.edge_bobs.begin(), adjacent.edge_bobs.end(), [&](const EdgeBob& b) {
+                                 return b.object == bob.object && b.update == bob.update && b.continuation &&
+                                        std::abs(b.ax - bob.ax) <= 24 && std::abs(b.ay - bob.ay) <= 24;
+                             });
+        if (!leaving && !bob.cut && left >= 0 && left + bob.width * opt.scale <= w_)
             continue;
         const bool plain = std::any_of(step.objects.begin(), step.objects.end(), [&](const ObjectSnap& o) {
             return o.addr == bob.object && (o.list == 2 || o.list == 3) && o.sprite;
