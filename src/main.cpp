@@ -515,6 +515,7 @@ struct Session {
             music->set_volumes(set.music_volume, set.sfx_volume);
             music->set_protect_music(set.protect_music || set.voices16); // 16 voices keeps the tune's own too
             music->set_source(set.music == "amiga" ? x2::cdtv::MusicSource::Amiga : x2::cdtv::MusicSource::Mp3);
+            music->set_one_level_tune(set.level_music == "megablast");
         }
         two.set_enabled(set.two_players);
         two.set_collide(set.ships_collide);

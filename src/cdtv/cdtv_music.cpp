@@ -100,12 +100,15 @@ audio::MusicChoice CdtvMusic::shop_choice() {
 
 audio::MusicChoice CdtvMusic::choose(const Moment& mo) {
     ost_seen_ = ost_active();
+    one_level_tune_seen_ = one_level_tune_;
     if (!ost_seen_)
         return {};
     std::vector<std::string> names =
         game_mode_ ? audio::cdtv_slot_names(mo.role, mo.level, mo.track) : audio::disk_slot_names(mo.slot);
     if (mo.boss)
         names.insert(names.begin(), "boss" + std::to_string(mo.slot));
+    if (one_level_tune_ && std::find(names.begin(), names.end(), "level") != names.end())
+        names = {"level"};
     return soundtrack_->choose(names);
 }
 
@@ -445,11 +448,13 @@ void CdtvMusic::after_frame(Machine& m) {
                 std::fprintf(log_, "%u %d %s 0 000000\n", m.frame, m.line, want ? "shop-music" : "shop-music-end");
         }
     }
-    if (last_.valid && ost_active() != ost_seen_) {
+    if (last_.valid && (ost_active() != ost_seen_ || (ost_active() && one_level_tune_ != one_level_tune_seen_))) {
         const Moment mo = last_;
         const bool owned = pack_owns_;
         const audio::MusicChoice ch = choose(mo); // also records the new state
-        if (owned || ch.kind != audio::MusicChoice::Original)
+        // The level tune switched while that slot plays already (a level without a file of its own) goes on.
+        const bool same = owned && ch.kind == audio::MusicChoice::Track && ch.slot == pack_slot_;
+        if (!same && (owned || ch.kind != audio::MusicChoice::Original))
             queue_play(m, mo, false, "refresh", 0, &ch);
     }
     uint64_t at = begin;
@@ -472,9 +477,9 @@ void CdtvMusic::after_frame(Machine& m) {
 }
 
 void CdtvMusic::check_boss(Machine& m) {
-    if (game_mode_ || !ost_active() || !last_.valid || last_.boss || last_.slot < 1 || last_.slot > 5 ||
-        !m.read16(0xCCA) || m.read16(kLevelWord) != last_.slot || m.read32(tags_.music_ptr) != tags_.music_tick ||
-        m.read8(0xA07) || m.read16(0xCD0) > 0x140)
+    if (game_mode_ || !ost_active() || one_level_tune_ || !last_.valid || last_.boss || last_.slot < 1 ||
+        last_.slot > 5 || !m.read16(0xCCA) || m.read16(kLevelWord) != last_.slot ||
+        m.read32(tags_.music_ptr) != tags_.music_tick || m.read8(0xA07) || m.read16(0xCD0) > 0x140)
         return;
     const auto name = "boss" + std::to_string(last_.slot);
     if (!soundtrack_->has(name))

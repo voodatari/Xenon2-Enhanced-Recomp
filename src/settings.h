@@ -62,6 +62,9 @@ struct Settings {
     int volume = 100, music_volume = 100, sfx_volume = 100;
     std::string music =
         "auto"; // auto (the MP3 soundtrack once it is added, else the Amiga music) or amiga (chosen by hand)
+    // With the MP3 soundtrack: levels (each level its own file where there is one, 04-Level2.mp3 and on) or megablast
+    // (Megablast in every level)
+    std::string level_music = "levels";
     bool protect_music = true; // the tune keeps its voices through the sound effects
     bool voices16 = true;      // a new effect no longer cuts the one playing
     bool positional = true;    // effects panned by where they happen

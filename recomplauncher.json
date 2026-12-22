@@ -128,6 +128,7 @@
         "ships_collide": "on",
         "shader": "fakelottes",
         "music": "auto",
+        "level_music": "levels",
         "music_volume": "100",
         "sfx_volume": "100",
         "protect_music": "on",
@@ -286,6 +287,29 @@
         }
       ],
       "help": "Automatic: once the Megablast MP3 is added as the Extra, the game recognises the song, lines it up, times the intro to it and loops it at the right points. Without it, the Amiga music. Amiga: always the Amiga music."
+    },
+    {
+      "id": "level_music",
+      "label": "Level music",
+      "group": "General",
+      "defaults": {
+        "level_music": "levels"
+      },
+      "choices": [
+        {
+          "label": "Its own from level 2",
+          "set": {
+            "level_music": "levels"
+          }
+        },
+        {
+          "label": "Megablast all through",
+          "set": {
+            "level_music": "megablast"
+          }
+        }
+      ],
+      "help": "With the MP3 soundtrack. Its own from level 2: from level two on, each level plays its own MP3 (04-Level2.mp3 to 07-Level5.mp3 in the music folder) where there is one. Megablast all through: every level plays Megablast."
     },
     {
       "id": "fullscreen",

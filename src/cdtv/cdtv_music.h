@@ -134,6 +134,8 @@ public:
     // that module's output then counts as music (muted); without one the shop keeps its module's music.
     void set_soundtrack(std::shared_ptr<const audio::Soundtrack> lib);
     bool ost_active() const { return ost_on_ && soundtrack_ != nullptr; }
+    // Every level (and its boss) plays the soundtrack's `level` slot (Megablast), not its own levelN/bossN files.
+    void set_one_level_tune(bool on) { one_level_tune_ = on; }
     // The window keeps one title soundtrack across the credits and SELECT.
     void continue_disk_title() { continuous_disk_title_ = true; }
     // The disk's intro program is running: its music is muted and the soundtrack's "intro" plays instead (MP3 mode with
@@ -201,6 +203,8 @@ private:
     bool pack_owns_ = false;  // a slot matched the last play cue (track or mute)
     bool pack_voice_ = false; // the player's current voice is a pack track
     std::shared_ptr<const audio::Soundtrack> soundtrack_;
+    // set_one_level_tune(), and its value when the last cue was decided
+    bool one_level_tune_ = false, one_level_tune_seen_ = false;
     bool ost_on_ = false;   // source_ == Mp3
     bool ost_seen_ = false; // ost_active() when the last cue was decided
     bool shop_on_ = false;  // a `shop` slot is playing over the shop module (whose writes then count as music)
