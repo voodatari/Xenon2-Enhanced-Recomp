@@ -1054,6 +1054,21 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                 std::any_of(walls_.begin(), walls_.end(), [&](const Wall& w) { return w.obj == t.obj; }))
                 c.behind = t.obj;
         }
+
+    // Those tiles of wall hide only their own enemy. The game draws them after every object drawn before, so the wing
+    // of a ship flying past the hole went under the wall; here the enemy and its wall are drawn before the rest.
+    if (!walls_.empty()) {
+        const auto owned = [&](const Cmd& c) {
+            if (!c.blit || (c.layer >> 4 != int(Layer::Object) && c.layer >> 4 != int(Layer::Cover)))
+                return false;
+            const BlitCmd& t = (c.from ? *c.from : s).blits[c.index];
+            return t.obj && std::any_of(walls_.begin(), walls_.end(), [&](const Wall& w) { return w.obj == t.obj; });
+        };
+        const auto first = std::find_if(cmds_.begin(), cmds_.end(), [](const Cmd& c) {
+            return c.blit && c.layer >> 4 >= int(Layer::Cover);
+        });
+        std::stable_partition(first, cmds_.end(), owned);
+    }
 }
 
 bool Interpolator::behind_wall(uint32_t obj, int x, int y, int pass) const {
