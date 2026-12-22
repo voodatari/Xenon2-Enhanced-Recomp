@@ -10,6 +10,8 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [0.5.0] - 2026-12-17
 
+- **Level music** (Sound, with the MP3 soundtrack): from level 2 each level plays its own MP3 where there is one, or
+  Megablast all through.
 - **Fade levels in and out** (Video, on by default): a level fades in when it starts, also back from the shop or after a
   lost ship, and fades out when it is left for the shop or the loading screen, where the game cuts at once.
 - The ship's accessories are no longer cut at the edge of the 16:9 area, and the ship shows on the line above the status
