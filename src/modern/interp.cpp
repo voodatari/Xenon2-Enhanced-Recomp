@@ -1064,9 +1064,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             const BlitCmd& t = (c.from ? *c.from : s).blits[c.index];
             return t.obj && std::any_of(walls_.begin(), walls_.end(), [&](const Wall& w) { return w.obj == t.obj; });
         };
-        const auto first = std::find_if(cmds_.begin(), cmds_.end(), [](const Cmd& c) {
-            return c.blit && c.layer >> 4 >= int(Layer::Cover);
-        });
+        const auto first = std::find_if(cmds_.begin(), cmds_.end(),
+                                        [](const Cmd& c) { return c.blit && c.layer >> 4 >= int(Layer::Cover); });
         std::stable_partition(first, cmds_.end(), owned);
     }
 }

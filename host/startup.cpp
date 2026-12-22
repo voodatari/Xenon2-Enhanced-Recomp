@@ -93,11 +93,11 @@ struct Screen {
             ui2d_rrect(u, 260, 295, 400, 60, 10, 0x65efde, UI2D_NONE, 0);
             label(action, 460, 324, 22, 0x081323, 1);
         }
-        label(footer ? footer
-                     : preparing ? (spanish ? "El resultado se guardará en este equipo."
-                                            : "The compiled game will be cached on this PC.")
-                                 : (spanish ? "Intro   Elegir archivos       •       Esc   Salir       •       F2   English"
-                                            : "Enter   Choose files       •       Esc   Exit       •       F2   Español"),
+        label(footer      ? footer
+              : preparing ? (spanish ? "El resultado se guardará en este equipo."
+                                     : "The compiled game will be cached on this PC.")
+                          : (spanish ? "Intro   Elegir archivos       •       Esc   Salir       •       F2   English"
+                                     : "Enter   Choose files       •       Esc   Exit       •       F2   Español"),
               50, 429, 18, 0xb3c4dc);
         SDL_UpdateTexture(image, nullptr, ui2d_px(u, nullptr, nullptr), 920 * 4);
         ui2d_free(u);
@@ -169,16 +169,19 @@ void soundtrack_screen(const std::function<bool(const std::string&, std::string&
     auto pick = std::make_shared<Pick>();
     std::vector<std::string> paths;
     auto paint = [&]() {
-        const std::string note =
-            refused.empty()
-                ? (spanish ? "El MP3 de Megablast de Bomb the Bass: el juego lo reconoce y lo sincroniza. Sin él, música de Amiga."
-                           : "The MP3 of Megablast by Bomb the Bass: the game recognises it and lines it up. Without it, the Amiga music.")
-                : refused;
+        const std::string note = refused.empty()
+                                     ? (spanish ? "El MP3 de Megablast de Bomb the Bass: el juego lo reconoce y lo "
+                                                  "sincroniza. Sin él, música de Amiga."
+                                                : "The MP3 of Megablast by Bomb the Bass: the game recognises it and "
+                                                  "lines it up. Without it, the Amiga music.")
+                                     : refused;
         screen.show(refused.empty() ? (spanish ? "Añade la música Megablast" : "Add the Megablast music")
                                     : (spanish ? "No es la grabación de Megablast" : "Not the Megablast recording"),
                     note, spanish ? "Elegir MP3" : "Choose MP3", false,
-                    spanish ? "Intro   Aceptar       •       Tab   Cambiar       •       Esc   Pasar       •       También puedes arrastrar el MP3"
-                            : "Enter   Accept       •       Tab   Change       •       Esc   Skip       •       You can also drop the MP3 here",
+                    spanish ? "Intro   Aceptar       •       Tab   Cambiar       •       Esc   Pasar       •       "
+                              "También puedes arrastrar el MP3"
+                            : "Enter   Accept       •       Tab   Change       •       Esc   Skip       •       You "
+                              "can also drop the MP3 here",
                     spanish ? "Pasar" : "Skip", focus);
     };
     paint();
@@ -204,15 +207,14 @@ void soundtrack_screen(const std::function<bool(const std::string&, std::string&
             if (e.type == SDL_EVENT_DROP_COMPLETE)
                 submit = true;
             const int button = clicked_button(e);
-            const bool accept = (key && e.key.scancode == SDL_SCANCODE_RETURN) ||
-                                (pad && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH);
+            const bool accept =
+                (key && e.key.scancode == SDL_SCANCODE_RETURN) || (pad && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH);
             if (button == 1 || (accept && focus == 1))
                 return;
             if (!dialog && (button == 0 || (accept && focus == 0))) {
                 static const SDL_DialogFileFilter kMp3[] = {{"MP3", "mp3"}};
                 dialog = true;
-                SDL_ShowOpenFileDialog(chosen, new std::shared_ptr<Pick>(pick), screen.window, kMp3, 1, nullptr,
-                                       false);
+                SDL_ShowOpenFileDialog(chosen, new std::shared_ptr<Pick>(pick), screen.window, kMp3, 1, nullptr, false);
             }
         }
         if (dialog) {
