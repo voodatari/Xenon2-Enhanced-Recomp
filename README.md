@@ -233,12 +233,12 @@ recognises them by their names:
 | `01-Megablast.mp3` | The intro and the levels: the Bomb the Bass *Megablast* recording, if you own it (not included) |
 | `02-Remix.mp3` | The title and the menu (included, made for this project) |
 | `03-Level1.mp3` | Level 1, in place of *Megablast* |
-| `04-Level2.mp3` | Level 2 |
-| `05-Level3.mp3` | Level 3 |
-| `06-Level4.mp3` | Level 4 |
-| `07-Level5.mp3` | Level 5 |
+| `04-Level2.mp3` | Level 2 (included) |
+| `05-Level3.mp3` | Level 3 (included) |
+| `06-Level4.mp3` | Level 4 (included) |
+| `07-Level5.mp3` | Level 5 (included) |
 
-All of them are optional. A level plays its own file if it is there, *Megablast* if not, and the Amiga music if there
+All of them are optional, and only *Megablast* has to come from you. A level plays its own file if it is there, *Megablast* if not, and the Amiga music if there
 is neither. With **Level music** set to *Megablast all through* (Sound tab), every level plays *Megablast* even where it
 has a file of its own. The names used up to 0.4.0 (`ost.mp3`, `ost2.mp3`) still work.
 
