@@ -84,9 +84,16 @@ def compile_one(source):
 
 def link(objects, out):
     res = OBJ / 'win-utf8.res'
-    resource_files = [ROOT / 'packaging' / n for n in ('win-utf8.rc', 'win-utf8.manifest', 'xenon2.ico')]
+    # The version for the resource script's version information, rewritten only when it changes.
+    numbers = (re.findall(r'\d+', version()) + ['0'] * 4)[:4]
+    header = OBJ / 'version_rc.h'
+    text = f'#define X2_VERSION_NUM {",".join(numbers)}\n#define X2_VERSION_STR "{version()}"\n'
+    if not header.is_file() or header.read_text(encoding='utf-8') != text:
+        header.write_text(text, encoding='utf-8')
+    resource_files = [ROOT / 'packaging' / n for n in ('win-utf8.rc', 'win-utf8.manifest', 'xenon2.ico')] + [header]
     if not res.is_file() or any(f.stat().st_mtime > res.stat().st_mtime for f in resource_files):
-        subprocess.run([str(ZIG), 'rc', '/fo', str(res), 'win-utf8.rc'], cwd=ROOT / 'packaging', check=True)
+        subprocess.run([str(ZIG), 'rc', '/i', str(OBJ), '/fo', str(res), 'win-utf8.rc'], cwd=ROOT / 'packaging',
+                       check=True)
     command = [str(ZIG), 'c++', *TARGET, '-s', '-static', '-Wl,--subsystem,windows', *map(str, objects), str(res),
                str(SDL / 'lib' / 'libSDL3.dll.a'), '-lwinmm', '-o', str(out / 'Xenon2.exe')]
     response = OBJ / 'link.rsp'
