@@ -496,7 +496,6 @@ struct Session {
         display->set_resolution(set.resolution);
         if (display->fullscreen() != set.fullscreen)
             display->toggle_fullscreen();
-        display->set_gpu_wait(set.gpu_wait);
         display->set_gpu_busy(set.gpu_busy);
         if (set.audio_latency != audio_latency_open)
             open_audio();
@@ -636,7 +635,7 @@ int run(Session& s) {
             error_box("Cannot open the Vulkan window: " + error);
             return 4;
         }
-        s.display->set_gpu_wait(s.set.gpu_wait);
+        s.display->set_gpu_wait(true);
         s.display->set_gpu_busy(s.set.gpu_busy);
         {
             std::string list;
@@ -975,8 +974,7 @@ int run(Session& s) {
             s.video.set_index_capture((m.read16(build.var_ships) == 0 && !s.two.p1_out()) ||
                                       s.presenter.menu_scene_recent(m.frame));
         s.late_input_now =
-            window && s.set.late_input && s.set.fast_cpu &&
-            !(s.set.low_latency && s.presenter.interpolating() && s.display->vsync() && s.presenter.interp());
+            window && s.set.fast_cpu && !(s.presenter.interpolating() && s.display->vsync() && s.presenter.interp());
         const uint64_t game_at = window ? SDL_GetTicksNS() : 0;
         m.run_frame();
         if (window)
@@ -1136,9 +1134,9 @@ int run(Session& s) {
         if (window) {
             // Wait until the next emulated frame is due, handling host events and presenting meanwhile.
             while (!quit && frames_due == 0) {
-                const bool low_latency = s.set.low_latency && s.presenter.interpolating() && s.display->vsync();
+                const bool low_latency = s.presenter.interpolating() && s.display->vsync();
                 if (!slot_pending && !paused && !menu_open && low_latency) {
-                    if (const uint64_t ns = delay.wait(s.set.frame_delay, present_grid.period(), SDL_GetTicksNS()))
+                    if (const uint64_t ns = delay.wait(1, present_grid.period(), SDL_GetTicksNS()))
                         SDL_DelayPrecise(ns);
                     delay.sampled(SDL_GetTicksNS());
                 }
@@ -1237,7 +1235,7 @@ int run(Session& s) {
                     continue;
                 }
                 x2::modern::InterpPresenter* ip = s.presenter.interp();
-                if (s.set.low_latency && s.presenter.interpolating() && s.display->vsync()) {
+                if (s.presenter.interpolating() && s.display->vsync()) {
                     // The display clocks the emulation: for each refresh, run the frames due by the time its picture
                     // will be shown (the input is read just before each), then show exactly that emulated time.
                     if (const float hz = s.display->refresh_hz(); hz > 20)

@@ -319,14 +319,7 @@ void Menu::refresh() {
             number("menu_opacity", s.menu_opacity, 20, 100, 5, "%");
             toggle("menu_frosted", s.menu_frosted);
             section("section_timing");
-            toggle("latency", s.low_latency);
-            toggle("gpu", s.gpu_wait);
             toggle("gpu_busy", s.gpu_busy);
-            add("delay",
-                s.frame_delay < 2 ? tr(s.frame_delay ? "automatic" : "off")
-                                  : std::to_string(2 * (s.frame_delay - 1)) + " ms",
-                [this](int d) { s.frame_delay = wrap(s.frame_delay + d, 7); });
-            toggle("late", s.late_input);
             break;
     }
 

@@ -30,11 +30,7 @@ void for_each_option(S& s, F&& f) {
     f("menu_opacity", s.menu_opacity, 0, 100);
     f("menu_frosted", s.menu_frosted);
     f("audio_latency", s.audio_latency, 10, 200);
-    f("late_input", s.late_input);
-    f("low_latency", s.low_latency);
-    f("gpu_wait", s.gpu_wait);
     f("gpu_busy", s.gpu_busy);
-    f("frame_delay", s.frame_delay, 0, 6);
     f.profile = true;
     f("two_players", s.two_players);
     f("ships_collide", s.ships_collide);
@@ -240,11 +236,7 @@ void copy_profile(const Settings& from, Settings& to) {
     to.menu_opacity = keep.menu_opacity;
     to.menu_frosted = keep.menu_frosted;
     to.audio_latency = keep.audio_latency;
-    to.late_input = keep.late_input;
-    to.low_latency = keep.low_latency;
-    to.gpu_wait = keep.gpu_wait;
     to.gpu_busy = keep.gpu_busy;
-    to.frame_delay = keep.frame_delay;
 }
 
 Profile profile_of(const Settings& s) {

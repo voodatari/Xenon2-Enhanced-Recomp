@@ -26,19 +26,17 @@ const char* shader_name(ShaderEffect e);
 bool parse_shader(const std::string& name, ShaderEffect& out);
 
 struct Settings {
-    // Not part of a profile: the window, the language and everything about latency.
+    // Not part of a profile: the window, the language and everything about latency. The rest of the latency choices
+    // are fixed at what measured best: low latency, one frame queued on the GPU, the automatic frame delay, and the
+    // late joystick reading where low latency cannot be used.
     bool fullscreen = true;
     std::string resolution = "auto"; // the full screen mode: "auto" (the desktop's) or "1920x1080" (16:9 at 60 Hz)
     std::string language = "en";     // en or es
     bool menu_frosted = true;        // the menu's background blurs the game behind it, like frosted glass
     int menu_opacity = 65;           // percent: the menu's background over the game
     int audio_latency = 45;          // ms
-    bool late_input = false;         // hold each game step until its last frame before the stick is read
-    bool low_latency = true;
-    bool gpu_wait = true;
     // Extra GPU work after each picture, so its power saving does not lower the clock
     bool gpu_busy = true;
-    int frame_delay = 1; // 0 off, 1 adaptive (the least latency), 2..6 = 2..10 ms
     // The profiles (the defaults are Amiga Enhanced)
     bool two_players = true;   // two ships at once
     bool ships_collide = true; // and they are solid to each other

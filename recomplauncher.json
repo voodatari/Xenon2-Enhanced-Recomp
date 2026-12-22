@@ -107,18 +107,14 @@
         }
       ],
       "new": {
-        "frame_delay": "1",
         "language": "en",
         "fullscreen": "on",
         "audio_filter": "none",
         "stereo_separation": "1",
         "volume": "100",
         "audio_latency": "45",
-        "low_latency": "on",
         "fast_cpu": "on",
-        "gpu_wait": "on",
         "gpu_busy": "on",
-        "late_input": "off",
         "interp": "on",
         "interp_scale": "3",
         "zoom": "smooth",
@@ -709,77 +705,6 @@
       ]
     },
     {
-      "id": "low_latency",
-      "label": "Low input latency",
-      "group": "Timing",
-      "defaults": {
-        "low_latency": "on"
-      },
-      "help": "Sync input with the display and show the ship's response on the next refresh.",
-      "when": {
-        "interp": "on"
-      },
-      "choices": [
-        {
-          "label": "On",
-          "set": {
-            "low_latency": "on"
-          }
-        },
-        {
-          "label": "Off",
-          "set": {
-            "low_latency": "off"
-          }
-        }
-      ]
-    },
-    {
-      "id": "late_input",
-      "label": "Late joystick reading",
-      "group": "Timing",
-      "defaults": {
-        "late_input": "off"
-      },
-      "help": "Up to 40 ms less delay: the game waits first and reads the stick last. Not needed with low latency.",
-      "choices": [
-        {
-          "label": "On",
-          "set": {
-            "late_input": "on"
-          }
-        },
-        {
-          "label": "Off",
-          "set": {
-            "late_input": "off"
-          }
-        }
-      ]
-    },
-    {
-      "id": "gpu_wait",
-      "label": "Limit Vulkan to one frame in flight",
-      "group": "Timing",
-      "defaults": {
-        "gpu_wait": "on"
-      },
-      "choices": [
-        {
-          "label": "On",
-          "set": {
-            "gpu_wait": "on"
-          }
-        },
-        {
-          "label": "Off",
-          "set": {
-            "gpu_wait": "off"
-          }
-        }
-      ]
-    },
-    {
       "id": "gpu_busy",
       "label": "Keep the GPU clock up",
       "group": "Timing",
@@ -797,63 +722,6 @@
           "label": "Off",
           "set": {
             "gpu_busy": "off"
-          }
-        }
-      ]
-    },
-    {
-      "id": "frame_delay",
-      "label": "Frame delay",
-      "group": "Timing",
-      "defaults": {
-        "frame_delay": "1"
-      },
-      "help": "Wait before polling input. Automatic adapts to rendering time and missed refreshes.",
-      "when": {
-        "interp": "on",
-        "low_latency": "on"
-      },
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "frame_delay": "0"
-          }
-        },
-        {
-          "label": "Automatic",
-          "set": {
-            "frame_delay": "1"
-          }
-        },
-        {
-          "label": "2 ms",
-          "set": {
-            "frame_delay": "2"
-          }
-        },
-        {
-          "label": "4 ms",
-          "set": {
-            "frame_delay": "3"
-          }
-        },
-        {
-          "label": "6 ms",
-          "set": {
-            "frame_delay": "4"
-          }
-        },
-        {
-          "label": "8 ms",
-          "set": {
-            "frame_delay": "5"
-          }
-        },
-        {
-          "label": "10 ms",
-          "set": {
-            "frame_delay": "6"
           }
         }
       ]

@@ -85,8 +85,6 @@
   <s id="defaults">Restablecer controles</s>
   <s id="menu">Menú</s>
   <s id="language">Idioma</s>
-  <s id="latency">Baja latencia de entrada</s>
-  <s id="gpu">Limitar la cola a un fotograma</s>
   <s id="gpu_busy">Mantener la gráfica a ritmo</s>
   <s id="press">Pulsa una tecla o Esc para cancelar</s>
   <s id="presspad">Pulsa un botón del mando o Esc para cancelar</s>
@@ -103,8 +101,6 @@
   <s id="pad.in">En el menú</s>
   <s id="pad.many">Varios</s>
   <s id="pad.click">Pulsar</s>
-  <s id="delay">Retraso de fotograma</s>
-  <s id="late">Lectura tardía del mando</s>
   <s id="section_saves">Partidas guardadas</s>
   <s id="section_game_session">Sesión de juego</s>
   <s id="section_display">Pantalla</s>
@@ -163,11 +159,7 @@
   <s id="help_padfire">Asigna el botón de disparo del mando.</s>
   <s id="help_defaults">Restaura las asignaciones originales del teclado y el mando.</s>
   <s id="help_language">Elige el idioma del menú de opciones.</s>
-  <s id="help_latency">Sincroniza los controles con el monitor y adelanta la respuesta visual de la nave.</s>
-  <s id="help_gpu">Mantiene como máximo un fotograma en cola en la GPU.</s>
   <s id="help_gpu_busy">Trabajo extra para que el ahorro de energía no frene la gráfica y retrase imágenes. Gasta más.</s>
-  <s id="help_delay">Automático lee los controles más cerca del refresco si se interpola el vídeo.</s>
-  <s id="help_late">Hasta 40 ms menos: el juego espera primero y lee el mando al final. Con baja latencia no hace falta.</s>
   <s id="extend">Extender a 16:9</s>
   <s id="edge">Repetir bordes</s>
   <s id="mirror">Reflejar bordes</s>

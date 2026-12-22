@@ -85,8 +85,6 @@
   <s id="defaults">Restore defaults</s>
   <s id="menu">Menu</s>
   <s id="language">Language</s>
-  <s id="latency">Low input latency</s>
-  <s id="gpu">Limit queue to one frame</s>
   <s id="gpu_busy">Keep the GPU clock up</s>
   <s id="press">Press a key or Esc to cancel</s>
   <s id="presspad">Press a gamepad button or Esc to cancel</s>
@@ -103,8 +101,6 @@
   <s id="pad.in">In menu</s>
   <s id="pad.many">Multiple</s>
   <s id="pad.click">Press</s>
-  <s id="delay">Frame delay</s>
-  <s id="late">Late joystick reading</s>
   <s id="section_saves">Save states</s>
   <s id="section_game_session">Game session</s>
   <s id="section_display">Display</s>
@@ -163,11 +159,7 @@
   <s id="help_padfire">Assign the gamepad button for fire.</s>
   <s id="help_defaults">Restore the original keyboard and controller bindings.</s>
   <s id="help_language">Choose the language of the options menu.</s>
-  <s id="help_latency">Sync input with the display and show the ship's response on the next refresh.</s>
-  <s id="help_gpu">Keep at most one frame queued on the GPU.</s>
   <s id="help_gpu_busy">Extra GPU work so its power saving does not slow it down and make a picture late. Uses more power.</s>
-  <s id="help_delay">Automatic samples input closer to the next refresh when interpolation is active.</s>
-  <s id="help_late">Up to 40 ms less delay: the game waits first and reads the stick last. Not needed with low latency.</s>
   <s id="extend">Extend to 16:9</s>
   <s id="edge">Repeat edges</s>
   <s id="mirror">Mirror edges</s>
