@@ -16,7 +16,7 @@ title,  02-Remix.mp3,     2208312, 8257135, 2208312, 100%
 level,  01-Megablast.mp3, 965456,  9465640, 965456,  100%
 
 level1, 03-Level1.mp3,    0,       0,       0,       100%
-level2, 04-Level2.mp3,    0,       0,       0,       100%
-level3, 05-Level3.mp3,    0,       0,       0,       100%
-level4, 06-Level4.mp3,    0,       0,       0,       100%
-level5, 07-Level5.mp3,    0,       0,       0,       100%
+level2, 04-Level2.mp3,    0,       8424828, 733224,  100%
+level3, 05-Level3.mp3,    0,       7942568, 739866,  100%
+level4, 06-Level4.mp3,    0,       8802076, 1556647, 100%
+level5, 07-Level5.mp3,    0,       6531042, 731621,  100%
