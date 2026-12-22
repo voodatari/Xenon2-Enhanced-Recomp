@@ -33,7 +33,7 @@ struct Settings {
     bool menu_frosted = true;        // the menu's background blurs the game behind it, like frosted glass
     int menu_opacity = 65;           // percent: the menu's background over the game
     int audio_latency = 45;          // ms
-    bool late_input = true;          // hold each game step until its last frame before the stick is read
+    bool late_input = false;         // hold each game step until its last frame before the stick is read
     bool low_latency = true;
     bool gpu_wait = true;
     // Extra GPU work after each picture, so its power saving does not lower the clock

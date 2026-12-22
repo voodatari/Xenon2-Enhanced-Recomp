@@ -118,7 +118,7 @@
         "fast_cpu": "on",
         "gpu_wait": "on",
         "gpu_busy": "on",
-        "late_input": "on",
+        "late_input": "off",
         "interp": "on",
         "interp_scale": "3",
         "zoom": "smooth",
@@ -739,7 +739,7 @@
       "label": "Late joystick reading",
       "group": "Timing",
       "defaults": {
-        "late_input": "on"
+        "late_input": "off"
       },
       "help": "Up to 40 ms less delay: the game waits first and reads the stick last. Not needed with low latency.",
       "choices": [
