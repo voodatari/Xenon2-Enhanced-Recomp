@@ -30,26 +30,6 @@ the game or on another port can use them:
 - **Fix here.** A trap on those two instructions skips the `clr.w` when `a2` is `$3130` (`src/main.cpp`). Nothing else
   changes. These are the only two places with the pattern in the game image and the level modules.
 
-### The last guardian keeps scrolling the background at the top of its scene
-
-- **Symptom.** Fly to the top of the last guardian's scene: the foreground stops, but the background and the stars keep
-  scrolling on their own, until the ship goes back down.
-- **Cause.** The guardian's code checks the scroll position `$CD0` and, when it is zero (the top), calls the background
-  and star routines itself with the speed in `$CDA`:
-
-      $55D84  tst.w   $cd0.w
-              bne     $55D9E
-              ...
-              move.w  $cda,d0
-              jsr     $ed8        ; scroll the background
-              move.w  $cda,d0
-              jsr     $ede        ; scroll the stars
-
-  It may have been meant as an effect, but it reads as a fault: every other layer has stopped, and the background no
-  longer matches the position of the scene.
-- **Fix here.** With interpolation on, a trap at `$55D84` skips to `$55D9E`, so both scrolls stop and resume together
-  (`Presenter::configure`). With interpolation off it behaves as the original.
-
 ### A credits line shows twice as it starts to shrink
 
 - **Symptom.** When "DESIGNED BY" or "PROGRAMMING" starts to zoom out, for about three frames the full-size line is on
@@ -62,6 +42,31 @@ the game or on another port can use them:
 
 The steps of those zooms also take uneven times, from two to seven frames each. That is the original's timing and not
 really a bug, but it shows once the zoom is smooth, so the smooth modes even it out.
+
+### The back of an enemy shows over the rock beside its hole
+
+- **Symptom.** In level 4, an enemy coming out of a hole in a wall (or going back in) shows the end of its body over
+  the rock on the far side of the hole, for the first frames.
+- **Cause.** The game hides the enemy behind a few tiles of wall that it draws in front of it, but the sprite is longer
+  than those tiles reach, so its back is drawn over the rock beyond them.
+- **Fix here.** While the enemy is in the hole, its sprite is not drawn past that column of wall, on the wall's side,
+  above and under the status panel (`Interpolator`, commit `22f5722`). With interpolation off it is as the original.
+
+### Not a bug: the last guardian scrolls the background at the top of its scene
+
+At the top of the last guardian's scene the foreground stops, but the background and the stars go on scrolling until
+the ship goes back down. The guardian's code does it itself: when the scroll position `$CD0` is zero (the top), it
+calls the background and star routines with the speed in `$CDA`:
+
+    $55D84  tst.w   $cd0.w
+            bne     $55D9E
+            ...
+            move.w  $cda,d0
+            jsr     $ed8        ; scroll the background
+            move.w  $cda,d0
+            jsr     $ede        ; scroll the stars
+
+That is deliberate, so it is left as it is. (A trap that stopped it was tried during 0.5.0 and removed, `f372ef0`.)
 
 ## In xenon2-recomp, the port this project started from
 
@@ -92,6 +97,27 @@ and move it as it really moved (`measure_parts`).
 ## In the enhancements (not in the original game)
 
 The latest ones. None of them happens with interpolation and the smooth zoom off.
+
+### Holes in the walls shake while an enemy comes out
+
+The pieces of wall the game draws in front of an enemy in a hole were moved with the enemy, like the rest of its
+sprite, so the edge of the hole shook. Where the game cuts those pieces at the end of the playfield they also change
+size and routine at each step, so they were never paired at all. **Fix:** the pieces of wall are paired in both steps
+and stay with the scenery, on their own layer below the objects, which the view under the status panel remembers too
+(commits `b91985a`, `c6496ed`).
+
+### Sprites break or vanish at the status panel
+
+With **Scroll behind the status panel**, the part of a sprite behind the panel was drawn two pixels to the right of
+the part above it, some small shots vanished there, and sprites that the game removes as they reach the panel vanished
+instead of going on down. **Fix:** the two parts are joined, and sprites removed at the panel keep their movement
+until they are out of the picture (commits `b1b07cd`, `981b37e`, `f2c9329`).
+
+### The snake is cut at the 16:9 seam
+
+The segments of the level 3 snake were cut where they crossed the edge of the original picture, and where it went into
+the holes of the side walls it showed outside them in the new area. **Fix:** the segments are drawn whole, and sprites
+inside the side walls stay inside them beyond the edge (commits `df3c64a`, `114f974`).
 
 ### Sprites stutter at the right edge of the original picture, in 16:9
 

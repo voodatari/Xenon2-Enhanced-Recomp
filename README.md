@@ -2,7 +2,7 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-<p align="center"><img src="docs/images/gameplay.webp" alt="Two players at once in levels 3 and 4, at 60 fps and in 16:9, with the scenery going on behind the score"></p>
+<p align="center"><img src="docs/images/hero.webp" alt="Two players at once in levels 3 and 4, at 60 fps, in 16:9 with the enemies whole across the old edge of the screen, and the scenery going on behind the status panel"></p>
 
 A native Windows version of the Amiga game **Xenon 2 Megablast** (The Bitmap Brothers, 1989), made by static
 recompilation, with **two real players at once**, very low input lag, a new menu and the Bomb the Bass *Megablast*
@@ -86,7 +86,67 @@ At the bottom the Amiga keeps eight black lines for the status panel. With **Scr
 and the sprites go on moving behind its empty parts, a little darker so the figures stay easy to read, or at full
 brightness with **Semi-transparent status panel** unticked.
 
-<p align="center"><img src="docs/images/compare-panel.png" alt="The bottom of level 1, above with the status panel on black and below with the level going on behind it"></p>
+<p align="center"><img src="docs/images/compare-panel.png" alt="The bottom of a level, above with the status panel on black and below with the level going on behind it"></p>
+
+## Bugs of the original game, fixed
+
+Found in the 1989 code while working on this version. Causes and addresses: [`docs/bugs-found.md`](docs/bugs-found.md).
+
+- **Selling or replacing a weapon damages the game's own code.** The weapon clean-up writes a zero over the game's
+  "draw nothing" routine (`$3130`), where the record of the sold weapon used to hold a link. It could break the game
+  while loading the next level. Fixed: those two writes are skipped.
+- **A line of the credits shows twice** for three frames as it starts to shrink: its first smaller step is drawn over
+  the full-size line without clearing it. Fixed with the smooth zoom.
+- **The back of an enemy shows over the rock beside its hole.** In level 4 the enemies that come out of the holes in
+  the walls are longer than the piece of wall the game draws in front of them, so their tail appears over the rock, on
+  the far side of the hole. Here the enemy is not drawn beyond the hole, so it seems to come out of it. In the clip
+  (half speed), look at the orange pixels to the right of the red wings on the Amiga.
+
+<p align="center"><img src="docs/images/compare-hole.webp" alt="An enemy coming out of a hole in the wall of level 4, enlarged and at half speed: on the Amiga its tail shows over the rock beside the hole, here it does not"></p>
+
+Not a bug: at the top of the last guardian's scene the background and the stars go on scrolling while the foreground
+has stopped. The guardian's own code does it on purpose, so it is left as in the original.
+
+## Compared with xenon2-recomp 0.3.0
+
+[xenon2-recomp](https://github.com/RetroRejuvenation/xenon2-recomp) is the port this project starts from (see
+[Credit](#credit-where-this-comes-from)). Both were measured on the same PC (RTX 4060, 3840 x 2160 at 60 Hz), with
+interpolation and 16:9 on and a screen capture of every refresh.
+
+**Smoothness.** In level 1, with no input, the scroll should move by the same amount at every refresh. In 0.3.0, 8 %
+of the pictures repeat the one before and 17 % move by the wrong amount, a stutter several times a second. Here none
+does, in 1800 refreshes:
+
+<p align="center"><img src="docs/images/pacing.png" alt="Chart of how far the scroll moves at each refresh over six seconds: xenon2-recomp 0.3.0 jumps between 0 and 0.37 pixels, Enhanced Recomp stays at 0.32"></p>
+
+**Latency.** From the key going down to the first picture with the ship moved, measured on screen: **127 to 138 ms**
+in 0.3.0 and **37 to 40 ms** here (medians; see [Latency](#latency)).
+
+**Wide beams.** In 0.3.0 the body of a wide beam is not interpolated: it jumps 32 pixels at a time and comes away
+from its two ends. Level 5, at half speed, 0.3.0 above:
+
+<p align="center"><img src="docs/images/compare-upstream-beams.webp" alt="Level 5 at half speed with the wide beams: above, in xenon2-recomp 0.3.0, the body of the beam jumps and separates from its ends; below it moves with them"></p>
+
+| | xenon2-recomp 0.3.0 | This version |
+|---|---|---|
+| Pictures repeated or moved by the wrong amount (level 1) | 8 % and 17 % | none |
+| Key to ship on screen | 127-138 ms | 37-40 ms |
+| Body of the wide beams | jumps 32 px at a time | moves with its ends |
+| Background stars\* | step back a little at every step of the game | move forward only |
+| Level 4 wall cannons\* | their tiles slide out with the sprite and jump back | stay in the wall |
+| Enemies turning round on a ledge | jump as they turn | turn in place |
+| Sprites in the 16:9 area | cut at the edge of the old 320-pixel screen | whole across it |
+| Shop | as the Amiga draws it, about 17 pictures a second | doors and shutters interpolated |
+| Two players | in turns | at once |
+| Status panel | on black | optionally with the level behind it |
+| *Megablast* MP3 | through an asset pack made by hand | recognised, lined up and looped by itself |
+| Game code | Musashi interpreter (translated only in a build made with `X2_RECOMP`) | translated and compiled on your PC, no interpreter |
+
+\* Found in upstream commit `187f799`, the one this project started from, and not checked again in 0.3.0. The rest
+was seen in 0.3.0.
+
+0.3.0 also has things this version does not: it plays the CDTV release, takes asset packs (graphics, sound, music),
+widens the picture up to 32:9 and has an HD status panel.
 
 ## Credit: where this comes from
 
@@ -183,12 +243,31 @@ not part of the profiles, so changing profile never changes them):
 - **Frame delay** (automatic): waits before reading the stick, adapting to the time a refresh takes to render and to
   missed refreshes.
 - **Late joystick reading**: the game waits first and reads the stick last, up to 40 ms sooner.
-- **One frame in flight** on the GPU, and a small audio buffer (20 ms, adjustable).
+- **One frame in flight** on the GPU, and a small audio buffer (adjustable).
 - **Interpolated motion** at the monitor's refresh rate (the game's logic keeps its own PAL speed), so movement is
   smooth at 60, 120 or 144 Hz.
 - **Keep the GPU clock up**: extra work for the GPU after each picture, so its power saving does not lower the clock
   until a picture misses its refresh (NVIDIA cards lower it until they are about half busy). It uses a little more
   power, and backs off by itself on a GPU that has no time to spare.
+
+Measured on screen with a 4K monitor at 60 Hz, fullscreen: keys sent to the game and every refresh captured, from the
+key going down to the first picture with the ship moved. Each line changes one setting of a configuration with low
+input latency on, automatic frame delay, late joystick reading off and a 45 ms audio buffer (medians of about 70
+presses):
+
+| Setting | Key to ship | Notes |
+|---|---|---|
+| **That configuration** | **37-40 ms** | no refresh missed, no sound dropout |
+| Late joystick reading on | 39 ms | no gain with low input latency on |
+| Frame delay off | 39 ms | a longer tail (mean 49 ms) |
+| Fixed frame delay of 4 ms | 36 ms | misses a few refreshes |
+| Fixed frame delay of 10 ms | 38 ms | the picture drops to 30 per second |
+| Audio buffer of 20 ms | 35-56 ms | sound dropouts in every run |
+| Low input latency off | 160 ms | 96 ms with late joystick reading on |
+| Interpolation off | 168 ms | the game's own pictures, about 17 a second |
+
+The automatic frame delay is the best choice that never loses a refresh or a sample; the rest of the settings change
+the result by less than the measurement does.
 
 ### Music
 
@@ -206,7 +285,8 @@ recognises them by their names:
 | `07-Level5.mp3` | Level 5 |
 
 All of them are optional. A level plays its own file if it is there, *Megablast* if not, and the Amiga music if there
-is neither. The names used up to 0.4.0 (`ost.mp3`, `ost2.mp3`) still work.
+is neither. With **Level music** set to *Megablast all through* (Sound tab), every level plays *Megablast* even where it
+has a file of its own. The names used up to 0.4.0 (`ost.mp3`, `ost2.mp3`) still work.
 
 **Loop points and volume** are in `music/ost.txt`, a text file with one line per screen:
 
@@ -250,20 +330,9 @@ Choosing *Amiga* by hand keeps the Amiga music for good.
 
 ## Bugs found along the way
 
-- **In Xenon 2 itself (1989):**
-  - Selling or replacing a weapon leaves a pointer to the game's "draw nothing" routine where a link to another record
-    used to be, and the weapon clean-up then writes a zero over that routine. It could break the game while loading the
-    next level. Fixed here.
-  - A line of the credits that starts to zoom out shows twice for three frames: its first smaller step is drawn over the
-    full-size line without clearing it. Fixed here with the smooth zoom.
-- **In xenon2-recomp, the port this project starts from** (all three in its interpolation): the background stars stepped
-  backwards a little at every step, the body of the wide beams was not interpolated and jumped 32 pixels at a time, and
-  the tiles of the level 4 wall cannons slid and jumped back. Fixed here.
-- **In the enhancements (the original does not have them):** in 16:9, sprites stuttered when crossing the old right edge
-  and some vanished inside the border; with the smooth zoom, the logo jumped to full size and zooms froze as they
-  appeared or disappeared. Fixed.
-
-Causes, addresses and fixes: [`docs/bugs-found.md`](docs/bugs-found.md).
+Besides the bugs of the original game [above](#bugs-of-the-original-game-fixed), [`docs/bugs-found.md`](docs/bugs-found.md)
+records those of xenon2-recomp (background stars stepping back, the body of the wide beams, the level 4 wall cannons)
+and those of the enhancements themselves (16:9, smooth zoom, scroll behind the panel), with causes and fixes.
 
 ## How to play
 

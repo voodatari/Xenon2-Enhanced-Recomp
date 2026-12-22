@@ -2,7 +2,7 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-<p align="center"><img src="docs/images/gameplay.webp" alt="Dos jugadores a la vez en los niveles 3 y 4, a 60 fps y en 16:9, con el escenario siguiendo por detrás del marcador"></p>
+<p align="center"><img src="docs/images/hero.es.webp" alt="Dos jugadores a la vez en los niveles 3 y 4, a 60 fps, en 16:9 con los enemigos enteros al cruzar el antiguo borde de la pantalla, y el escenario siguiendo por detrás del marcador"></p>
 
 Versión nativa para Windows del juego de Amiga **Xenon 2 Megablast** (The Bitmap Brothers, 1989), hecha por
 recompilación estática, con **dos jugadores reales a la vez**, muy poco retardo de control, un menú nuevo y la banda
@@ -87,7 +87,68 @@ Abajo, el Amiga reserva ocho líneas negras para el marcador. Con **Scroll bajo 
 siguen moviéndose por detrás de sus partes vacías, un poco más oscuros para que las cifras se lean bien, o con todo su
 brillo si desmarcas **Marcador semitransparente**.
 
-<p align="center"><img src="docs/images/compare-panel.png" alt="La parte de abajo del nivel 1, arriba con el marcador sobre negro y abajo con el nivel siguiendo por detrás"></p>
+<p align="center"><img src="docs/images/compare-panel.png" alt="La parte de abajo de un nivel, arriba con el marcador sobre negro y abajo con el nivel siguiendo por detrás"></p>
+
+## Fallos del juego original, corregidos
+
+Encontrados en el código de 1989 mientras se hacía esta versión. Causas y direcciones (en inglés):
+[`docs/bugs-found.md`](docs/bugs-found.md).
+
+- **Vender o sustituir un arma estropea el propio código del juego.** La limpieza de armas escribe un cero encima de la
+  rutina de «no dibujar nada» del juego (`$3130`), donde el registro del arma vendida tenía antes un enlace. Podía
+  romper el juego al cargar el nivel siguiente. Corregido: esas dos escrituras se saltan.
+- **Una línea de los créditos se ve dos veces** durante tres fotogramas cuando empieza a encogerse: su primer paso más
+  pequeño se dibuja encima de la línea a tamaño completo sin borrarla. Corregido con el zoom suave.
+- **La parte trasera de un enemigo asoma sobre la roca junto a su agujero.** En el nivel 4, los enemigos que salen de
+  los agujeros de las paredes son más largos que el trozo de pared que el juego dibuja delante de ellos, así que su
+  cola aparece sobre la roca, al otro lado del agujero. Aquí el enemigo no se dibuja más allá del agujero, y parece que
+  sale de él. En el clip (a media velocidad), fíjate en los píxeles naranjas a la derecha de las alas rojas en el Amiga.
+
+<p align="center"><img src="docs/images/compare-hole.webp" alt="Un enemigo saliendo de un agujero en la pared del nivel 4, ampliado y a media velocidad: en el Amiga su cola asoma sobre la roca junto al agujero, aquí no"></p>
+
+No es un fallo: arriba del todo en la escena del último guardián, el fondo y las estrellas siguen avanzando aunque el
+primer plano se ha parado. Lo hace a propósito el propio código del guardián, así que se deja como en el original.
+
+## Comparado con xenon2-recomp 0.3.0
+
+[xenon2-recomp](https://github.com/RetroRejuvenation/xenon2-recomp) es el port del que parte este proyecto (véase
+[Créditos](#créditos-de-dónde-viene)). Los dos se midieron en el mismo PC (RTX 4060, 3840 x 2160 a 60 Hz), con la
+interpolación y el 16:9 activados y capturando la pantalla en cada refresco.
+
+**Suavidad.** En el nivel 1, sin tocar nada, el scroll debería moverse lo mismo en cada refresco. En la 0.3.0, el 8 %
+de las imágenes repite la anterior y el 17 % se mueve una cantidad equivocada: un tirón varias veces por segundo.
+Aquí ninguna, en 1800 refrescos:
+
+<p align="center"><img src="docs/images/pacing.es.png" alt="Gráfica de cuánto avanza el scroll en cada refresco durante seis segundos: xenon2-recomp 0.3.0 salta entre 0 y 0,37 píxeles, Enhanced Recomp se mantiene en 0,32"></p>
+
+**Retardo.** Desde que se pulsa la tecla hasta la primera imagen con la nave movida, medido en pantalla: **de 127 a
+138 ms** en la 0.3.0 y **de 37 a 40 ms** aquí (medianas; véase [Retardo](#retardo)).
+
+**Rayos anchos.** En la 0.3.0 el cuerpo de un rayo ancho no se interpola: salta 32 píxeles de golpe y se separa de sus
+dos extremos. Nivel 5, a media velocidad, la 0.3.0 arriba:
+
+<p align="center"><img src="docs/images/compare-upstream-beams.webp" alt="Nivel 5 a media velocidad con los rayos anchos: arriba, en xenon2-recomp 0.3.0, el cuerpo del rayo salta y se separa de sus extremos; abajo se mueve con ellos"></p>
+
+| | xenon2-recomp 0.3.0 | Esta versión |
+|---|---|---|
+| Imágenes repetidas o movidas una cantidad equivocada (nivel 1) | 8 % y 17 % | ninguna |
+| De la tecla a la nave en pantalla | 127-138 ms | 37-40 ms |
+| Cuerpo de los rayos anchos | salta 32 px de golpe | se mueve con sus extremos |
+| Estrellas del fondo\* | retroceden un poco en cada paso del juego | solo avanzan |
+| Cañones de pared del nivel 4\* | sus tiles salen con el sprite y vuelven atrás de un salto | se quedan en la pared |
+| Enemigos que se dan la vuelta en un saliente | saltan al girar | giran en su sitio |
+| Sprites en la zona 16:9 | cortados en el borde de la antigua pantalla de 320 píxeles | enteros al cruzarlo |
+| Tienda | como la dibuja el Amiga, unas 17 imágenes por segundo | puertas y persianas interpoladas |
+| Dos jugadores | por turnos | a la vez |
+| Marcador | sobre negro | opcionalmente con el nivel por detrás |
+| MP3 de *Megablast* | con un paquete de recursos hecho a mano | reconocido, alineado y en bucle él solo |
+| Código del juego | intérprete Musashi (traducido solo en una compilación con `X2_RECOMP`) | traducido y compilado en tu PC, sin intérprete |
+
+\* Encontrado en el commit `187f799` del proyecto original, del que partió este, y no vuelto a comprobar en la 0.3.0.
+Lo demás se vio en la 0.3.0.
+
+La 0.3.0 tiene también cosas que esta versión no: juega la versión CDTV, admite paquetes de recursos (gráficos, sonido,
+música), ensancha la imagen hasta 32:9 y tiene un marcador en HD.
 
 ## Créditos: de dónde viene
 
@@ -187,12 +248,31 @@ Todo lo que añade retardo de control se puede ajustar, y el primer arranque emp
 - **Retardo de fotograma** (automático): espera antes de leer el mando, adaptándose al tiempo que tarda en dibujarse
   cada refresco y a los refrescos perdidos.
 - **Lectura tardía del joystick**: el juego espera primero y lee el mando al final, hasta 40 ms antes.
-- **Un solo fotograma en vuelo** en la GPU y un búfer de audio pequeño (20 ms, ajustable).
+- **Un solo fotograma en vuelo** en la GPU y un búfer de audio pequeño (ajustable).
 - **Movimiento interpolado** a la frecuencia del monitor (la lógica del juego conserva su velocidad PAL), así que se ve
   suave a 60, 120 o 144 Hz.
 - **Mantener la gráfica a ritmo**: trabajo extra para la GPU tras cada imagen, para que su ahorro de energía no baje
   el reloj hasta que una imagen pierda su refresco (las NVIDIA lo bajan hasta estar ocupadas más o menos la mitad del
   tiempo). Gasta algo más de energía y se reduce sola en una GPU que no tenga tiempo de sobra.
+
+Medido en pantalla con un monitor 4K a 60 Hz, a pantalla completa: teclas enviadas al juego y captura de cada
+refresco, desde que baja la tecla hasta la primera imagen con la nave movida. Cada línea cambia un ajuste de una
+configuración con baja latencia de entrada activada, retardo de fotograma automático, lectura tardía del joystick
+desactivada y búfer de audio de 45 ms (medianas de unas 70 pulsaciones):
+
+| Ajuste | De la tecla a la nave | Notas |
+|---|---|---|
+| **Esa configuración** | **37-40 ms** | ningún refresco perdido, ningún corte de sonido |
+| Lectura tardía del joystick activada | 39 ms | no gana nada con baja latencia activada |
+| Retardo de fotograma desactivado | 39 ms | más casos lentos (media de 49 ms) |
+| Retardo de fotograma fijo de 4 ms | 36 ms | pierde algunos refrescos |
+| Retardo de fotograma fijo de 10 ms | 38 ms | la imagen baja a 30 por segundo |
+| Búfer de audio de 20 ms | 35-56 ms | cortes de sonido en todas las pruebas |
+| Baja latencia de entrada desactivada | 160 ms | 96 ms con la lectura tardía activada |
+| Interpolación desactivada | 168 ms | las imágenes del propio juego, unas 17 por segundo |
+
+El retardo de fotograma automático es la mejor opción que nunca pierde un refresco ni una muestra; el resto de ajustes
+cambia el resultado menos de lo que varía la propia medida.
 
 ### Música
 
@@ -210,7 +290,8 @@ El programa los reconoce por su nombre:
 | `07-Level5.mp3` | El nivel 5 |
 
 Todos son opcionales. Cada nivel pone su propio archivo si está, *Megablast* si no está, y la música del Amiga si no hay
-ninguno de los dos. Los nombres que se usaban hasta la 0.4.0 (`ost.mp3`, `ost2.mp3`) siguen valiendo.
+ninguno de los dos. Con **Música de los niveles** en *Megablast siempre* (pestaña Sonido), todos los niveles ponen
+*Megablast* aunque tengan archivo propio. Los nombres que se usaban hasta la 0.4.0 (`ost.mp3`, `ost2.mp3`) siguen valiendo.
 
 **Puntos de bucle y volumen** están en `music/ost.txt`, un archivo de texto con una línea por pantalla:
 
@@ -255,20 +336,10 @@ con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre
 
 ## Bugs encontrados por el camino
 
-- **En el propio Xenon 2 (1989):**
-  - Al vender o sustituir un arma queda, donde había un enlace a otro registro, un puntero a la rutina de «no dibujar
-    nada» del juego, y la limpieza de armas escribe después un cero encima de esa rutina. Podía romper el juego al cargar
-    el nivel siguiente. Arreglado aquí.
-  - Una línea de los créditos que empieza a encogerse se ve dos veces durante tres fotogramas: su primer paso pequeño se
-    dibuja encima de la línea a tamaño completo, sin borrarla. Arreglado aquí con el zoom suave.
-- **En xenon2-recomp, el port del que parte este proyecto** (los tres en su interpolación): las estrellas del fondo retrocedían un
-  poco en cada paso, el cuerpo de los rayos anchos no se interpolaba y saltaba 32 píxeles de golpe, y los tiles de los
-  cañones de pared del nivel 4 se deslizaban y volvían atrás de un salto. Arreglados aquí.
-- **En las mejoras (el original no los tiene):** en 16:9, los sprites tartamudeaban al cruzar el antiguo borde derecho y
-  algunos desaparecían dentro del lateral; con el zoom suave, el logo saltaba a tamaño completo y los zooms se quedaban
-  congelados al aparecer o desaparecer. Arreglados.
-
-Causas, direcciones y arreglos (en inglés): [`docs/bugs-found.md`](docs/bugs-found.md).
+Además de los fallos del juego original [de arriba](#fallos-del-juego-original-corregidos),
+[`docs/bugs-found.md`](docs/bugs-found.md) (en inglés) recoge los de xenon2-recomp (estrellas del fondo que retroceden,
+el cuerpo de los rayos anchos, los cañones de pared del nivel 4) y los de las propias mejoras (16:9, zoom suave, scroll
+bajo el marcador), con sus causas y arreglos.
 
 ## Cómo jugar
 

@@ -10,6 +10,9 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [0.5.0] - 2026-12-17
 
+- Documentation: the comparisons are captured again with this version, the first picture shows most enhancements at
+  once, and new sections cover the bugs of the original game fixed here and a measured comparison with xenon2-recomp
+  0.3.0 (smoothness, latency, wide beams). The Latency section has a table of measured latencies.
 - **Level music** (Sound, with the MP3 soundtrack): from level 2 each level plays its own MP3 where there is one, or
   Megablast all through.
 - **Fade levels in and out** (Video, on by default): a level fades in when it starts, also back from the shop or after a
@@ -27,8 +30,6 @@ This project contains no game data. See `README.md` for the legal position.
 - The holes in the walls that enemies come out of no longer shake when an enemy comes out or leaves.
 - No part of those holes shakes any more, and an enemy coming out of one stays hidden behind the wall, also under the status panel.
 - The back of an enemy in one of those holes no longer shows over the rock beside it (the original game shows it): it seems to come out of the hole.
-- Last guardian: the background and the stars go on scrolling at the top of its scene again, as in the original. Its
-  own code scrolls them there on purpose; 0.4.0 had stopped them.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
 - **Keep the GPU clock up** (Timing, on by default): the GPU gets extra work after each picture, so its power saving no
   longer lowers the clock until pictures miss their refresh. This was the stutter seen during bosses on NVIDIA cards.
@@ -71,8 +72,6 @@ This project contains no game data. See `README.md` for the legal position.
 - New defaults for the *Amiga Enhanced* profile.
 - 16:9: a sprite crossing the right edge of the original picture was drawn twice for a few frames (a stutter), and some
   vanished inside the border; they are drawn once and keep their last movement until they are off the screen.
-- Last guardian: with the ship at the top of the scene, the background and the stars stop like the foreground (the game
-  kept scrolling them) until the player scrolls back.
 - Credits, smooth logo zoom: each zoom starts from nothing and finishes its own movement (the logo jumped to full size,
   and zooms froze as they appeared or vanished before reaching zero), and the game's uneven steps are evened out. A line
   that starts to shrink no longer shows a full-size copy of itself (the game draws its first smaller step on top of it).
