@@ -26,7 +26,7 @@ Dale al programa tu MP3 de *Megablast*, el tema de Bomb the Bass, y se encarga d
   todo lo que dure el nivel.
 
 No hay nada que editar ni que configurar. En RecompLauncher, añade el MP3 como **Extra** en la página del juego; sin el
-launcher, arrástralo a la ventana con el menú abierto. El MP3 no se incluye. Nombres de archivo y cómo cambiar los puntos
+launcher, el primer arranque te lo pide, y más tarde puedes arrastrarlo a la ventana con el menú abierto. El MP3 no se incluye. Nombres de archivo y cómo cambiar los puntos
 de bucle: [Música](#música).
 
 ## El original y esta versión
@@ -289,7 +289,8 @@ La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la
 1. Consigue `Xenon2` en [RecompLauncher](https://recomplauncher.com) o en una release de este repositorio y descomprímelo.
 2. Deja tus discos de Amiga de Xenon 2 en la **carpeta `originals`**, junto a `Xenon2.exe` (las dos imágenes de disco, o
    el LHA o ZIP que las contiene), y abre `Xenon2.exe`. Se importan solos. Con la carpeta vacía, el programa te los
-   pide. Espera mientras se traduce y se compila el juego.
+   pide. Espera mientras se traduce y se compila el juego; después te pide tu MP3 de *Megablast* (**Pasar** si no lo
+   tienes).
 3. A jugar. Primero sale la intro; el disparo la salta. El primer arranque es a pantalla completa, con la mayor
    resolución 16:9 que tenga tu monitor a 60 Hz; en el menú puedes elegir otra.
 

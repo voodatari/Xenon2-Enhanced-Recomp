@@ -26,7 +26,7 @@ Give the program your MP3 of *Megablast*, the Bomb the Bass track, and it does t
   0:22 without a break, for as long as the level lasts.
 
 There is nothing to edit or configure. In RecompLauncher, add the MP3 as the **Extra** of the game page; without the
-launcher, drop it on the window while the menu is open. The MP3 is not included. File names and how to change the loop
+launcher, the first start asks for it, and later you can drop it on the window while the menu is open. The MP3 is not included. File names and how to change the loop
 points: [Music](#music).
 
 ## The original and this version
@@ -282,7 +282,8 @@ Choosing *Amiga* keeps the Amiga music for good.
 1. Get `Xenon2` from [RecompLauncher](https://recomplauncher.com) or from a release of this repository, and unzip it.
 2. Put your Amiga disks of Xenon 2 in the **`originals` folder**, next to `Xenon2.exe` (the two disk images, or the LHA
    or ZIP that holds them), and run `Xenon2.exe`. They are imported by themselves. With the folder empty, the program
-   asks you for them instead. Wait while the game is translated and compiled.
+   asks you for them instead. Wait while the game is translated and compiled; then it asks for your MP3 of
+   *Megablast* (**Skip** if you do not have it).
 3. Play. The intro runs first; fire skips it. The first start is full screen at the largest 16:9 resolution your
    monitor has at 60 Hz; the menu lets you choose another.
 

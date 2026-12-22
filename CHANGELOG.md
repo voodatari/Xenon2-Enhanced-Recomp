@@ -10,6 +10,8 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [1.0.0] - 2026-12-22
 
+- Without RecompLauncher, a first start asks for the Megablast MP3 once the game is compiled (with a **Skip** button),
+  recognises it and then starts the game.
 - RecompLauncher: the page shows the name Enhanced Recomp, the keys of both players, help for the timing and
   audio buffer settings, and a message for exit code 7.
 - Documentation: the comparisons are captured again with this version, the first picture shows most enhancements at
