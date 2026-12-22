@@ -27,10 +27,10 @@ dist/
 # Screenshots: the hygiene gate denies tracked .png (see tools/ci check_no_game_data)
 media/
 
-# the player's own soundtrack MP3s are never committed (music/02-Remix.mp3 is the project's own)
+# the player's own Megablast is never committed (the remix and the level tracks in music/ are included)
 ost.mp3
 01-Megablast.mp3
-0[3-7]-Level*.mp3
+01-Megablast.wav
 
 # the player's own disks
 originals/

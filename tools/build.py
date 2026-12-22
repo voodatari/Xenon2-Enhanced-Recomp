@@ -128,9 +128,10 @@ def assemble(out):
     tree(ROOT / 'data', out / 'data')
     tree(ROOT / 'shaders', out / 'shaders')
     tree(ROOT / 'packaging/licenses', out / 'licenses')
-    for name in ['ost.txt', 'ost.ref', '02-Remix.mp3', 'introspeed.txt']:
-        if (ROOT / 'music' / name).is_file():
-            copy(ROOT / 'music' / name, out / 'music' / name)
+    # Every track of the project; the player's Megablast (01-Megablast.mp3) is never in the repository.
+    names = ['ost.txt', 'ost.ref', 'introspeed.txt'] + [p.name for p in sorted((ROOT / 'music').glob('0[2-9]-*.mp3'))]
+    for name in names:
+        copy(ROOT / 'music' / name, out / 'music' / name)
     originals = out / 'originals'
     originals.mkdir(exist_ok=True)
     (originals / 'README.txt').write_text(
