@@ -154,7 +154,7 @@
         "extend_bottom": "on",
         "ships_on_top": "on",
         "menu_frosted": "on",
-        "bottom_shade": "on"
+        "bottom_shade": "off"
       }
     },
     {
@@ -661,7 +661,7 @@
       "label": "Semi-transparent status panel",
       "group": "Video",
       "defaults": {
-        "bottom_shade": "on"
+        "bottom_shade": "off"
       },
       "help": "The scroll behind the status panel is darkened. Off shows it at full brightness.",
       "when": {
