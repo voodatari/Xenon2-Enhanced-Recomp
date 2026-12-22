@@ -73,7 +73,10 @@
   ],
   "prepare": {
     "program": [
-      "Xenon2.exe"
+      "Xenon2.exe",
+      "Xenon2.app",
+      "Xenon2-Enhanced-Recomp-x86_64.AppImage",
+      "AppRun"
     ],
     "args": [
       "--prepare",
@@ -92,7 +95,10 @@
   },
   "start": {
     "program": [
-      "Xenon2.exe"
+      "Xenon2.exe",
+      "Xenon2.app",
+      "Xenon2-Enhanced-Recomp-x86_64.AppImage",
+      "AppRun"
     ],
     "args": [
       "--no-gui"
@@ -181,6 +187,18 @@
       "graphics": {
         "vulkan": "1.1"
       }
+    },
+    "linux": {
+      "glibc": "2.35",
+      "graphics": {
+        "vulkan": "1.1"
+      }
+    },
+    "macos": {
+      "version": "13",
+      "graphics": {
+        "metal": "3"
+      }
     }
   },
   "folders": {
@@ -236,7 +254,7 @@
     "1": "Check that the data folder is writable.",
     "2": "Check options.json and the command line.",
     "3": "Select a supported Amiga disk set or a complete archive.",
-    "4": "Check Vulkan support and the shader files.",
+    "4": "Check Vulkan support (Metal on a Mac) and the shader files.",
     "5": "Local compilation failed. See the build.log under cache/v5 in the game data folder.",
     "7": "A part of the game still needed translating. It is added the next time you start the game."
   },
