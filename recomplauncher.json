@@ -237,7 +237,7 @@
     "2": "Check options.json and the command line.",
     "3": "Select a supported Amiga disk set or a complete archive.",
     "4": "Check Vulkan support and the shader files.",
-    "5": "Local compilation failed. See the build.log under cache/v4 in the game data folder.",
+    "5": "Local compilation failed. See the build.log under cache/v5 in the game data folder.",
     "7": "A part of the game still needed translating. It is added the next time you start the game."
   },
   "settings": [

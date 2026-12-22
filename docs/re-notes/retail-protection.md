@@ -5,7 +5,7 @@ repository. Context: `docs/re-notes/retail-disk1.md` (how the retail disc is lai
 recovered), `docs/re-notes/sources.md` (the images). Images are cited by their public identity: SPS 2874 `[a]` (second
 pressing) and SPS 0297 (first pressing).
 
-Astra now applies the catalogued patch automatically during import and applies it in memory when opening an older import.
+This program now applies the catalogued patch automatically during import and applies it in memory when opening an older import.
 The receipt-based path described below remains available for uncatalogued pressings with a verified key track.
 
 ## 1. What the check is

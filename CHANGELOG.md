@@ -10,6 +10,8 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [1.0.0] - 2026-12-22
 
+- The program uses its official name, Xenon 2 Megablast: Enhanced Recomp, everywhere. Saves made before still load;
+  the game is translated again once (`cache/v5`).
 - The music of levels 2 to 5 (`04-Level2.mp3` to `07-Level5.mp3`) is included.
 - Without RecompLauncher, a first start asks for the Megablast MP3 once the game is compiled (with a **Skip** button),
   recognises it and then starts the game.
