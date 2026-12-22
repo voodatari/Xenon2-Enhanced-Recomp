@@ -12,6 +12,7 @@
 #include <timeapi.h>
 #endif
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <fstream>
 #include <mutex>
@@ -43,6 +44,7 @@ void game_priority() {
 #endif
 }
 namespace {
+constexpr int kLeftButton = 180, kRightButton = 480, kButtonWidth = 260; // the two buttons of a choice
 struct Screen {
     SDL_Window* window{};
     SDL_Renderer* render{};
@@ -60,7 +62,10 @@ struct Screen {
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Vulkan", SDL_GetError(), window);
         return image;
     }
-    void show(std::string title, std::string note, std::string action, bool preparing = false) {
+    // `footer` replaces the keys of the disk screen; `preparing` shows where the compiled game goes instead.
+    // With `second`, two buttons side by side (kLeftButton and kRightButton), the one `focus` names filled.
+    void show(std::string title, std::string note, std::string action, bool preparing = false,
+              const char* footer = nullptr, std::string second = "", int focus = 0) {
         Ui2d* u = ui2d_new(920, 460);
         ui2d_rect_fill(u, 0, 0, 920, 460, 0x081323, 255);
         ui2d_rect_fill(u, 50, 45, 5, 39, 0x65efde, 255);
@@ -75,12 +80,24 @@ struct Screen {
         ui2d_rrect(u, 48, 119, 824, 275, 16, 0x112339, 0x2d4d69, 2);
         label(title, 460, 178, 32, 0xf1f6ff, 1);
         label(note, 460, 235, 20, 0xb3c4dc, 1);
-        ui2d_rrect(u, 260, 295, 400, 60, 10, 0x65efde, UI2D_NONE, 0);
-        label(action, 460, 324, 22, 0x081323, 1);
-        label(preparing ? (spanish ? "El resultado se guardará en este equipo."
-                                   : "The compiled game will be cached on this PC.")
-                        : (spanish ? "Intro   Elegir archivos       •       Esc   Salir       •       F2   English"
-                                   : "Enter   Choose files       •       Esc   Exit       •       F2   Español"),
+        if (!second.empty()) {
+            for (int i = 0; i < 2; ++i) {
+                const int x = i ? kRightButton : kLeftButton;
+                if (i == focus)
+                    ui2d_rrect(u, x, 295, kButtonWidth, 60, 10, 0x65efde, UI2D_NONE, 0);
+                else
+                    ui2d_rrect(u, x, 295, kButtonWidth, 60, 10, 0x112339, 0x65efde, 2);
+                label(i ? second : action, x + kButtonWidth / 2, 324, 22, i == focus ? 0x081323 : 0x65efde, 1);
+            }
+        } else if (!action.empty()) {
+            ui2d_rrect(u, 260, 295, 400, 60, 10, 0x65efde, UI2D_NONE, 0);
+            label(action, 460, 324, 22, 0x081323, 1);
+        }
+        label(footer ? footer
+                     : preparing ? (spanish ? "El resultado se guardará en este equipo."
+                                            : "The compiled game will be cached on this PC.")
+                                 : (spanish ? "Intro   Elegir archivos       •       Esc   Salir       •       F2   English"
+                                            : "Enter   Choose files       •       Esc   Exit       •       F2   Español"),
               50, 429, 18, 0xb3c4dc);
         SDL_UpdateTexture(image, nullptr, ui2d_px(u, nullptr, nullptr), 920 * 4);
         ui2d_free(u);
@@ -122,7 +139,106 @@ void SDLCALL chosen(void* param, const char* const* paths, int) {
             p.files.emplace_back(*paths);
     p.done = true;
 }
+// A click on one of the two buttons: 0 the left one, 1 the right one, else -1.
+int clicked_button(const SDL_Event& e) {
+    if (e.type != SDL_EVENT_MOUSE_BUTTON_DOWN || e.button.y < 292 || e.button.y >= 358)
+        return -1;
+    for (int i = 0; i < 2; ++i) {
+        const int x = i ? kRightButton : kLeftButton;
+        if (e.button.x >= x && e.button.x < x + kButtonWidth)
+            return i;
+    }
+    return -1;
+}
+// Enter, the south button of a pad or a click on the button of the screen.
+bool asks_for_dialog(const SDL_Event& e) {
+    return (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_RETURN) ||
+           (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH) ||
+           (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.y >= 292 && e.button.y < 358 && e.button.x > 255 &&
+            e.button.x < 665);
+}
 } // namespace
+
+void soundtrack_screen(const std::function<bool(const std::string&, std::string&)>& import) {
+    Screen screen;
+    if (!screen.open())
+        return;
+    std::string refused; // why the last file was not taken
+    bool dialog = false;
+    int focus = 0; // 0 choose the MP3, 1 skip
+    auto pick = std::make_shared<Pick>();
+    std::vector<std::string> paths;
+    auto paint = [&]() {
+        const std::string note =
+            refused.empty()
+                ? (spanish ? "El MP3 de Megablast de Bomb the Bass: el juego lo reconoce y lo sincroniza. Sin él, música de Amiga."
+                           : "The MP3 of Megablast by Bomb the Bass: the game recognises it and lines it up. Without it, the Amiga music.")
+                : refused;
+        screen.show(refused.empty() ? (spanish ? "Añade la música Megablast" : "Add the Megablast music")
+                                    : (spanish ? "No es la grabación de Megablast" : "Not the Megablast recording"),
+                    note, spanish ? "Elegir MP3" : "Choose MP3", false,
+                    spanish ? "Intro   Aceptar       •       Tab   Cambiar       •       Esc   Pasar       •       También puedes arrastrar el MP3"
+                            : "Enter   Accept       •       Tab   Change       •       Esc   Skip       •       You can also drop the MP3 here",
+                    spanish ? "Pasar" : "Skip", focus);
+    };
+    paint();
+    for (;;) {
+        SDL_Event e;
+        bool submit = false;
+        if (SDL_WaitEventTimeout(&e, 60)) {
+            const bool key = e.type == SDL_EVENT_KEY_DOWN, pad = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+            if (e.type == SDL_EVENT_QUIT || (key && e.key.scancode == SDL_SCANCODE_ESCAPE) ||
+                (pad && e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST))
+                return;
+            if ((key && (e.key.scancode == SDL_SCANCODE_LEFT || e.key.scancode == SDL_SCANCODE_RIGHT ||
+                         e.key.scancode == SDL_SCANCODE_TAB)) ||
+                (pad && (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_LEFT ||
+                         e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT))) {
+                focus ^= 1;
+                paint();
+            }
+            if (e.type == SDL_EVENT_WINDOW_EXPOSED)
+                paint();
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data)
+                paths.emplace_back(e.drop.data);
+            if (e.type == SDL_EVENT_DROP_COMPLETE)
+                submit = true;
+            const int button = clicked_button(e);
+            const bool accept = (key && e.key.scancode == SDL_SCANCODE_RETURN) ||
+                                (pad && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH);
+            if (button == 1 || (accept && focus == 1))
+                return;
+            if (!dialog && (button == 0 || (accept && focus == 0))) {
+                static const SDL_DialogFileFilter kMp3[] = {{"MP3", "mp3"}};
+                dialog = true;
+                SDL_ShowOpenFileDialog(chosen, new std::shared_ptr<Pick>(pick), screen.window, kMp3, 1, nullptr,
+                                       false);
+            }
+        }
+        if (dialog) {
+            std::lock_guard guard(pick->lock);
+            if (pick->done) {
+                paths.swap(pick->files);
+                pick->done = false;
+                dialog = false;
+                submit = true;
+            }
+        }
+        if (submit && !paths.empty()) {
+            screen.show(spanish ? "Reconociendo la canción" : "Recognising the song",
+                        spanish ? "Un momento." : "One moment.", "", false, "");
+            std::string msg;
+            const bool ok = import(paths.front(), msg);
+            std::printf("soundtrack: %s\n", msg.c_str());
+            if (ok)
+                return;
+            refused = msg;
+            paths.clear();
+            paint();
+        }
+    }
+}
+
 bool import_screen(const std::string& assets) {
     Screen screen;
     if (!screen.open())
@@ -154,10 +270,7 @@ bool import_screen(const std::string& assets) {
                 paths.emplace_back(e.drop.data);
             if (e.type == SDL_EVENT_DROP_COMPLETE)
                 submit = true;
-            if (!dialog && ((e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_RETURN) ||
-                            (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH) ||
-                            (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.y >= 292 && e.button.y < 358 &&
-                             e.button.x > 255 && e.button.x < 665))) {
+            if (!dialog && asks_for_dialog(e)) {
                 dialog = true;
                 SDL_ShowOpenFileDialog(chosen, new std::shared_ptr<Pick>(pick), screen.window, nullptr, 0, nullptr,
                                        true);

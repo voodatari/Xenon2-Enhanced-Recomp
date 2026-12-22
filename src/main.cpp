@@ -163,6 +163,15 @@ bool import_mp3(const Options& o, const std::string& path, std::string& msg) {
     return x2::audio::import_soundtrack(path, ref, user_data_dir(o) + "music", msg);
 }
 
+// The player's Megablast is in one of the music folders, under either of its names or as the cut copy.
+bool has_megablast(const Options& o) {
+    for (const std::string& d : music_dirs(o))
+        for (const char* name : {"01-Megablast.mp3", "01-Megablast.wav", "ost.mp3"})
+            if (fs::exists(fs::path(d) / name))
+                return true;
+    return false;
+}
+
 std::vector<uint8_t> read_bytes(const std::string& path) {
     std::ifstream in(fs::path(path), std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
@@ -1533,12 +1542,14 @@ int main(int argc, char** argv) {
     x2::astra::spanish = set.language == "es";
 
     // ---- the imported disks ----
+    bool imported_now = false; // the disks were imported in this run: a first start
     if (opt.assets.empty()) {
         if (data.empty())
             return 3;
         opt.assets = data + "assets";
         std::string why;
-        if (!x2::import::verify_assets(opt.assets, why) && !import_originals(data, opt.assets)) {
+        imported_now = !x2::import::verify_assets(opt.assets, why);
+        if (imported_now && !import_originals(data, opt.assets)) {
             if (window && !SDL_getenv("RECOMPLAUNCHER_DATA")) {
                 if (!x2::astra::import_screen(opt.assets))
                     return 3;
@@ -1577,6 +1588,10 @@ int main(int argc, char** argv) {
     }
     if (!x2::astra::first_run(opt.assets, data, opt.headless))
         return 5;
+    // Without RecompLauncher, a first start asks for the Megablast MP3 too, once the game is compiled.
+    if (imported_now && window && !opt.prepare && !SDL_getenv("RECOMPLAUNCHER_DATA") && !has_megablast(opt))
+        x2::astra::soundtrack_screen(
+            [&](const std::string& path, std::string& msg) { return import_mp3(opt, path, msg); });
     if (opt.prepare) {
         if (!x2::atomic_file(data + "cache/ready", ASTRA_CACHE_VERSION, error))
             return 5;
