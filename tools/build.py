@@ -139,7 +139,9 @@ def link(objects, out):
     if not res.is_file() or any(f.stat().st_mtime > res.stat().st_mtime for f in resource_files):
         subprocess.run([str(ZIG), 'rc', '/i', str(OBJ), '/fo', str(res), 'win-utf8.rc'], cwd=ROOT / 'packaging',
                        check=True)
-    command = [str(ZIG), 'c++', *TARGET, '-s', '-static', '-Wl,--subsystem,windows', *map(str, objects), str(res),
+    # Not stripped: the linker's debug record (the PDB's file name only) stays, as in most programs. A stripped exe was
+    # taken for malware by Windows Defender's machine-learning detections.
+    command = [str(ZIG), 'c++', *TARGET, '-static', '-Wl,--subsystem,windows', *map(str, objects), str(res),
                str(SDL / 'lib' / 'libSDL3.dll.a'), '-lwinmm', '-o', str(out / 'Xenon2.exe')]
     response = OBJ / 'link.rsp'
     response.write_text('\n'.join('"%s"' % a.replace('\\', '/') for a in command[2:]), encoding='utf-8')
