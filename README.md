@@ -83,8 +83,8 @@ a second when it is left.
 ### The scroll goes on behind the score
 
 At the bottom the Amiga keeps eight black lines for the status panel. With **Scroll behind the status panel** the level
-and the sprites go on moving behind its empty parts, a little darker so the figures stay easy to read, or at full
-brightness with **Semi-transparent status panel** unticked.
+and the sprites go on moving behind its empty parts, at full brightness, or a little darker so the figures stand out
+with **Semi-transparent status panel** ticked.
 
 <p align="center"><img src="docs/images/compare-panel.png" alt="The bottom of a level, above with the status panel on black and below with the level going on behind it"></p>
 

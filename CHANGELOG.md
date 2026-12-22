@@ -40,8 +40,8 @@ This project contains no game data. See `README.md` for the legal position.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
 - **Keep the GPU clock up** (Timing, on by default): the GPU gets extra work after each picture, so its power saving no
   longer lowers the clock until pictures miss their refresh. This was the stutter seen during bosses on NVIDIA cards.
-- The scroll behind the status panel can be shown at full brightness (**Semi-transparent status panel**), and no longer
-  trembles at the line where it starts.
+- The scroll behind the status panel is shown at full brightness by default; **Semi-transparent status panel** (off in
+  the profiles) darkens it as before. It no longer trembles at the line where it starts.
 - Texts fade in a third of a second. The countdown of CONTINUE GAME does not fade.
 - Fire with the three logos of the intro on screen gives the intro's own exit again: the side logos zoom out and
   LOADING comes up. Before the logos it still skips the intro.

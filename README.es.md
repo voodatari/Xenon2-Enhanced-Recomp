@@ -85,8 +85,8 @@ algo menos de medio segundo al salir.
 ### El scroll sigue por detrás del marcador
 
 Abajo, el Amiga reserva ocho líneas negras para el marcador. Con **Scroll bajo el marcador** el nivel y los sprites
-siguen moviéndose por detrás de sus partes vacías, un poco más oscuros para que las cifras se lean bien, o con todo su
-brillo si desmarcas **Marcador semitransparente**.
+siguen moviéndose por detrás de sus partes vacías, con todo su brillo, o un poco más oscuros para que las cifras
+destaquen si marcas **Marcador semitransparente**.
 
 <p align="center"><img src="docs/images/compare-panel.png" alt="La parte de abajo de un nivel, arriba con el marcador sobre negro y abajo con el nivel siguiendo por detrás"></p>
 
