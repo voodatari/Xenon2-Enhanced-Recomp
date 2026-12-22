@@ -18,9 +18,9 @@ upstream project, whose CPU emulator (Musashi) is no longer part of this version
 Output shaders (`shaders/`): `crt-pi.glsl` (davej, GPL v2 or later); `fakelottes*.glsl` (hunterk, Rogalian),
 `fake-CRT-Geom.glsl` and `crt-nes-mini.glsl`, from libretro/glsl-shaders.
 
-`music/02-Remix.mp3` was made with Suno for this port, and `music/04-Level2.mp3` to `music/07-Level5.mp3` are the
-music of levels 2 to 5 included with it. `music/01-Megablast.mp3` is not distributed: `music/ost.ref` only holds two
-energy envelopes of it, to recognise the player's own copy.
+`music/02-Remix.mp3` and `music/04-Level2.mp3` to `music/07-Level5.mp3` (the music of levels 2 to 5) were made with
+Suno for this port. `music/01-Megablast.mp3` is not distributed: `music/ost.ref` only holds two energy envelopes of
+it, to recognise the player's own copy.
 
 `packaging/icon.png`, `packaging/ship.png` and `packaging/xenon2.ico` (the icon of the program) are the first player's ship of
 Xenon 2 Megablast, taken from a screenshot of the game; the pictures and animations in `docs/images` are captures of it. They are the

@@ -237,12 +237,12 @@ El programa los reconoce por su nombre:
 | Archivo | Dónde suena |
 |---|---|
 | `01-Megablast.mp3` | La intro y los niveles: la grabación *Megablast* de Bomb the Bass, si la tienes (no se incluye) |
-| `02-Remix.mp3` | El título y el menú (incluido, hecho para este proyecto) |
+| `02-Remix.mp3` | El título y el menú (incluido, hecho con Suno para este proyecto) |
 | `03-Level1.mp3` | El nivel 1, en lugar de *Megablast* |
-| `04-Level2.mp3` | El nivel 2 (incluido) |
-| `05-Level3.mp3` | El nivel 3 (incluido) |
-| `06-Level4.mp3` | El nivel 4 (incluido) |
-| `07-Level5.mp3` | El nivel 5 (incluido) |
+| `04-Level2.mp3` | El nivel 2 (incluido, hecho con Suno) |
+| `05-Level3.mp3` | El nivel 3 (incluido, hecho con Suno) |
+| `06-Level4.mp3` | El nivel 4 (incluido, hecho con Suno) |
+| `07-Level5.mp3` | El nivel 5 (incluido, hecho con Suno) |
 
 Todos son opcionales, y solo *Megablast* tiene que ponerlo tú. Cada nivel pone su propio archivo si está, *Megablast* si no está, y la música del Amiga si no hay
 ninguno de los dos. Con **Música de los niveles** en *Megablast siempre* (pestaña Sonido), todos los niveles ponen

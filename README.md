@@ -231,12 +231,12 @@ recognises them by their names:
 | File | Where it plays |
 |---|---|
 | `01-Megablast.mp3` | The intro and the levels: the Bomb the Bass *Megablast* recording, if you own it (not included) |
-| `02-Remix.mp3` | The title and the menu (included, made for this project) |
+| `02-Remix.mp3` | The title and the menu (included, made with Suno for this project) |
 | `03-Level1.mp3` | Level 1, in place of *Megablast* |
-| `04-Level2.mp3` | Level 2 (included) |
-| `05-Level3.mp3` | Level 3 (included) |
-| `06-Level4.mp3` | Level 4 (included) |
-| `07-Level5.mp3` | Level 5 (included) |
+| `04-Level2.mp3` | Level 2 (included, made with Suno) |
+| `05-Level3.mp3` | Level 3 (included, made with Suno) |
+| `06-Level4.mp3` | Level 4 (included, made with Suno) |
+| `07-Level5.mp3` | Level 5 (included, made with Suno) |
 
 All of them are optional, and only *Megablast* has to come from you. A level plays its own file if it is there, *Megablast* if not, and the Amiga music if there
 is neither. With **Level music** set to *Megablast all through* (Sound tab), every level plays *Megablast* even where it
