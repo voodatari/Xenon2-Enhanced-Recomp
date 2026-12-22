@@ -8,7 +8,8 @@ Versión nativa para Windows del juego de Amiga **Xenon 2 Megablast** (The Bitma
 recompilación estática, con **dos jugadores reales a la vez**, muy poco retardo de control, un menú nuevo y la banda
 sonora *Megablast* de Bomb the Bass si la tienes, [reconocida y sincronizada con el juego
 automáticamente](#megablast-reconocida-y-sincronizada). Necesita **tu propia copia de los discos de Amiga** y una tarjeta
-gráfica con Vulkan 1.1. Este repositorio no contiene datos del juego.
+gráfica con Vulkan 1.1. Este repositorio no contiene datos del juego. También hay [versiones para Linux y
+macOS](#linux-y-macos-sin-probar-todavía), sin probar todavía.
 
 <p align="center"><img src="docs/images/menu.es.png" alt="El menú de opciones"></p>
 
@@ -299,6 +300,22 @@ El programa es **portable**: todo lo que escribe (el juego importado, opciones, 
 registros) va en la carpeta `recompdata`, junto a `Xenon2.exe`, la misma que usa RecompLauncher. No guarda nada en tu
 perfil de usuario. Para llevarte el juego, mueve su carpeta.
 
+## Linux y macOS (sin probar todavía)
+
+Cada release trae también una versión para Linux (`linux-x86_64.AppImage` y `.tar.xz`, glibc 2.35 o posterior, Vulkan
+1.1) y otra para macOS con chip de Apple (`macos-arm64.zip`, macOS 13 o posterior, con Metal). Se compilan del mismo
+código en GitHub Actions, que comprueba que arrancan y pueden compilar el juego, pero **ninguna se ha jugado todavía en
+un PC o un Mac de verdad**: se agradecen los avisos.
+
+- **Linux**: abre el AppImage, o `AppRun` en la carpeta del tarball, y arrastra tus discos a la ventana (o déjalos en
+  `originals`). Los datos van en `recompdata`, a su lado, o en `~/.local/share/Xenon2-Enhanced-Recomp` cuando esa
+  carpeta no se puede escribir (un AppImage abierto por sí solo).
+- **macOS**: la app no está firmada con una cuenta de desarrollador de Apple; ejecuta `xattr -cr Xenon2.app` una vez (o
+  clic derecho > Abrir) y arrastra tus discos a la ventana. Los datos van en
+  `~/Library/Application Support/Xenon2-Enhanced-Recomp`.
+- En Linux la imagen espera al refresco del monitor donde el sistema lo permite, y en macOS mediante el aviso de
+  refresco del sistema; si no, la marca un reloj, que puede repetir una imagen de vez en cuando.
+
 ## Qué versión de Xenon 2 vale
 
 La **original PAL de Amiga de dos discos**, primera tirada (SPS 0297), por ejemplo el `Xenon 2.lha` habitual de WHDLoad
@@ -321,6 +338,10 @@ Las dependencias (Zig, SDL3 y un Python embebible) van en `../deps`, o en la car
     python tools/build.py
 
 El programa y sus herramientas se escriben en `./build`. `--program-only` compila solo `Xenon2.exe`.
+
+En Linux o macOS la misma orden compila la versión de ese sistema, después de `bash tools/fetch-deps.sh` (Zig, un
+Python autónomo y SDL3, comprobados por SHA-256); `tools/package-linux.sh` y `tools/package-mac.sh` hacen los ficheros
+de la release, como `.github/workflows`.
 
 El estilo del código C y C++ está en `.clang-format`.
 

@@ -8,6 +8,14 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-23
+
+- **Linux and macOS versions**, not tested yet on a real PC or Mac: an AppImage and a tarball for Linux x86-64 (glibc
+  2.35, Vulkan) and an app for Apple silicon (macOS 13, Metal), built from the same code by GitHub Actions. The Windows
+  program is unchanged.
+- Windows: the program keeps the linker's small debug record (it was stripped), in case that stops Windows Defender
+  flagging it by mistake.
+
 ## [1.0.0] - 2026-12-22
 
 - The program uses its official name, Xenon 2 Megablast: Enhanced Recomp, everywhere. Saves made before still load;
