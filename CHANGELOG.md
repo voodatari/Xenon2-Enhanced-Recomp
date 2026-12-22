@@ -33,6 +33,8 @@ This project contains no game data. See `README.md` for the legal position.
 - No part of those holes shakes any more, and an enemy coming out of one stays hidden behind the wall, also under the status panel.
 - The back of an enemy in one of those holes no longer shows over the rock beside it (the original game shows it): it seems to come out of the hole.
 - An enemy flying past one of those holes no longer goes under the wall of the enemy in it (the original game does it).
+- Shots that leave the original screen at the side no longer stop for a moment and jump as they cross its edge.
+- `music/ost.txt` has the loop points of the level MP3s (levels 2 to 5).
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
 - **Keep the GPU clock up** (Timing, on by default): the GPU gets extra work after each picture, so its power saving no
   longer lowers the clock until pictures miss their refresh. This was the stutter seen during bosses on NVIDIA cards.
