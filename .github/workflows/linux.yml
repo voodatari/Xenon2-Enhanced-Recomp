@@ -1,0 +1,103 @@
+name: Linux build
+
+# Builds the Linux version in Ubuntu 22.04 (glibc 2.35, so it runs on older systems too) and makes
+# Xenon2-Enhanced-Recomp-<version>-linux-x86_64.AppImage and .tar.xz. No game data is in the repository or the packages.
+#  - On a pushed tag v*, they are added to that tag's GitHub release.
+#  - Run by hand without a tag (gh workflow run linux.yml), they are only kept as the run's artifact, to try.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to upload to (empty: artifact only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates curl xz-utils \
+            file python3 build-essential cmake ninja-build pkg-config binutils \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgl-dev libgles2-mesa-dev \
+            libdrm-dev libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libusb-1.0-0-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        run: |
+          ver="$(sed -n 's/.*X2_RELEASE "\(.*\)".*/\1/p' src/version.h)"
+          tag="${{ github.event_name == 'push' && github.ref_name || inputs.tag }}"
+          if [ -n "$tag" ] && [ "$tag" != "v$ver" ]; then echo "src/version.h says $ver, the tag is $tag" >&2; exit 1; fi
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Dependencies (Zig, Python, SDL3)
+        run: bash tools/fetch-deps.sh "$GITHUB_WORKSPACE/../deps"
+
+      - name: Build
+        run: python3 -I tools/build.py --out build-linux
+
+      - name: Check the program and the module toolchain
+        run: |
+          ./build-linux/Xenon2 --version
+          ./build-linux/Xenon2 --print-data-dir
+          if ldd build-linux/Xenon2 | grep -i "not found"; then exit 1; fi
+          objdump -T build-linux/Xenon2 | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          build-linux/compiler/python/bin/python3 -I -B tests/check_module_toolchain.py build-linux/compiler "$RUNNER_TEMP/module"
+
+      - name: Package
+        run: bash tools/package-linux.sh "${{ steps.ver.outputs.ver }}" build-linux
+
+      - name: Check the packages
+        run: |
+          name="Xenon2-Enhanced-Recomp-${{ steps.ver.outputs.ver }}-linux-x86_64"
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/dist/$name.AppImage" --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun && test -x squashfs-root/Xenon2 && test -f squashfs-root/usr/lib/libSDL3.so.0
+          test -f squashfs-root/recomplauncher.json && test -x squashfs-root/compiler/zig/zig
+          test "$(ls squashfs-root/music/*.mp3 | wc -l)" -ge 5
+          squashfs-root/AppRun --version
+          tar -tJf "$GITHUB_WORKSPACE/dist/$name.tar.xz" | grep -qx "$name/recomplauncher.json"
+          tar -tJf "$GITHUB_WORKSPACE/dist/$name.tar.xz" | grep -qx "$name/AppRun"
+          sha256sum "$GITHUB_WORKSPACE/dist/"*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xenon2-linux
+          path: dist/*
+
+  release:
+    needs: linux
+    if: needs.linux.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xenon2-linux
+          path: dist
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release (with the Windows zip and the notes) is made by hand when the tag is pushed: wait for it.
+          for i in $(seq 1 30); do
+            gh release view "${{ needs.linux.outputs.tag }}" --repo "${{ github.repository }}" >/dev/null 2>&1 && break
+            sleep 20
+          done
+          gh release upload "${{ needs.linux.outputs.tag }}" dist/* --clobber --repo "${{ github.repository }}"

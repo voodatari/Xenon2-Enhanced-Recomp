@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts the game from its folder: the AppImage's, or the one RecompLauncher or the tarball unpacked.
+here="$(dirname "$(readlink -f "$0")")"
+exec "$here/Xenon2" "$@"

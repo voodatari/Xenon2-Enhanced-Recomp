@@ -1,0 +1,94 @@
+name: macOS build
+
+# Builds the macOS version for Apple silicon and makes Xenon2-Enhanced-Recomp-<version>-macos-arm64.zip (Xenon2.app with
+# SDL3 inside, drawing with Metal). GitHub's Macs have no GPU to play on, so this checks that it builds, starts and can
+# compile a game module, not how it plays. No game data is in the repository or the package.
+#  - On a pushed tag v*, the zip is added to that tag's GitHub release.
+#  - Run by hand without a tag (gh workflow run mac.yml), it is only kept as the run's artifact, to try.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to upload to (empty: artifact only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        run: |
+          ver="$(sed -n 's/.*X2_RELEASE "\(.*\)".*/\1/p' src/version.h)"
+          tag="${{ github.event_name == 'push' && github.ref_name || inputs.tag }}"
+          if [ -n "$tag" ] && [ "$tag" != "v$ver" ]; then echo "src/version.h says $ver, the tag is $tag" >&2; exit 1; fi
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Dependencies (Zig, Python, SDL3, SPIRV-Cross)
+        run: |
+          brew install spirv-cross
+          bash tools/fetch-deps.sh "$GITHUB_WORKSPACE/../deps"
+
+      - name: Build
+        run: python3 -I tools/build.py --out build-mac
+
+      - name: Check the module toolchain
+        run: build-mac/compiler/python/bin/python3 -I -B tests/check_module_toolchain.py build-mac/compiler "$RUNNER_TEMP/module"
+
+      - name: Package
+        run: bash tools/package-mac.sh "${{ steps.ver.outputs.ver }}" build-mac
+
+      - name: Check the package
+        run: |
+          mkdir -p "$RUNNER_TEMP/pkg" && cd "$RUNNER_TEMP/pkg"
+          ditto -x -k "$GITHUB_WORKSPACE/dist/Xenon2-Enhanced-Recomp-${{ steps.ver.outputs.ver }}-macos-arm64.zip" .
+          test -f recomplauncher.json && test -f README-macOS.txt
+          python3 -c "import json; j=json.load(open('recomplauncher.json')); assert 'Xenon2.app' in j['start']['program'] and 'macos' in j['system']"
+          app=Xenon2.app
+          codesign --verify --deep --strict "$app"
+          test -x "$app/Contents/MacOS/Xenon2" && test -d "$app/Contents/Frameworks/SDL3.framework"
+          test -f "$app/Contents/Resources/shaders/crt-pi.msl" && test -x "$app/Contents/Resources/compiler/zig/zig"
+          test "$(ls "$app"/Contents/Resources/music/*.mp3 | wc -l)" -ge 5
+          otool -L "$app/Contents/MacOS/Xenon2"
+          "$app/Contents/MacOS/Xenon2" --version
+          "$app/Contents/MacOS/Xenon2" --print-data-dir
+          shasum -a 256 "$GITHUB_WORKSPACE/dist/"*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xenon2-mac
+          path: dist/*-macos-arm64.zip
+
+  release:
+    needs: mac
+    if: needs.mac.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xenon2-mac
+          path: dist
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release (with the Windows zip and the notes) is made by hand when the tag is pushed: wait for it.
+          for i in $(seq 1 30); do
+            gh release view "${{ needs.mac.outputs.tag }}" --repo "${{ github.repository }}" >/dev/null 2>&1 && break
+            sleep 20
+          done
+          gh release upload "${{ needs.mac.outputs.tag }}" dist/* --clobber --repo "${{ github.repository }}"

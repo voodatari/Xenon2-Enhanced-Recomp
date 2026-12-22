@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Xenon 2 Megablast: Enhanced Recomp
+Comment=The Amiga game, recompiled from your own disks
+Exec=Xenon2
+Icon=xenon2
+Categories=Game;ArcadeGame;
+Terminal=false

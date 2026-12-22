@@ -40,3 +40,4 @@ gen/
 options.json
 
 obj/
+obj-*/
