@@ -42,4 +42,10 @@ public:
     void release();
 };
 SDL_Renderer* vulkan_renderer(SDL_Window*);
+// The window flag of the GPU the renderer draws with: Metal on a Mac, Vulkan everywhere else.
+#ifdef __APPLE__
+#define X2_GPU_WINDOW SDL_WINDOW_METAL
+#else
+#define X2_GPU_WINDOW SDL_WINDOW_VULKAN
+#endif
 } // namespace x2

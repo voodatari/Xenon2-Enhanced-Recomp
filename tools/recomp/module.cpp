@@ -4,7 +4,13 @@
 
 const ModuleBus* x2r_bus;
 
-extern "C" __declspec(dllexport) const x2r_module* x2r_init(const ModuleBus* api, unsigned bytes, unsigned cpu_bytes) {
+#ifdef _WIN32
+#define X2R_EXPORT __declspec(dllexport)
+#else
+#define X2R_EXPORT __attribute__((visibility("default")))
+#endif
+
+extern "C" X2R_EXPORT const x2r_module* x2r_init(const ModuleBus* api, unsigned bytes, unsigned cpu_bytes) {
     if (sizeof(ModuleBus) != bytes || sizeof(x2::cpu::Cpu) != cpu_bytes)
         return nullptr;
     x2r_bus = api;

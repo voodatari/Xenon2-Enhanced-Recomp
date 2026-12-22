@@ -17,6 +17,11 @@ import traceback
 ROOT = Path(__file__).resolve().parents[1]
 HEADERS = ['cpu/m68k_ops.h', 'recomp/module.h', 'recomp/x2r_api.h', 'recomp/x2r_runtime.h']
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+# The module's file name, as the program loads it (host/startup.cpp).
+MODULE = 'amiga.dll' if os.name == 'nt' else 'amiga.dylib' if sys.platform == 'darwin' else 'amiga.so'
+# Linux and macOS: the module is built for this system as a cross target, so Zig reads no installed SDK (a Mac without
+# Xcode would offer to install it) and links no C library: the module calls nothing outside itself.
+TARGET = [] if os.name == 'nt' else ['-target', 'aarch64-macos.13.0' if sys.platform == 'darwin' else 'x86_64-linux-gnu']
 
 
 def find_zig():
@@ -40,6 +45,8 @@ def compile_module(zig, folder, output):
         (include / name).write_text((ROOT / 'src' / name).read_text(encoding='utf-8')
                                     .replace('<cstdint>', '<stdint.h>'), encoding='utf-8')
     flags = ['-O1', '-g0', '-std=c++17', '-DNDEBUG', '-fno-exceptions', '-fno-rtti', '-w', '-I' + str(include)]
+    if os.name != 'nt':
+        flags = TARGET + flags + ['-fPIC', '-fvisibility=hidden']
 
     def build(source):
         obj = folder / (source.stem + '.o')
@@ -57,6 +64,10 @@ def compile_module(zig, folder, output):
             return
         except subprocess.CalledProcessError:
             print('Freestanding link unavailable; retrying with the compiler driver.')
+    else:
+        undefined = ['-Wl,-undefined,dynamic_lookup'] if sys.platform == 'darwin' else []
+        run(zig, 'cc', *TARGET, '-shared', '-nostdlib', '-s', *undefined, *objects, '-o', output)
+        return
     run(zig, 'c++', '-shared', '-s', *objects, '-o', output)
 
 
@@ -89,11 +100,11 @@ def main(assets, cache, missing=None):
                 run(sys.executable, '-I', '-B', ROOT / 'tools/recomp/recomp.py', '--assets', assets,
                     '--out', work / 'generated', *extra)
                 step(2)
-                compile_module(zig, work / 'generated', work / 'amiga.dll')
+                compile_module(zig, work / 'generated', work / MODULE)
                 try:
-                    (work / 'amiga.dll').replace(cache / 'amiga.dll')
+                    (work / MODULE).replace(cache / MODULE)
                 except PermissionError:
-                    if not (cache / 'amiga.dll').is_file():
+                    if not (cache / MODULE).is_file():
                         raise
             print(f'Preparation finished in {time.monotonic() - started:.2f} s')
         except Exception:

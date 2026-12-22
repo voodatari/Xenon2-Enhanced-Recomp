@@ -82,6 +82,10 @@ private:
     bool fullscreen_ = false, vsync_ = false;
     unsigned vblank_adapter_ = 0, vblank_source_ = 0;
     uint64_t vblank_checked_ = 0; // when the display under the window was last looked up
+#ifndef _WIN32
+    void* vblank_ = nullptr; // the system's own vertical blank source (host/display.cpp)
+    void vblank_release();
+#endif
     std::string resolution_ = "auto";
     // set_gpu_busy(): two textures copied into each other, how many copies, and the fences of the batches after the
     // last two pictures, oldest first.

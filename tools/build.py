@@ -3,7 +3,12 @@ player's PC (Python, Zig, the recompiler). No CMake, no Visual C++.
 
 usage: python tools/build.py [--out DIR] [--program-only]
 
-DIR defaults to ./build. The dependencies are in ../deps (zig, python, sdl3), or in the folder named by X2_DEPS."""
+DIR defaults to ./build. The dependencies are in ../deps (zig, python, sdl3), or in the folder named by X2_DEPS.
+
+Run on Linux or macOS, it builds that system's version instead, into the same layout (the program is Xenon2):
+Linux with Zig for glibc 2.35, SDL3 in deps/sdl3 (include, lib/libSDL3.so*); macOS with the system's clang for Apple
+silicon, SDL3 as deps/sdl3/SDL3.framework. Python there is python-build-standalone (python/bin/python3). The packages
+are made by tools/package-linux.sh and tools/package-mac.sh."""
 import argparse
 import concurrent.futures
 import os
@@ -19,6 +24,12 @@ ZIG = DEPS / 'zig' / 'zig.exe'
 SDL = DEPS / 'sdl3'
 OBJ = ROOT / 'obj'
 TARGET = ['-target', 'x86_64-windows-gnu']
+# The system this is run on picks the version built. Windows keeps everything above.
+HOST = 'windows' if os.name == 'nt' else 'macos' if sys.platform == 'darwin' else 'linux'
+if HOST != 'windows':
+    ZIG = DEPS / 'zig' / 'zig'
+    OBJ = ROOT / ('obj-' + HOST)
+    TARGET = ['-target', 'x86_64-linux-gnu.2.35'] if HOST == 'linux' else ['-arch', 'arm64', '-mmacosx-version-min=13.0']
 
 SOURCES = [
     'src/main.cpp', 'src/boot.cpp', 'src/cia.cpp', 'src/cli.cpp', 'src/custom_regs.cpp', 'src/disk_shim.cpp',
@@ -74,6 +85,19 @@ def compile_one(source):
     flags += ['-std=c++20'] if cpp else ['-std=c99']
     if not cpp:
         flags.remove('-DUNICODE')
+    if HOST == 'macos':  # SDL3 comes as a framework: its headers are found through it
+        at = flags.index(str(SDL / 'include'))
+        flags[at - 1:at + 1] = ['-F', str(SDL)]
+    if HOST != 'windows' and not cpp:
+        flags.append('-D_DEFAULT_SOURCE')  # M_PI and the like, which strict C99 hides on glibc
+    compiler = [str(ZIG), 'c++' if cpp else 'cc'] if HOST != 'macos' else ['clang++' if cpp else 'clang']
+    if HOST != 'windows':
+        done = subprocess.run([*compiler, *flags, '-MMD', '-MF', str(dep), '-c', str(source), '-o', str(obj)],
+                              capture_output=True, text=True, errors='replace')
+        if done.returncode:
+            obj.unlink(missing_ok=True)
+            return None, f'--- {rel}\n{done.stderr}'
+        return obj, None
     done = subprocess.run([str(ZIG), 'c++' if cpp else 'cc', *flags, '-MMD', '-MF', str(dep), '-c', str(source),
                            '-o', str(obj)], capture_output=True, text=True, errors='replace')
     if done.returncode:
@@ -82,7 +106,28 @@ def compile_one(source):
     return obj, None
 
 
+def link_unix(objects, out):
+    """Linux: SDL3 beside the program in usr/lib, found through its run path. macOS: SDL3.framework in the app's
+    Frameworks folder (tools/package-mac.sh makes the app)."""
+    if HOST == 'linux':
+        command = [str(ZIG), 'c++', *TARGET, '-s', *map(str, objects), '-L' + str(SDL / 'lib'), '-lSDL3',
+                   '-Wl,-rpath,$ORIGIN/usr/lib', '-lpthread', '-ldl', '-o', str(out / 'Xenon2')]
+    else:
+        command = ['clang++', *TARGET, *map(str, objects), '-F', str(SDL), '-framework', 'SDL3', '-framework',
+                   'CoreVideo', '-framework', 'ApplicationServices', '-Wl,-rpath,@executable_path/../Frameworks',
+                   '-o', str(out / 'Xenon2')]
+    subprocess.run(command, check=True)
+    if HOST == 'linux':
+        lib = out / 'usr' / 'lib'
+        lib.mkdir(parents=True, exist_ok=True)
+        for so in sorted((SDL / 'lib').glob('libSDL3.so*')):
+            if not so.is_symlink():
+                shutil.copyfile(so, lib / 'libSDL3.so.0')
+
+
 def link(objects, out):
+    if HOST != 'windows':
+        return link_unix(objects, out)
     res = OBJ / 'win-utf8.res'
     # The version for the resource script's version information, rewritten only when it changes.
     numbers = (re.findall(r'\d+', version()) + ['0'] * 4)[:4]
@@ -134,11 +179,18 @@ def assemble(out):
         copy(ROOT / 'music' / name, out / 'music' / name)
     originals = out / 'originals'
     originals.mkdir(exist_ok=True)
-    (originals / 'README.txt').write_text(
-        'Put your Amiga disks of Xenon 2 here (the two disk images, or the LHA or ZIP that holds them)\n'
-        'and start Xenon2.exe: they are imported by themselves.\n\n'
-        'Deja aqui tus discos de Amiga de Xenon 2 (las dos imagenes de disco, o el LHA o ZIP que las contiene)\n'
-        'y arranca Xenon2.exe: se importan solos.\n', encoding='utf-8')
+    if HOST != 'windows':
+        (originals / 'README.txt').write_text(
+            'Put your Amiga disks of Xenon 2 here (the two disk images, or the LHA or ZIP that holds them)\n'
+            'and start the game: they are imported by themselves. You can also drop them on its window.\n\n'
+            'Deja aqui tus discos de Amiga de Xenon 2 (las dos imagenes de disco, o el LHA o ZIP que las contiene)\n'
+            'y arranca el juego: se importan solos. Tambien puedes arrastrarlos a su ventana.\n', encoding='utf-8')
+    else:
+        (originals / 'README.txt').write_text(
+            'Put your Amiga disks of Xenon 2 here (the two disk images, or the LHA or ZIP that holds them)\n'
+            'and start Xenon2.exe: they are imported by themselves.\n\n'
+            'Deja aqui tus discos de Amiga de Xenon 2 (las dos imagenes de disco, o el LHA o ZIP que las contiene)\n'
+            'y arranca Xenon2.exe: se importan solos.\n', encoding='utf-8')
     compiler = out / 'compiler'
     for name in ['tools/first_run.py', 'tools/recomp/recomp.py', 'tools/recomp/m68k.py', 'tools/recomp/m68kdec.py',
                  'tools/recomp/emit.py', 'tools/recomp/module.cpp', 'src/cpu/m68k_ops.h', 'src/recomp/module.h',

@@ -53,7 +53,7 @@ struct Screen {
         if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) || !SDL_HideCursor())
             return false;
         window = SDL_CreateWindow("Xenon 2 Megablast: Enhanced Recomp", 920, 460,
-                                  SDL_WINDOW_VULKAN | (SDL_getenv("X2_HIDDEN") ? SDL_WINDOW_HIDDEN : 0));
+                                  X2_GPU_WINDOW | (SDL_getenv("X2_HIDDEN") ? SDL_WINDOW_HIDDEN : 0));
         if (window)
             render = vulkan_renderer(window);
         if (render)
@@ -333,7 +333,13 @@ bool first_run(const std::string& assets, const std::string& data, bool headless
     if (!fs::exists(tools / "tools/first_run.py"))
         tools = (base / "..").lexically_normal(); // dev build/
     const auto directory = fs::absolute(fs::path(data) / "cache" / X2_CACHE_VERSION / key);
+#ifdef _WIN32
     const auto dll = directory / "amiga.dll";
+#elif defined(__APPLE__)
+    const auto dll = directory / "amiga.dylib";
+#else
+    const auto dll = directory / "amiga.so";
+#endif
     auto attach = [&]() {
         auto* so = SDL_LoadObject(dll.string().c_str());
         if (!so)
@@ -352,8 +358,13 @@ bool first_run(const std::string& assets, const std::string& data, bool headless
         std::printf("recomp: cached disk module\n");
         return true;
     }
+#ifdef _WIN32
     const auto python = tools / "python/python.exe";
     std::string app = fs::exists(python) ? python.string() : "python.exe";
+#else
+    const auto python = tools / "python/bin/python3";
+    std::string app = fs::exists(python) ? python.string() : "python3";
+#endif
     auto script = (tools / "tools/first_run.py").string();
     auto work = directory.string();
     auto source = fs::absolute(assets).string();

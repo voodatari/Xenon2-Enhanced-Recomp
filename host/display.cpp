@@ -12,6 +12,19 @@
 #include <windows.h>
 #endif
 #include <cstring>
+#ifdef __APPLE__
+#include <ApplicationServices/ApplicationServices.h>
+#include <CoreVideo/CoreVideo.h>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#elif defined(__linux__)
+#include <cerrno>
+#include <cstdint>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
 
 namespace x2 {
 namespace {
@@ -24,6 +37,9 @@ SDL_FRect view_rect(int aw, int ah, int ow, int oh) {
 } // namespace
 
 SdlDisplay::~SdlDisplay() {
+#ifndef _WIN32
+    vblank_release();
+#endif
     busy_release();
     SDL_DestroyTexture(picture_);
     shader_.release();
@@ -43,7 +59,7 @@ bool SdlDisplay::open(const std::string& title, int width, int height, bool full
         return false;
     }
     window_ = SDL_CreateWindow(title.c_str(), ww, wh,
-                               (SDL_getenv("X2_HIDDEN") ? SDL_WINDOW_HIDDEN : 0) | SDL_WINDOW_VULKAN |
+                               (SDL_getenv("X2_HIDDEN") ? SDL_WINDOW_HIDDEN : 0) | X2_GPU_WINDOW |
                                    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!window_) {
         error = SDL_GetError();
@@ -168,10 +184,151 @@ bool SdlDisplay::wait_vblank() {
     KmtWait wait{vblank_adapter_, 0, vblank_source_};
     return kmt("D3DKMTWaitForVerticalBlankEvent", &wait) == 0;
 }
+#elif defined(__APPLE__)
+namespace {
+// The system calls on_vblank at every refresh of the display it follows; wait_vblank waits for the next call.
+struct MacVblank {
+    CVDisplayLinkRef link{};
+    CGDirectDisplayID display{};
+    std::mutex m;
+    std::condition_variable cv;
+    uint64_t count = 0;
+};
+CVReturn on_vblank(CVDisplayLinkRef, const CVTimeStamp*, const CVTimeStamp*, CVOptionFlags, CVOptionFlags*, void* p) {
+    auto* v = static_cast<MacVblank*>(p);
+    {
+        std::lock_guard<std::mutex> lock(v->m);
+        ++v->count;
+    }
+    v->cv.notify_all();
+    return kCVReturnSuccess;
+}
+} // namespace
+
+bool SdlDisplay::wait_vblank() {
+    if (!vblank_)
+        vblank_ = new MacVblank;
+    auto* v = static_cast<MacVblank*>(vblank_);
+    const uint64_t now = SDL_GetTicksNS();
+    if (!vblank_checked_ || now - vblank_checked_ > 1'000'000'000) { // the window can move to another display
+        vblank_checked_ = now;
+        int x = 0, y = 0, w = 0, h = 0;
+        SDL_GetWindowPosition(window_, &x, &y);
+        SDL_GetWindowSize(window_, &w, &h);
+        CGDirectDisplayID id = 0;
+        uint32_t found = 0;
+        if (CGGetDisplaysWithPoint(CGPointMake(x + w / 2.0, y + h / 2.0), 1, &id, &found) != kCGErrorSuccess || !found)
+            id = CGMainDisplayID();
+        if (!v->link) {
+            if (CVDisplayLinkCreateWithCGDisplay(id, &v->link) != kCVReturnSuccess) {
+                v->link = nullptr;
+                return false;
+            }
+            CVDisplayLinkSetOutputCallback(v->link, on_vblank, v);
+            CVDisplayLinkStart(v->link);
+            v->display = id;
+        } else if (id != v->display && CVDisplayLinkSetCurrentCGDisplay(v->link, id) == kCVReturnSuccess) {
+            v->display = id;
+        }
+    }
+    if (!v->link)
+        return false;
+    std::unique_lock<std::mutex> lock(v->m);
+    const uint64_t seen = v->count;
+    return v->cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return v->count != seen; });
+}
+
+void SdlDisplay::vblank_release() {
+    auto* v = static_cast<MacVblank*>(vblank_);
+    if (v && v->link) {
+        CVDisplayLinkStop(v->link);
+        CVDisplayLinkRelease(v->link);
+    }
+    delete v;
+    vblank_ = nullptr;
+}
+#elif defined(__linux__)
+namespace {
+// The kernel's wait for a vertical blank (DRM_IOCTL_WAIT_VBLANK, drm.h), on a display controller (CRTC) of a card.
+struct DrmVblank {
+    uint32_t type, sequence;
+    int64_t seconds, microseconds;
+};
+constexpr unsigned long kDrmWaitVblank = _IOWR('d', 0x3a, DrmVblank);
+constexpr uint32_t kRelative = 0x1;
+struct LinuxVblank {
+    int fd = -1;
+    uint32_t type = 0;
+};
+bool drm_wait(int fd, uint32_t type) {
+    DrmVblank w{type, 1, 0, 0};
+    int r;
+    do
+        r = ioctl(fd, kDrmWaitVblank, &w);
+    while (r == -1 && (errno == EINTR || errno == EAGAIN));
+    return r == 0;
+}
+} // namespace
+
+bool SdlDisplay::wait_vblank() {
+    if (!vblank_)
+        vblank_ = new LinuxVblank;
+    auto* v = static_cast<LinuxVblank*>(vblank_);
+    if (v->fd >= 0) {
+        if (drm_wait(v->fd, v->type))
+            return true;
+        ::close(v->fd); // the display went away: look again a second from now
+        v->fd = -1;
+        vblank_checked_ = SDL_GetTicksNS();
+        return false;
+    }
+    const uint64_t now = SDL_GetTicksNS();
+    if (vblank_checked_ && now - vblank_checked_ < 1'000'000'000)
+        return false;
+    vblank_checked_ = now;
+    // A controller whose blanks come at the window's refresh rate is taken: none on a system that forbids it (a
+    // sandbox, a remote session), and the program's own clock goes on pacing the pictures.
+    const float hz = refresh_hz();
+    if (hz < 20.0f)
+        return false;
+    const double period = 1e9 / hz;
+    for (int card = 0; card < 4 && v->fd < 0; ++card) {
+        const int fd = ::open(("/dev/dri/card" + std::to_string(card)).c_str(), O_RDWR | O_CLOEXEC);
+        if (fd < 0)
+            continue;
+        for (uint32_t crtc = 0; crtc < 8 && v->fd < 0; ++crtc) {
+            const uint32_t type = kRelative | ((crtc << 1) & 0x3e);
+            if (!drm_wait(fd, type))
+                continue;
+            const uint64_t start = SDL_GetTicksNS();
+            bool ok = true;
+            for (int i = 0; i < 4 && ok; ++i)
+                ok = drm_wait(fd, type);
+            const double measured = double(SDL_GetTicksNS() - start) / 4;
+            if (ok && measured > period * 0.9 && measured < period * 1.1) {
+                v->fd = fd;
+                v->type = type;
+            }
+        }
+        if (v->fd != fd)
+            ::close(fd);
+    }
+    return v->fd >= 0 && drm_wait(v->fd, v->type);
+}
+
+void SdlDisplay::vblank_release() {
+    auto* v = static_cast<LinuxVblank*>(vblank_);
+    if (v && v->fd >= 0)
+        ::close(v->fd);
+    delete v;
+    vblank_ = nullptr;
+}
 #else
 bool SdlDisplay::wait_vblank() {
     return false;
 }
+
+void SdlDisplay::vblank_release() {}
 #endif
 
 void SdlDisplay::present(const uint8_t* rgba, int w, int h, int scale, const View& v, bool whole) {

@@ -72,8 +72,14 @@ SDL_Renderer* vulkan_renderer(SDL_Window* window) {
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_RENDERER_CREATE_WINDOW_POINTER, window);
     SDL_SetStringProperty(props, SDL_PROP_RENDERER_CREATE_NAME_STRING, "gpu");
+#ifdef __APPLE__
+    // A Mac has no Vulkan: the same renderer draws with Metal, and the shaders are their Metal translation.
+    SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "metal");
+    SDL_SetBooleanProperty(props, SDL_PROP_RENDERER_CREATE_GPU_SHADERS_MSL_BOOLEAN, true);
+#else
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
     SDL_SetBooleanProperty(props, SDL_PROP_RENDERER_CREATE_GPU_SHADERS_SPIRV_BOOLEAN, true);
+#endif
     SDL_SetNumberProperty(props, SDL_PROP_RENDERER_CREATE_PRESENT_VSYNC_NUMBER, 1);
     auto* r = SDL_CreateRendererWithProperties(props);
     SDL_DestroyProperties(props);
@@ -84,12 +90,23 @@ bool VulkanEffects::init(SDL_Renderer* r, std::string& err) {
     renderer_ = r;
     gpu_ = static_cast<SDL_GPUDevice*>(
         SDL_GetPointerProperty(SDL_GetRendererProperties(r), SDL_PROP_RENDERER_GPU_DEVICE_POINTER, nullptr));
+#ifdef __APPLE__
+    if (!gpu_ || strcmp(SDL_GetGPUDeviceDriver(gpu_), "metal")) {
+        err = "A Metal GPU is required.";
+        return false;
+    }
+#else
     if (!gpu_ || strcmp(SDL_GetGPUDeviceDriver(gpu_), "vulkan")) {
         err = "A Vulkan GPU and compatible drivers are required.";
         return false;
     }
+#endif
     for (size_t i = 1; i < passes_.size(); ++i) {
+#ifdef __APPLE__
+        const auto path = std::string(SDL_GetBasePath()) + "shaders/" + names[i] + ".msl";
+#else
         const auto path = std::string(SDL_GetBasePath()) + "shaders/" + names[i] + ".spv";
+#endif
         SDL_GPUShaderCreateInfo info{};
         void* data = SDL_LoadFile(path.c_str(), &info.code_size);
         if (!data) {
@@ -97,9 +114,15 @@ bool VulkanEffects::init(SDL_Renderer* r, std::string& err) {
             return false;
         }
         info.code = static_cast<Uint8*>(data);
+#ifdef __APPLE__
+        info.format = SDL_GPU_SHADERFORMAT_MSL; // translated by SPIRV-Cross, which names the entry point main0
+        info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        info.entrypoint = "main0";
+#else
         info.format = SDL_GPU_SHADERFORMAT_SPIRV;
         info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
         info.entrypoint = "main";
+#endif
         info.num_samplers = 1;
         info.num_uniform_buffers = 1;
         auto& p = passes_[i];
@@ -112,7 +135,11 @@ bool VulkanEffects::init(SDL_Renderer* r, std::string& err) {
             return false;
         }
     }
+#ifdef __APPLE__
+    SDL_Log("Metal / %s / 8 MSL shaders", SDL_GetGPUDeviceDriver(gpu_));
+#else
     SDL_Log("Vulkan / %s / 8 SPIR-V shaders", SDL_GetGPUDeviceDriver(gpu_));
+#endif
     return true;
 }
 

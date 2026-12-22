@@ -46,6 +46,9 @@
 #include <string>
 #include <thread>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h> // access(): is the folder beside the program writable
+#endif
 
 #ifndef X2_VERSION
 #define X2_VERSION "unknown"
@@ -78,8 +81,26 @@ std::string user_data_dir(const Options& o) {
         return o.data_dir + "/";
     if (const char* root = SDL_getenv("RECOMPLAUNCHER_DATA"); root && *root)
         return std::string(root) + "/";
+#ifdef _WIN32
     const char* base = SDL_GetBasePath();
     return std::string(base ? base : "") + "recompdata/";
+#else
+    // A Mac app is not written into (that would break its signature), and an AppImage started on its own is mounted
+    // read-only: there the system's own folder for the player's data is used.
+    const std::string base = SDL_GetBasePath() ? SDL_GetBasePath() : "";
+    bool own_folder = base.find(".app/Contents/") == std::string::npos;
+    if (own_folder) {
+        std::error_code ec;
+        fs::create_directories(fs::path(base + "recompdata"), ec);
+        own_folder = !ec && access((base + "recompdata").c_str(), W_OK) == 0;
+    }
+    if (own_folder)
+        return base + "recompdata/";
+    char* pref = SDL_GetPrefPath(nullptr, "Xenon2-Enhanced-Recomp");
+    const std::string dir = pref ? pref : base + "recompdata/";
+    SDL_free(pref);
+    return dir;
+#endif
 }
 
 // The music folders, the later ones over the earlier: next to the program, then the player's.
