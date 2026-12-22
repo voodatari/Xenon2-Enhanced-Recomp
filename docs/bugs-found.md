@@ -52,6 +52,15 @@ really a bug, but it shows once the zoom is smooth, so the smooth modes even it 
 - **Fix here.** While the enemy is in the hole, its sprite is not drawn past that column of wall, on the wall's side,
   above and under the status panel (`Interpolator`, commit `22f5722`). With interpolation off it is as the original.
 
+### An enemy flying past a hole goes under its wall
+
+- **Symptom.** In level 4, when another enemy flies close past an enemy in a hole, the part of it that crosses the hole
+  disappears under the wall for a few frames, as if it were inside the rock.
+- **Cause.** The tiles of wall that hide the enemy in the hole are drawn after every object drawn before them, so they
+  cover those objects too, not only their own enemy.
+- **Fix here.** The enemy in the hole and its tiles of wall are drawn before the other objects, so the wall hides only
+  that enemy (`Interpolator::build`, commit `8c2deae`). With interpolation off it is as the original.
+
 ### Not a bug: the last guardian scrolls the background at the top of its scene
 
 At the top of the last guardian's scene the foreground stops, but the background and the stars go on scrolling until

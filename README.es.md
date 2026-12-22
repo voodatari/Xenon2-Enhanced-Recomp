@@ -37,7 +37,8 @@ animados a 60 fps, en tiempo real (el del fundido de textos, a media velocidad).
 ### Movimiento fluido
 
 El juego dibuja unas 17 imágenes por segundo, así que en el Amiga el scroll, los enemigos y los disparos avanzan a
-saltos. Con la interpolación, todo se mueve en cada refresco de una pantalla de 60 Hz.
+saltos. Con la interpolación, todo se mueve en cada refresco de una pantalla de 60 Hz. También las puertas y persianas
+de la tienda.
 
 <p align="center"><img src="docs/images/compare-motion.webp" alt="Nivel 2 lado a lado: a la izquierda el scroll y los enemigos se mueven a saltos, a la derecha a 60 fps"></p>
 
@@ -99,12 +100,14 @@ Encontrados en el código de 1989 mientras se hacía esta versión. Causas y dir
   romper el juego al cargar el nivel siguiente. Corregido: esas dos escrituras se saltan.
 - **Una línea de los créditos se ve dos veces** durante tres fotogramas cuando empieza a encogerse: su primer paso más
   pequeño se dibuja encima de la línea a tamaño completo sin borrarla. Corregido con el zoom suave.
-- **La parte trasera de un enemigo asoma sobre la roca junto a su agujero.** En el nivel 4, los enemigos que salen de
-  los agujeros de las paredes son más largos que el trozo de pared que el juego dibuja delante de ellos, así que su
-  cola aparece sobre la roca, al otro lado del agujero. Aquí el enemigo no se dibuja más allá del agujero, y parece que
-  sale de él. En el clip (a media velocidad), fíjate en los píxeles naranjas a la derecha de las alas rojas en el Amiga.
+- **Los agujeros del nivel 4 tapan de menos y de más.** El juego oculta al enemigo que sale de un agujero de la pared
+  tras unos tiles de pared que dibuja delante de él. Esos tiles son más cortos que el enemigo, así que su cola asoma
+  sobre la roca al otro lado del agujero; y tapan todo lo dibujado antes, así que un enemigo que pasa cerca pierde parte
+  del cuerpo bajo la pared. Aquí el enemigo del agujero se corta en el agujero, y su pared solo lo tapa a él. En el clip
+  (a media velocidad), en el Amiga: los píxeles naranjas a la derecha de las alas rojas, y el enemigo de abajo cortado
+  por la pared al cruzarla.
 
-<p align="center"><img src="docs/images/compare-hole.webp" alt="Un enemigo saliendo de un agujero en la pared del nivel 4, ampliado y a media velocidad: en el Amiga su cola asoma sobre la roca junto al agujero, aquí no"></p>
+<p align="center"><img src="docs/images/compare-hole.webp" alt="Enemigos junto a un agujero en la pared del nivel 4, ampliado y a media velocidad: en el Amiga la cola del enemigo del agujero asoma sobre la roca y el enemigo que pasa queda cortado por la pared; aquí no pasa ninguna de las dos cosas"></p>
 
 No es un fallo: arriba del todo en la escena del último guardián, el fondo y las estrellas siguen avanzando aunque el
 primer plano se ha parado. Lo hace a propósito el propio código del guardián, así que se deja como en el original.
@@ -115,24 +118,10 @@ primer plano se ha parado. Lo hace a propósito el propio código del guardián,
 [Créditos](#créditos-de-dónde-viene)). Los dos se midieron en el mismo PC (RTX 4060, 3840 x 2160 a 60 Hz), con la
 interpolación y el 16:9 activados y capturando la pantalla en cada refresco.
 
-**Suavidad.** En el nivel 1, sin tocar nada, el scroll debería moverse lo mismo en cada refresco. En la 0.3.0, el 8 %
-de las imágenes repite la anterior y el 17 % se mueve una cantidad equivocada: un tirón varias veces por segundo.
-Aquí ninguna, en 1800 refrescos:
-
-<p align="center"><img src="docs/images/pacing.es.png" alt="Gráfica de cuánto avanza el scroll en cada refresco durante seis segundos: xenon2-recomp 0.3.0 salta entre 0 y 0,37 píxeles, Enhanced Recomp se mantiene en 0,32"></p>
-
-**Retardo.** Desde que se pulsa la tecla hasta la primera imagen con la nave movida, medido en pantalla: **de 127 a
-138 ms** en la 0.3.0 y **de 37 a 40 ms** aquí (medianas; véase [Retardo](#retardo)).
-
-**Rayos anchos.** En la 0.3.0 el cuerpo de un rayo ancho no se interpola: salta 32 píxeles de golpe y se separa de sus
-dos extremos. Nivel 5, a media velocidad, la 0.3.0 arriba:
-
-<p align="center"><img src="docs/images/compare-upstream-beams.webp" alt="Nivel 5 a media velocidad con los rayos anchos: arriba, en xenon2-recomp 0.3.0, el cuerpo del rayo salta y se separa de sus extremos; abajo se mueve con ellos"></p>
-
 | | xenon2-recomp 0.3.0 | Esta versión |
 |---|---|---|
-| Imágenes repetidas o movidas una cantidad equivocada (nivel 1) | 8 % y 17 % | ninguna |
-| De la tecla a la nave en pantalla | 127-138 ms | 37-40 ms |
+| Imágenes repetidas o movidas una cantidad equivocada (nivel 1, sin tocar nada, 1800 refrescos) | 8 % y 17 % | ninguna |
+| De la tecla a la nave en pantalla ([cómo se midió](#retardo)) | 127-138 ms | 37-40 ms |
 | Cuerpo de los rayos anchos | salta 32 px de golpe | se mueve con sus extremos |
 | Estrellas del fondo\* | retroceden un poco en cada paso del juego | solo avanzan |
 | Cañones de pared del nivel 4\* | sus tiles salen con el sprite y vuelven atrás de un salto | se quedan en la pared |
@@ -147,6 +136,14 @@ dos extremos. Nivel 5, a media velocidad, la 0.3.0 arriba:
 \* Encontrado en el commit `187f799` del proyecto original, del que partió este, y no vuelto a comprobar en la 0.3.0.
 Lo demás se vio en la 0.3.0.
 
+Cuánto avanza el scroll del nivel 1 en cada refresco, durante seis segundos; debería ser siempre lo mismo:
+
+<p align="center"><img src="docs/images/pacing.es.png" alt="Gráfica de cuánto avanza el scroll en cada refresco durante seis segundos: xenon2-recomp 0.3.0 salta entre 0 y 0,37 píxeles, Enhanced Recomp se mantiene en 0,32"></p>
+
+Los rayos anchos del nivel 5 a media velocidad, la 0.3.0 arriba:
+
+<p align="center"><img src="docs/images/compare-upstream-beams.webp" alt="Nivel 5 a media velocidad con los rayos anchos: arriba, en xenon2-recomp 0.3.0, el cuerpo del rayo salta y se separa de sus extremos; abajo se mueve con ellos"></p>
+
 La 0.3.0 tiene también cosas que esta versión no: juega la versión CDTV, admite paquetes de recursos (gráficos, sonido,
 música), ensancha la imagen hasta 32:9 y tiene un marcador en HD.
 
@@ -159,34 +156,13 @@ de `docs/re-notes` y el conjunto de repeticiones de prueba son suyos, y se usan 
 el juego hace es gracias a ese trabajo. `docs/PROVENANCE.md` recoge, archivo por archivo, qué de ese código viene de
 otros proyectos.
 
-Qué cambia esta versión y para qué:
-
-- **Sin tirones ni judder.** El scroll y las naves avanzan lo mismo en cada refresco del monitor, con el reloj de
-  presentación de un port nativo de *Gods* (véase [Sin tirones ni judder](#sin-tirones-ni-judder)).
-- **La tienda, fluida.** El port original solo interpola la partida y enseña la tienda como la dibuja el Amiga, a unas
-  17 imágenes por segundo, con las puertas saltando de 4 en 4 píxeles. Aquí las puertas del tendero y las persianas de
-  las casillas se interpolan a lo largo de su recorrido, como las naves en la partida. Lo que no tiene recorrido (la
-  cara, las animaciones de los artículos, el texto) cambia cuando lo cambia el juego.
-- **16:9 sin nada cortado.** Cuando la imagen se amplía para llenar una pantalla 16:9, los enemigos y los disparos se
-  dibujan también sobre los nuevos bordes: entran y salen por ellos en vez de cortarse en el borde de la pantalla
-  original de 320 píxeles, como pasa en el port original.
-- **Los círculos son círculos.** Se fuerza una relación de aspecto de píxel 1:1 (píxeles cuadrados), la única que
-  conserva los círculos del juego como círculos y no como óvalos. La imagen nunca se estira para llenar la pantalla.
-- **Menos retardo.** La entrada se lee lo más tarde posible y la imagen sale en el siguiente refresco del monitor
-  (véase [Retardo](#retardo)).
-- **Mejor interfaz.** Menú nuevo (teclado, ratón y mando), perfiles, selector de resolución, shaders, controles para
-  dos jugadores, y un menú que se abre donde lo dejaste.
-- **Más fácil para el jugador.** El primer arranque es: elegir los discos y esperar. Sin instalador ni herramientas que
-  descargar; también funciona desde RecompLauncher. Un segundo jugador, el escenario 16:9, el movimiento suave y la
-  banda sonora original están a un clic.
-
 ## Qué hace
 
 ### Recompilado, no interpretado
 
 El código 68000 del juego se traduce a C++ y se compila **en tu ordenador, la primera vez que arrancas, en pocos
 segundos** (unos 15 en el PC donde se probó, con los discos incluidos). El programa que se ejecuta después es código
-nativo: **no hay intérprete de CPU** (el intérprete Musashi del proyecto original ya no está). El traductor, un
+nativo: **no hay intérprete de CPU**. El traductor, un
 compilador Zig y un Python embebido vienen en la carpeta `compiler`; no hay que instalar nada. El código traducido se
 hace a partir de tus discos, se queda en la carpeta `recompdata` y nunca se comparte ni se publica.
 
@@ -219,7 +195,7 @@ nativo de **Gods** (también de los Bitmap Brothers). Cómo se consigue:
    paso con la tarjeta de sonido tienes la otra mitad del problema, porque el audio pide muestras a ráfagas: el scroll
    acelera y frena.
 2. **Cada imagen espera al monitor.** El programa espera al blanco vertical real de la pantalla antes de preparar la
-   siguiente imagen (con la baja latencia activada, que es como viene), así que cada refresco recibe una imagen nueva:
+   siguiente imagen, así que cada refresco recibe una imagen nueva:
    ninguna repetida, ninguna saltada. Para esto no basta un temporizador, por bueno que sea: se descuelga de la pantalla
    (una «de 60 Hz» rara vez va a 60,000) y cada vez que lo hace, una imagen sale dos veces.
 3. **Un solo reloj virtual, enganchado a esos blancos.** Avanza con el periodo de refresco medido en ellos y solo se
@@ -234,45 +210,24 @@ nativo de **Gods** (también de los Bitmap Brothers). Cómo se consigue:
 7. **Un parón de verdad no se «recupera».** Si el sistema se para más de seis refrescos (arrastrar la ventana, un tirón
    del disco), el reloj vuelve a empezar desde ahí; no hay después una ráfaga a cámara rápida.
 
-Con **Baja latencia de entrada** activada (viene así), es la propia pantalla la que marca el paso de la emulación sobre
-la misma rejilla medida: para cada refresco se ejecuta el juego hasta el momento en que esa imagen se va a ver, leyendo
-el mando justo antes.
-
 ### Retardo
 
-Todo lo que añade retardo de control se puede ajustar, y el primer arranque empieza con las opciones que menos cuestan
-(no forman parte de los perfiles, así que cambiar de perfil nunca las toca):
+Desde que baja la tecla hasta la primera imagen con la nave movida: **de 37 a 40 ms** (mediana de unas 70 pulsaciones,
+con teclas enviadas al juego y captura de cada refresco de un monitor 4K a 60 Hz, a pantalla completa). No hay que
+ajustar nada:
 
-- **Baja latencia de entrada**: la entrada se sincroniza con la pantalla y la respuesta de la nave se ve en el
-  siguiente refresco.
-- **Retardo de fotograma** (automático): espera antes de leer el mando, adaptándose al tiempo que tarda en dibujarse
-  cada refresco y a los refrescos perdidos.
-- **Lectura tardía del joystick**: el juego espera primero y lee el mando al final, hasta 40 ms antes.
-- **Un solo fotograma en vuelo** en la GPU y un búfer de audio pequeño (ajustable).
-- **Movimiento interpolado** a la frecuencia del monitor (la lógica del juego conserva su velocidad PAL), así que se ve
-  suave a 60, 120 o 144 Hz.
-- **Mantener la gráfica a ritmo**: trabajo extra para la GPU tras cada imagen, para que su ahorro de energía no baje
-  el reloj hasta que una imagen pierda su refresco (las NVIDIA lo bajan hasta estar ocupadas más o menos la mitad del
-  tiempo). Gasta algo más de energía y se reduce sola en una GPU que no tenga tiempo de sobra.
+- Con la interpolación activada, la pantalla marca el paso del juego: para cada refresco se ejecuta el juego hasta el
+  momento en que esa imagen se va a ver, el mando se lee justo antes y la imagen sale en el refresco siguiente.
+- La espera antes de leer el mando se adapta sola a lo que tarda en dibujarse una imagen, y en la GPU solo hay una
+  imagen en cola. Sin interpolación, el juego espera primero y lee el mando al final.
 
-Medido en pantalla con un monitor 4K a 60 Hz, a pantalla completa: teclas enviadas al juego y captura de cada
-refresco, desde que baja la tecla hasta la primera imagen con la nave movida. Cada línea cambia un ajuste de una
-configuración con baja latencia de entrada activada, retardo de fotograma automático, lectura tardía del joystick
-desactivada y búfer de audio de 45 ms (medianas de unas 70 pulsaciones):
+Antes eran opciones. Medidas una a una, cualquier otro valor no cambiaba nada o perdía refrescos, así que en la 0.5.0
+quedaron fijas. Quedan dos ajustes:
 
-| Ajuste | De la tecla a la nave | Notas |
-|---|---|---|
-| **Esa configuración** | **37-40 ms** | ningún refresco perdido, ningún corte de sonido |
-| Lectura tardía del joystick activada | 39 ms | no gana nada con baja latencia activada |
-| Retardo de fotograma desactivado | 39 ms | más casos lentos (media de 49 ms) |
-| Retardo de fotograma fijo de 4 ms | 36 ms | pierde algunos refrescos |
-| Retardo de fotograma fijo de 10 ms | 38 ms | la imagen baja a 30 por segundo |
-| Búfer de audio de 20 ms | 35-56 ms | cortes de sonido en todas las pruebas |
-| Baja latencia de entrada desactivada | 160 ms | 96 ms con la lectura tardía activada |
-| Interpolación desactivada | 168 ms | las imágenes del propio juego, unas 17 por segundo |
-
-El retardo de fotograma automático es la mejor opción que nunca pierde un refresco ni una muestra; el resto de ajustes
-cambia el resultado menos de lo que varía la propia medida.
+- **Mantener la gráfica a ritmo** (pestaña Sistema): trabajo extra para la GPU tras cada imagen, para que su ahorro de
+  energía no baje el reloj hasta que una imagen pierda su refresco (las NVIDIA lo bajan hasta estar ocupadas más o menos
+  la mitad del tiempo). Gasta algo más de energía y se reduce sola en una GPU que no tenga tiempo de sobra.
+- **Búfer de audio** (pestaña Sonido, 45 ms): con 20 ms la nave responde en 35 a 56 ms, pero el sonido se corta.
 
 ### Música
 
@@ -303,26 +258,23 @@ ninguno de los dos. Con **Música de los niveles** en *Megablast siempre* (pesta
 es solo el de esa línea: `100%` es el archivo tal cual, `60%` más bajo, `150%` más alto (de 0% a 400%). El archivo se lee
 al arrancar el juego.
 
-**Cómo añadir Megablast.** Puedes copiar el MP3 a la carpeta `music` con el nombre `01-Megablast.mp3`, o dejar que lo
-haga el programa: en RecompLauncher es el **Extra** de la página del juego; si no, arrastra el MP3 a la ventana con el
-menú abierto, o usa `--prepare --soundtrack=ARCHIVO`. Añadido así, el programa **reconoce la grabación solo**, se llame
-como se llame el archivo: la compara con una referencia de dos envolventes de energía (`music/ost.ref`, que no es la
-música), averigua cuánto está desplazada y la copia tal cual o la recorta para que case con los puntos de bucle. Lo que
-no sea esa grabación se rechaza con un mensaje.
+**Cómo añadir Megablast.** Copia el MP3 a la carpeta `music` con el nombre `01-Megablast.mp3`, o añádelo [como se
+explica arriba](#megablast-reconocida-y-sincronizada) (también `--prepare --soundtrack=ARCHIVO`) para que se reconozca y
+se alinee. La referencia con la que se compara, `music/ost.ref`, guarda dos envolventes de energía, no la música. La
+velocidad de la intro con *Megablast* está en `music/introspeed.txt`.
 
-La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la música del Amiga para el resto. Con
-*Megablast*, la primera parte de la intro va un poco más rápida (`music/introspeed.txt`) para que sus logos coincidan
-con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre.
+La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la música del Amiga para el resto. Elegir
+*Amiga* mantiene la música del Amiga para siempre.
 
 ### Y además
 
 - **Perfiles**: *Amiga Enhanced* (dos jugadores, interpolación, 16:9, degradado de letra, zoom suave en baja resolución,
   banda sonora, efectos más ricos), *Amiga Original* (como lo hacía el Amiga) y *Personalizado*. El perfil con el que
   sales es el que se abre la vez siguiente.
-- **Vídeo**: extensión a 16:9 del escenario (repetir o reflejar los bordes), **selector de resolución** a pantalla
-  completa (modos 16:9 a 60 Hz), ocho shaders de salida (scanlines, variantes CRT), degradado de letra suave con más
-  colores, zoom de los logotipos (original, suave o suave en baja resolución), un **campo de estrellas mejorado** para
-  menús y carteles (también en baja resolución) y las puertas y persianas de la tienda interpoladas en su recorrido.
+- **Vídeo**: siempre píxeles cuadrados, la única forma que conserva redondos los círculos del juego (la imagen nunca se
+  estira para llenar la pantalla); **selector de resolución** a pantalla completa (modos 16:9 a 60 Hz); ocho shaders de
+  salida (scanlines, variantes CRT); los laterales 16:9 repitiendo o reflejando los bordes; el zoom de los logotipos
+  original, suave o suave en baja resolución.
 - **Naves por encima**: la nave y todo lo que lleva montado se dibujan por encima de los jefes y de las explosiones.
   El Amiga dibuja antes los accesorios, así que se meten por debajo de un jefe; desmárcalo para tenerlo así.
 - **Menú de cristal esmerilado**: el juego se ve desenfocado por detrás del menú de opciones (pestaña Sistema).
@@ -331,15 +283,6 @@ con la música. Elegir *Amiga* a mano mantiene la música del Amiga para siempre
 - **Opciones de juego**: disparo automático, inercia original de la nave, créditos extra, modo dios, **dinero
   infinito** y elección del **nivel de comienzo** (trampas, desactivadas por defecto).
 - **Mandos** con asignación de botones y una imagen del mando; las teclas se pueden cambiar.
-- **Formatos de disco** que lee el importador: ADF, IPF, DMS, ZIP, LHA e imágenes de flujo magnético (SCP, KryoFlux,
-  HFE). El formato no es la versión: véase [Qué versiones de Xenon 2 valen](#qué-versiones-de-xenon-2-valen).
-
-## Bugs encontrados por el camino
-
-Además de los fallos del juego original [de arriba](#fallos-del-juego-original-corregidos),
-[`docs/bugs-found.md`](docs/bugs-found.md) (en inglés) recoge los de xenon2-recomp (estrellas del fondo que retroceden,
-el cuerpo de los rayos anchos, los cañones de pared del nivel 4) y los de las propias mejoras (16:9, zoom suave, scroll
-bajo el marcador), con sus causas y arreglos.
 
 ## Cómo jugar
 
@@ -355,21 +298,12 @@ El programa es **portable**: todo lo que escribe (el juego importado, opciones, 
 registros) va en la carpeta `recompdata`, junto a `Xenon2.exe`, la misma que usa RecompLauncher. No guarda nada en tu
 perfil de usuario. Para llevarte el juego, mueve su carpeta.
 
-## Qué versiones de Xenon 2 valen
+## Qué versión de Xenon 2 vale
 
-Este programa recompila el juego, así que lo que importa es de qué edición son tus discos. Comprobado con copias reales:
-
-| Versión | Resultado |
-|---|---|
-| **Amiga PAL, original de dos discos**, primera tirada (SPS 0297), por ejemplo el `Xenon 2.lha` habitual de WHDLoad (`Disk.1` + `Disk.2`) | **Funciona.** Se importa y compila en unos 15 segundos; las partidas de prueba recorren los niveles 1 a 5, la tienda, el final y el modo de dos jugadores |
-| `Xenon 2.lha` NTSC de WHDLoad | **No vale.** Su disco 1 es el de la recopilación *Bombuzal + Xenon 2* y su disco 2, de una compilación que no se reconoce; la importación se rechaza |
-| Amiga CDTV (circula también como la instalación WHDLoad de «CD32») | **No vale.** Es otro ejecutable; la importación se rechaza |
-| «Xenon 2 Audio» de WHDLoad | No es el juego |
-| Atari ST, DOS, Mega Drive y otras máquinas | No valen: esto es el código del juego de Amiga |
-
-El importador, heredado de xenon2-recomp, reconoce además otras ediciones de Amiga (la segunda tirada SPS 2874, la
-recopilación «4 Others», The Power Pack y varias copias crackeadas). **No están probadas con esta versión recompilada**,
-así que no se prometen. Ante la duda, la original PAL.
+La **original PAL de Amiga de dos discos**, primera tirada (SPS 0297), por ejemplo el `Xenon 2.lha` habitual de WHDLoad
+con `Disk.1` y `Disk.2`. Las partidas de prueba recorren con ella los niveles 1 a 5, la tienda, el final y el modo de
+dos jugadores. Los discos pueden ser ADF, IPF, DMS, ZIP, LHA o imágenes de flujo magnético (SCP, KryoFlux, HFE): lo que
+importa es la edición, no el formato.
 
 ## RecompLauncher
 

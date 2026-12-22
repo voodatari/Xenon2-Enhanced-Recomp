@@ -12,7 +12,9 @@ This project contains no game data. See `README.md` for the legal position.
 
 - Documentation: the comparisons are captured again with this version, the first picture shows most enhancements at
   once, and new sections cover the bugs of the original game fixed here and a measured comparison with xenon2-recomp
-  0.3.0 (smoothness, latency, wide beams). The Latency section has a table of measured latencies.
+  0.3.0 (smoothness, latency, wide beams). The Latency section gives the measured latency.
+- The latency options that changed nothing are gone (Low input latency, Frame delay, Late joystick reading and the GPU
+  queue): each is fixed at the value that measured best. **Keep the GPU clock up** and the audio buffer remain.
 - **Level music** (Sound, with the MP3 soundtrack): from level 2 each level plays its own MP3 where there is one, or
   Megablast all through.
 - **Fade levels in and out** (Video, on by default): a level fades in when it starts, also back from the shop or after a
@@ -30,6 +32,7 @@ This project contains no game data. See `README.md` for the legal position.
 - The holes in the walls that enemies come out of no longer shake when an enemy comes out or leaves.
 - No part of those holes shakes any more, and an enemy coming out of one stays hidden behind the wall, also under the status panel.
 - The back of an enemy in one of those holes no longer shows over the rock beside it (the original game shows it): it seems to come out of the hole.
+- An enemy flying past one of those holes no longer goes under the wall of the enemy in it (the original game does it).
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
 - **Keep the GPU clock up** (Timing, on by default): the GPU gets extra work after each picture, so its power saving no
   longer lowers the clock until pictures miss their refresh. This was the stutter seen during bosses on NVIDIA cards.

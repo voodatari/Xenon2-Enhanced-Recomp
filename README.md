@@ -37,7 +37,7 @@ animated WebP at 60 fps, in real time (the text fade is shown at half speed).
 ### Smooth motion
 
 The game draws about 17 pictures a second, so on the Amiga the scroll, the enemies and the shots advance in jumps.
-Interpolated, everything moves at every refresh of a 60 Hz screen.
+Interpolated, everything moves at every refresh of a 60 Hz screen. So do the doors and shutters of the shop.
 
 <p align="center"><img src="docs/images/compare-motion.webp" alt="Level 2 side by side: on the left the scroll and the enemies move in jumps, on the right they move at 60 fps"></p>
 
@@ -97,12 +97,14 @@ Found in the 1989 code while working on this version. Causes and addresses: [`do
   while loading the next level. Fixed: those two writes are skipped.
 - **A line of the credits shows twice** for three frames as it starts to shrink: its first smaller step is drawn over
   the full-size line without clearing it. Fixed with the smooth zoom.
-- **The back of an enemy shows over the rock beside its hole.** In level 4 the enemies that come out of the holes in
-  the walls are longer than the piece of wall the game draws in front of them, so their tail appears over the rock, on
-  the far side of the hole. Here the enemy is not drawn beyond the hole, so it seems to come out of it. In the clip
-  (half speed), look at the orange pixels to the right of the red wings on the Amiga.
+- **The holes of level 4 hide too little, and too much.** The game hides an enemy coming out of a hole in the wall
+  behind a few tiles of wall drawn in front of it. Those tiles are shorter than the enemy, so its tail shows over the
+  rock beyond the hole; and they cover everything drawn before them, so an enemy flying close past loses part of its
+  body under the wall. Here the enemy in the hole is cut at the hole, and its wall hides only that enemy. In the clip
+  (half speed), on the Amiga: the orange pixels to the right of the red wings, and the lower enemy cut by the wall as
+  it crosses.
 
-<p align="center"><img src="docs/images/compare-hole.webp" alt="An enemy coming out of a hole in the wall of level 4, enlarged and at half speed: on the Amiga its tail shows over the rock beside the hole, here it does not"></p>
+<p align="center"><img src="docs/images/compare-hole.webp" alt="Enemies at a hole in the wall of level 4, enlarged and at half speed: on the Amiga the tail of the enemy in the hole shows over the rock, and the enemy flying past is cut by the wall; here neither happens"></p>
 
 Not a bug: at the top of the last guardian's scene the background and the stars go on scrolling while the foreground
 has stopped. The guardian's own code does it on purpose, so it is left as in the original.
@@ -113,24 +115,10 @@ has stopped. The guardian's own code does it on purpose, so it is left as in the
 [Credit](#credit-where-this-comes-from)). Both were measured on the same PC (RTX 4060, 3840 x 2160 at 60 Hz), with
 interpolation and 16:9 on and a screen capture of every refresh.
 
-**Smoothness.** In level 1, with no input, the scroll should move by the same amount at every refresh. In 0.3.0, 8 %
-of the pictures repeat the one before and 17 % move by the wrong amount, a stutter several times a second. Here none
-does, in 1800 refreshes:
-
-<p align="center"><img src="docs/images/pacing.png" alt="Chart of how far the scroll moves at each refresh over six seconds: xenon2-recomp 0.3.0 jumps between 0 and 0.37 pixels, Enhanced Recomp stays at 0.32"></p>
-
-**Latency.** From the key going down to the first picture with the ship moved, measured on screen: **127 to 138 ms**
-in 0.3.0 and **37 to 40 ms** here (medians; see [Latency](#latency)).
-
-**Wide beams.** In 0.3.0 the body of a wide beam is not interpolated: it jumps 32 pixels at a time and comes away
-from its two ends. Level 5, at half speed, 0.3.0 above:
-
-<p align="center"><img src="docs/images/compare-upstream-beams.webp" alt="Level 5 at half speed with the wide beams: above, in xenon2-recomp 0.3.0, the body of the beam jumps and separates from its ends; below it moves with them"></p>
-
 | | xenon2-recomp 0.3.0 | This version |
 |---|---|---|
-| Pictures repeated or moved by the wrong amount (level 1) | 8 % and 17 % | none |
-| Key to ship on screen | 127-138 ms | 37-40 ms |
+| Pictures repeated or moved by the wrong amount (level 1, no input, 1800 refreshes) | 8 % and 17 % | none |
+| Key to ship on screen ([how it was measured](#latency)) | 127-138 ms | 37-40 ms |
 | Body of the wide beams | jumps 32 px at a time | moves with its ends |
 | Background stars\* | step back a little at every step of the game | move forward only |
 | Level 4 wall cannons\* | their tiles slide out with the sprite and jump back | stay in the wall |
@@ -145,6 +133,14 @@ from its two ends. Level 5, at half speed, 0.3.0 above:
 \* Found in upstream commit `187f799`, the one this project started from, and not checked again in 0.3.0. The rest
 was seen in 0.3.0.
 
+How far the scroll of level 1 moves at each refresh, over six seconds; it should be the same every time:
+
+<p align="center"><img src="docs/images/pacing.png" alt="Chart of how far the scroll moves at each refresh over six seconds: xenon2-recomp 0.3.0 jumps between 0 and 0.37 pixels, Enhanced Recomp stays at 0.32"></p>
+
+The wide beams of level 5 at half speed, 0.3.0 above:
+
+<p align="center"><img src="docs/images/compare-upstream-beams.webp" alt="Level 5 at half speed with the wide beams: above, in xenon2-recomp 0.3.0, the body of the beam jumps and separates from its ends; below it moves with them"></p>
+
 0.3.0 also has things this version does not: it plays the CDTV release, takes asset packs (graphics, sound, music),
 widens the picture up to 32:9 and has an HD status panel.
 
@@ -156,33 +152,12 @@ importer for the disk formats, the way the game's code is located and patched, t
 and the replay corpus are theirs, and are used here under the same licence. Everything the game does is thanks to
 that work. `docs/PROVENANCE.md` records, file by file, what in that code came from other projects.
 
-What this version changes, and why:
-
-- **No hiccups, no judder.** Scroll and ships advance by the same amount at every refresh of the monitor, with the
-  presentation clock of a native port of *Gods* (see [No hiccups, no judder](#no-hiccups-no-judder)).
-- **A smooth shop.** The original port interpolates gameplay only and shows the shop as the Amiga draws it, about 17
-  pictures a second, with the doors jumping 4 pixels at a time. Here the shopkeeper's doors and the shutters of the
-  item cells are interpolated along their path, like the ships in gameplay. What has no path (the face, the items'
-  animations, the text) changes when the game changes it.
-- **16:9 with nothing cut off.** When the picture is extended to fill a 16:9 screen, enemies and shots are drawn over
-  the new side areas too: they fly in and out across them instead of being cut at the edge of the original 320-pixel
-  screen, as in the original port.
-- **Circles are circles.** The picture is always shown with square pixels (a 1:1 pixel aspect ratio), the only one that
-  keeps the game's circles round instead of turning them into ovals. It is never stretched to fit the screen.
-- **Less latency.** Input is read as late as possible and the picture is shown on the next refresh of the monitor
-  (see [Latency](#latency)).
-- **A better interface.** A new menu (keyboard, mouse and gamepad), profiles, a resolution selector, shaders,
-  controls for two players, and a menu that opens where you left it.
-- **Easier for the player.** First start is: pick your disks and wait. No installer, no tools to download; it works
-  from RecompLauncher too. A second player, 16:9 scenery, smooth motion and the original soundtrack are one tick away.
-
 ## What it does
 
 ### Recompiled, not interpreted
 
 The game's 68000 code is translated to C++ and compiled **on your computer, the first time you start it, in a few
-seconds** (about 15 on the PC it was tested on, disks included). The program that then runs is native code: **there is no CPU interpreter** in it (the Musashi interpreter
-of the original project is gone). The translator, a Zig compiler and an embedded Python come in the `compiler` folder;
+seconds** (about 15 on the PC it was tested on, disks included). The program that then runs is native code: **there is no CPU interpreter** in it. The translator, a Zig compiler and an embedded Python come in the `compiler` folder;
 nothing has to be installed. The translated code is made from your disks, stays in the `recompdata` folder and is never
 shared or published.
 
@@ -215,7 +190,7 @@ speeding up and slowing down, no small jumps. The presentation clock comes from 
    game with the sound card instead and you get the other half, because audio devices ask for samples in bursts: the
    scroll speeds up and slows down.
 2. **Each picture waits for the monitor.** The program waits for the display's real vertical blank before it prepares
-   the next picture (with low input latency on, the default), so every refresh gets one new picture: none repeated, none
+   the next picture, so every refresh gets one new picture: none repeated, none
    skipped. A timer is not enough for this, however good: it drifts against the screen (a "60 Hz" screen is rarely
    60.000) and every time it does, a picture is shown twice.
 3. **One virtual clock, locked to those blanks.** It advances by the refresh period measured from them and leans only
@@ -230,44 +205,23 @@ speeding up and slowing down, no small jumps. The presentation clock comes from 
 7. **A real stall is not "caught up".** If the system freezes for more than six refreshes (a window drag, a disk hitch),
    the clock starts again from there; there is no burst of fast-forward afterwards.
 
-With **Low input latency** on (the default), the display itself clocks the emulation on the same measured grid: for
-each refresh the game is run up to the moment that picture will be seen, reading the stick just before.
-
 ### Latency
 
-Everything that costs input lag can be switched, and a first run starts with the choices that cost least (they are
-not part of the profiles, so changing profile never changes them):
+From the key going down to the first picture with the ship moved: **37 to 40 ms** (median of about 70 presses, keys
+sent to the game and every refresh of a 4K monitor at 60 Hz captured, fullscreen). Nothing has to be set for it:
 
-- **Low input latency**: the input is synchronised with the display and the ship's response is shown on the very next
-  refresh.
-- **Frame delay** (automatic): waits before reading the stick, adapting to the time a refresh takes to render and to
-  missed refreshes.
-- **Late joystick reading**: the game waits first and reads the stick last, up to 40 ms sooner.
-- **One frame in flight** on the GPU, and a small audio buffer (adjustable).
-- **Interpolated motion** at the monitor's refresh rate (the game's logic keeps its own PAL speed), so movement is
-  smooth at 60, 120 or 144 Hz.
-- **Keep the GPU clock up**: extra work for the GPU after each picture, so its power saving does not lower the clock
-  until a picture misses its refresh (NVIDIA cards lower it until they are about half busy). It uses a little more
-  power, and backs off by itself on a GPU that has no time to spare.
+- With interpolation on, the display clocks the game: for each refresh the game is run up to the moment that picture
+  will be seen, the stick is read just before, and the picture is shown on the very next refresh.
+- The wait before reading the stick adapts by itself to how long a picture takes to draw, and only one picture is
+  queued on the GPU. Without interpolation, the game waits first and reads the stick last.
 
-Measured on screen with a 4K monitor at 60 Hz, fullscreen: keys sent to the game and every refresh captured, from the
-key going down to the first picture with the ship moved. Each line changes one setting of a configuration with low
-input latency on, automatic frame delay, late joystick reading off and a 45 ms audio buffer (medians of about 70
-presses):
+These used to be options. Measured one by one, any other value changed nothing or lost refreshes, so in 0.5.0 they
+became fixed. Two settings remain:
 
-| Setting | Key to ship | Notes |
-|---|---|---|
-| **That configuration** | **37-40 ms** | no refresh missed, no sound dropout |
-| Late joystick reading on | 39 ms | no gain with low input latency on |
-| Frame delay off | 39 ms | a longer tail (mean 49 ms) |
-| Fixed frame delay of 4 ms | 36 ms | misses a few refreshes |
-| Fixed frame delay of 10 ms | 38 ms | the picture drops to 30 per second |
-| Audio buffer of 20 ms | 35-56 ms | sound dropouts in every run |
-| Low input latency off | 160 ms | 96 ms with late joystick reading on |
-| Interpolation off | 168 ms | the game's own pictures, about 17 a second |
-
-The automatic frame delay is the best choice that never loses a refresh or a sample; the rest of the settings change
-the result by less than the measurement does.
+- **Keep the GPU clock up** (System tab): extra work for the GPU after each picture, so its power saving does not lower
+  the clock until a picture misses its refresh (NVIDIA cards lower it until they are about half busy). It uses a little
+  more power, and backs off by itself on a GPU that has no time to spare.
+- **Audio buffer** (Sound tab, 45 ms): at 20 ms the ship answers in 35 to 56 ms, but the sound drops out.
 
 ### Music
 
@@ -298,25 +252,22 @@ has a file of its own. The names used up to 0.4.0 (`ost.mp3`, `ost2.mp3`) still 
 for that line alone: `100%` is the file as it is, `60%` is quieter, `150%` louder (0% to 400%). The file is read when
 the game starts.
 
-**Adding Megablast.** You can copy the MP3 to the `music` folder as `01-Megablast.mp3`, or let the program do it: in
-RecompLauncher it is the **Extra** of the game page; otherwise drop the MP3 on the window while the menu is open, or use
-`--prepare --soundtrack=FILE`. Added this way the program **recognises the recording by itself**, whatever the file is
-called: it compares it with a reference of two energy envelopes (`music/ost.ref`, not the music), finds how much the
-recording is shifted, and copies it as it is or cuts it to line up with the loop points. Anything that is not that
-recording is refused with a message.
+**Adding Megablast.** Copy the MP3 to the `music` folder as `01-Megablast.mp3`, or add it [as described
+above](#megablast-recognised-and-in-sync) (also `--prepare --soundtrack=FILE`), so that it is recognised and lined up.
+The reference it is compared with, `music/ost.ref`, holds two energy envelopes, not the music. The speed of the intro
+with *Megablast* is in `music/introspeed.txt`.
 
-The **Soundtrack** option is *Automatic* by default: the MP3s that are there, and the Amiga music for the rest. With
-*Megablast*, the first part of the intro runs a little faster (`music/introspeed.txt`) so that its logos meet the music.
-Choosing *Amiga* by hand keeps the Amiga music for good.
+The **Soundtrack** option is *Automatic* by default: the MP3s that are there, and the Amiga music for the rest.
+Choosing *Amiga* keeps the Amiga music for good.
 
 ### And also
 
 - **Profiles**: *Amiga Enhanced* (two players, interpolation, 16:9, font gradient, smooth low-res zoom, soundtrack, richer
   effects), *Amiga Original* (as the Amiga did it) and *Custom*. The profile you leave is the one that opens next time.
-- **Video**: 16:9 extension of the scenery (repeat or mirror edges), fullscreen **resolution selector** (16:9 modes at
-  60 Hz), eight output shaders (scanlines, CRT variants), smooth font gradient with more colours, zoom of the logos
-  (original, smooth, or smooth in low resolution), an **enhanced starfield** for the menus and banners (also in low
-  resolution), and the shop's doors and shutters interpolated along their path.
+- **Video**: always square pixels, the only shape that keeps the game's circles round (the picture is never stretched
+  to fit the screen); fullscreen **resolution selector** (16:9 modes at 60 Hz); eight output shaders (scanlines, CRT
+  variants); the 16:9 sides by repeating or mirroring the edges; the logo zoom original, smooth, or smooth in low
+  resolution.
 - **Ships on top**: the ship and everything mounted on it are drawn over the guardians and the explosions. The Amiga
   draws the accessories first, so they slide underneath a boss; untick it to have that back.
 - **Frosted glass menu**: the game behind the options menu is blurred (System tab).
@@ -325,14 +276,6 @@ Choosing *Amiga* by hand keeps the Amiga music for good.
 - **Gameplay options**: autofire, original ship inertia, extra credits, a god mode, **infinite money** and a choice of
   **starting level** (cheats, off by default).
 - **Gamepads** with button mapping and an image of the pad; keys can be reassigned.
-- **Disk formats** the importer reads: ADF, IPF, DMS, ZIP, LHA and flux images (SCP, KryoFlux, HFE). The format is not
-  the version: see [Which versions of Xenon 2 work](#which-versions-of-xenon-2-work).
-
-## Bugs found along the way
-
-Besides the bugs of the original game [above](#bugs-of-the-original-game-fixed), [`docs/bugs-found.md`](docs/bugs-found.md)
-records those of xenon2-recomp (background stars stepping back, the body of the wide beams, the level 4 wall cannons)
-and those of the enhancements themselves (16:9, smooth zoom, scroll behind the panel), with causes and fixes.
 
 ## How to play
 
@@ -348,21 +291,11 @@ The program is **portable**: everything it writes (the imported game, options, c
 logs) goes in the `recompdata` folder next to `Xenon2.exe`, the same folder RecompLauncher uses. Nothing is stored in
 your user profile. To move the game, move its folder.
 
-## Which versions of Xenon 2 work
+## Which version of Xenon 2 works
 
-This program recompiles the game, so what matters is which release your disks are. Checked with real copies:
-
-| Version | Result |
-|---|---|
-| **Amiga PAL, original two-disk release**, first pressing (SPS 0297), for example the usual WHDLoad `Xenon 2.lha` (`Disk.1` + `Disk.2`) | **Works.** Imported and compiled in about 15 seconds; the test replays cover levels 1 to 5, the shop, the ending and two players |
-| Amiga NTSC WHDLoad `Xenon 2.lha` | **Does not work.** Its disk 1 belongs to the *Bombuzal + Xenon 2* compilation and its disk 2 to a build that is not recognised; the import is refused |
-| Amiga CDTV (also distributed as the "CD32" WHDLoad install) | **Does not work.** It is a different executable; the import is refused |
-| "Xenon 2 Audio" WHDLoad | Not the game |
-| Atari ST, DOS, Mega Drive and other machines | Do not work: this is the Amiga game's code |
-
-The importer, inherited from xenon2-recomp, also recognises other Amiga releases (the second pressing SPS 2874, the
-Bitmap Brothers "4 Others" compilation, The Power Pack and several cracked copies). **They have not been tested with
-this recompiled version**, so they are not promised. If in doubt, use the PAL original.
+The **Amiga PAL original two-disk release**, first pressing (SPS 0297), for example the usual WHDLoad `Xenon 2.lha`
+with `Disk.1` and `Disk.2`. The test replays play levels 1 to 5, the shop, the ending and two players with it. The
+disks can be ADF, IPF, DMS, ZIP, LHA or flux images (SCP, KryoFlux, HFE): what matters is the release, not the format.
 
 ## RecompLauncher
 
