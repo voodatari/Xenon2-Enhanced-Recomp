@@ -221,7 +221,7 @@ ajustar nada:
 - La espera antes de leer el mando se adapta sola a lo que tarda en dibujarse una imagen, y en la GPU solo hay una
   imagen en cola. Sin interpolación, el juego espera primero y lee el mando al final.
 
-Antes eran opciones. Medidas una a una, cualquier otro valor no cambiaba nada o perdía refrescos, así que en la 0.5.0
+Antes eran opciones. Medidas una a una, cualquier otro valor no cambiaba nada o perdía refrescos, así que en la 1.0.0
 quedaron fijas. Quedan dos ajustes:
 
 - **Mantener la gráfica a ritmo** (pestaña Sistema): trabajo extra para la GPU tras cada imagen, para que su ahorro de

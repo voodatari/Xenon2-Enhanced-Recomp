@@ -75,7 +75,7 @@ calls the background and star routines with the speed in `$CDA`:
             move.w  $cda,d0
             jsr     $ede        ; scroll the stars
 
-That is deliberate, so it is left as it is. (A trap that stopped it was tried during 0.5.0 and removed, `f372ef0`.)
+That is deliberate, so it is left as it is. (A trap that stopped it was tried while working on 1.0.0 and removed, `f372ef0`.)
 
 ## In xenon2-recomp, the port this project started from
 

@@ -215,7 +215,7 @@ sent to the game and every refresh of a 4K monitor at 60 Hz captured, fullscreen
 - The wait before reading the stick adapts by itself to how long a picture takes to draw, and only one picture is
   queued on the GPU. Without interpolation, the game waits first and reads the stick last.
 
-These used to be options. Measured one by one, any other value changed nothing or lost refreshes, so in 0.5.0 they
+These used to be options. Measured one by one, any other value changed nothing or lost refreshes, so in 1.0.0 they
 became fixed. Two settings remain:
 
 - **Keep the GPU clock up** (System tab): extra work for the GPU after each picture, so its power saving does not lower

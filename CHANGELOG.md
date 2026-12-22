@@ -8,8 +8,10 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-17
+## [1.0.0] - 2026-12-22
 
+- RecompLauncher: the page shows the name Enhanced Recomp, the keys of both players, help for the timing and
+  audio buffer settings, and a message for exit code 7.
 - Documentation: the comparisons are captured again with this version, the first picture shows most enhancements at
   once, and new sections cover the bugs of the original game fixed here and a measured comparison with xenon2-recomp
   0.3.0 (smoothness, latency, wide beams). The Latency section gives the measured latency.
