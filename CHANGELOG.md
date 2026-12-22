@@ -24,6 +24,7 @@ This project contains no game data. See `README.md` for the legal position.
   vanishing.
 - The holes in the walls that enemies come out of no longer shake when an enemy comes out or leaves.
 - No part of those holes shakes any more, and an enemy coming out of one stays hidden behind the wall, also under the status panel.
+- The back of an enemy in one of those holes no longer shows over the rock beside it (the original game shows it): it seems to come out of the hole.
 - Last guardian: the background and the stars go on scrolling at the top of its scene again, as in the original. Its
   own code scrolls them there on purpose; 0.4.0 had stopped them.
 - The stars move smoothly during the bosses (they stood still and jumped a line or two every few pictures).
