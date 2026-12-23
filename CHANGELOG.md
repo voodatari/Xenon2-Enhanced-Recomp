@@ -8,6 +8,10 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+- The base of the wide beams: a beam just fired grows out of the ship instead of its tip rising alone, and when it
+  leaves the ship while the ship moves sideways no loose piece is left beside it. The comparison with 0.3.0 is
+  captured again.
+
 ## [1.0.1] - 2026-12-23
 
 - **Linux and macOS versions**, not tested yet on a real PC or Mac: an AppImage and a tarball for Linux x86-64 (glibc

@@ -267,8 +267,10 @@ The draw handler `$64A0` blits the two ends of a beam and fills the body between
 the same masks on every line (table `$663A`, five longs per width). The record holds the bottom line (+$24), the length
 (+$28) and the width index (+$42). A beam grows 32 lines per step out of the ship, and from 65 lines on it has a lower
 end and flies at 32 lines per step. The interpolator moves each end as that end moves and fills the body between the
-interpolated ends; the captured body writes are not replayed. In the step where a beam leaves the ship, its lower end
-is taken from the next step, the first one that draws it.
+interpolated ends; the captured body writes are not replayed. A beam just fired is only its upper end (length 0, no
+body writes): its fill is added after its ends, so the body grows with that end. In the step where a beam leaves the
+ship, its lower end is taken from the next step, the first one that draws it, moved back by that step's movement on
+both axes.
 
 ### Stars and their drawn line
 

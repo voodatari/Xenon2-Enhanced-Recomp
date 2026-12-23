@@ -96,6 +96,14 @@ blits with their object, but replays CPU writes that are not stars in place, so 
 interpolate at all. **Fix:** measure the movement of each end and draw the body as one fill between them
 (`measure_beams`, `draw_body`).
 
+Two cases at the ship were still wrong after that fix:
+- **When fired**, the beam's first step is only its upper end, with no body written. That end rose on its own, with
+  a gap down to the ship, for about eight pictures. **Fix:** a player's beam without body writes gets its fill after
+  its ends, so it grows out of the ship.
+- **When the beam leaves the ship**, its lower end is taken from the next step. It was moved back to this step in
+  height but not sideways, so with the ship moving sideways it showed as a loose piece beside the beam. **Fix:** move
+  it back on both axes (`Interpolator::build`).
+
 ### The wall cannons of level 4 slide and jump back
 
 The interpolator moved every blit of an object by the movement of the object's record. Not all the pieces of an object
