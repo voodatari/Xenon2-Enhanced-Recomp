@@ -568,7 +568,7 @@ void Menu::draw_pad(SDL_Renderer* renderer, const SDL_FRect* area) {
 // rounded shape. The game stands still under the menu, so it is made when the menu opens and when an option changes
 // the picture: reading the screen back from the GPU is far too dear to do while nothing moves.
 void Menu::draw_frost(SDL_Renderer* r, const SDL_FRect& panel, float radius) {
-    constexpr int kWidth = 240, kPasses = 3, kRadius = 3;
+    constexpr int kWidth = 240, kPasses = 3, kRadius = 2;
     const int fw = kWidth, fh = std::max(1, int(std::lround(kWidth * panel.h / panel.w)));
     if (!frost || fw != frost_w || fh != frost_h || frost_stale) {
         const SDL_Rect area{int(panel.x), int(panel.y), int(panel.w), int(panel.h)};
