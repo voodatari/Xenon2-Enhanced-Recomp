@@ -63,7 +63,7 @@ using x2::cli::Options;
 constexpr int kW = x2::Video::kFbWidth, kH = x2::Video::kFbHeight;
 constexpr int kFastCpuMult = 8; // 8 x 7.09 MHz: the game's own waits are skipped, so only real work costs host time
 constexpr uint16_t kEnergyFull = 0x27;
-constexpr int kGameCredits = 3, kMaxCredits = 9;
+constexpr int kMaxCredits = 9;
 // The disk's intro program (import/retail.h), loaded at $400 before the game: its stack, and the address it leaves by
 // (the game loader it would run next).
 constexpr uint32_t kIntroSp = 0x64E52, kIntroExit = 0x64194, kIntroWait = 0x1418;
@@ -488,9 +488,8 @@ struct Session {
             p.bottom_shade = set.bottom_shade;
             p.starfield = set.starfield != "off";
             p.starfield_lowres = set.starfield == "lowres";
-            p.extension = set.extend == "edge"     ? x2::modern::SceneryExtension::Repeat
-                          : set.extend == "mirror" ? x2::modern::SceneryExtension::Mirror
-                                                   : x2::modern::SceneryExtension::Off;
+            p.extension =
+                set.extend == "mirror" ? x2::modern::SceneryExtension::Mirror : x2::modern::SceneryExtension::Off;
         } else
             p = opt.present;
         presenter.configure(m, p, m.lines_per_frame(), false);
@@ -549,7 +548,6 @@ struct Session {
         two.set_enabled(set.two_players);
         two.set_collide(set.ships_collide);
         for (const int port : {1, 2}) {
-            input->autofire(port).set_enabled(set.autofire);
             input->autofire(port).set_rate(set.autofire_rate);
         }
         if (in_intro)
@@ -587,8 +585,6 @@ struct Session {
         const x2::BuildInfo& build = *assets.build;
         const uint16_t ships = m.read16(build.var_ships);
         const bool playing = ships != 0;
-        if (playing && last_ships == 0 && window() && set.credits != kGameCredits)
-            m.write16(build.var_credits, uint16_t(set.credits)); // a new game has just set its own three
         last_ships = ships;
         if (window() && set.god_mode && playing && m.read16(build.var_energy) < kEnergyFull)
             m.write16(build.var_energy, kEnergyFull);
@@ -1225,15 +1221,11 @@ int run(Session& s) {
                             changed = true;
                             break;
                         case x2::input::HostCommand::Wide:
-                            s.set.extend = s.set.extend == "off" ? "edge" : s.set.extend == "edge" ? "mirror" : "off";
+                            s.set.extend = s.set.extend == "off" ? "mirror" : "off";
                             changed = true;
                             break;
                         case x2::input::HostCommand::Music:
                             s.set.music = s.set.music == "amiga" ? "auto" : "amiga";
-                            changed = true;
-                            break;
-                        case x2::input::HostCommand::Autofire:
-                            s.set.autofire = !s.set.autofire;
                             changed = true;
                             break;
                         case x2::input::HostCommand::GodMode:

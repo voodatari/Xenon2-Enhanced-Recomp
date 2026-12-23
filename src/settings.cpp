@@ -34,7 +34,7 @@ void for_each_option(S& s, F&& f) {
     f.profile = true;
     f("two_players", s.two_players);
     f("ships_collide", s.ships_collide);
-    f.choice("extend", s.extend, {"off", "edge", "mirror"});
+    f.choice("extend", s.extend, {"off", "mirror"}); // "edge" (up to 1.0.2) reads as the default, mirror
     f.shader("shader", s.shader);
     f("shader_custom", s.shader_custom);
     f("shader_settings", s.shader_settings);
@@ -69,10 +69,8 @@ void for_each_option(S& s, F&& f) {
     f.filter("audio_filter", s.filter);
     f("stereo_separation", s.stereo_separation, 0.0f, 1.0f);
     f("fast_cpu", s.fast_cpu);
-    f("autofire", s.autofire);
     f("autofire_rate", s.autofire_rate, 1, 25);
     f("ship_inertia", s.ship_inertia);
-    f("credits", s.credits, 1, 9);
     f("god_mode", s.god_mode);
     f("infinite_money", s.infinite_money);
     f("start_level", s.start_level, 1, 5);
@@ -222,7 +220,6 @@ void apply_preset(Settings& s, Profile p) {
         preset.fast_cpu = false;
         preset.two_players = false; // the original's turns
         preset.ship_inertia = true;
-        preset.autofire = false;
     }
     copy_profile(preset, s);
 }

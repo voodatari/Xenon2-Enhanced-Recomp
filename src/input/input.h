@@ -9,7 +9,7 @@
 //   keycode through the CIA-A serial port (the game's handler at $0FAC). The game's own keys: P = pause,
 //   ESC = abort to menu, Space = $40 (handled at $797A). Space is therefore never bound.
 // - Gamepads are hot-pluggable. The first one connected drives port 2, the second port 1: d-pad or left stick
-//   for directions, any face button for fire.
+//   for directions, A (and X, Y) for fire, B for turbo fire.
 // - Bindings are loaded from input.cfg in the data folder, written with the
 //   defaults if missing. Format: one `action = Key Name, Key Name` per line (SDL scancode names), # comments.
 // - macOS: the defaults bind no Ctrl key, because Ctrl + arrow keys are system-wide shortcuts there (Spaces,
@@ -53,7 +53,7 @@ enum Action {
     HostInterp,
     HostWide,
     HostMusic, // music source: amiga -> cdtv -> mix (CDTV CD audio)
-    HostAutofire,
+    HostAutofire, // held: port 2's turbo fire on the keyboard (`autofire` in input.cfg, the name it always had)
     HostGodMode,
     HostAddCredit, // assists and cheats (off by default)
     HostButton2,   // the port-2 second fire button (POTGOR bit 14): read by the CDTV release only
@@ -67,13 +67,16 @@ constexpr int kJoystickActionCount = HostPause;
 const char* action_name(int action);
 
 // The gamepad buttons that do something besides steering (the d-pad and the left stick always steer and are not
-// bindings). Stored in input.cfg as pad_fire, pad_button2 and pad_menu, with the names pad_button_name() writes.
+// bindings). Stored in input.cfg as pad_fire, pad_turbo, pad_button2 and pad_menu, with the names pad_button_name()
+// writes. A button in both fire and turbo is turbo.
 struct PadBindings {
-    std::vector<SDL_GamepadButton> fire = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_WEST,
-                                           SDL_GAMEPAD_BUTTON_NORTH};
+    std::vector<SDL_GamepadButton> fire = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH};
+    std::vector<SDL_GamepadButton> turbo = {SDL_GAMEPAD_BUTTON_EAST};
     std::vector<SDL_GamepadButton> button2 = {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER};
     std::vector<SDL_GamepadButton> menu = {SDL_GAMEPAD_BUTTON_START};
-    bool operator==(const PadBindings& o) const { return fire == o.fire && button2 == o.button2 && menu == o.menu; }
+    bool operator==(const PadBindings& o) const {
+        return fire == o.fire && turbo == o.turbo && button2 == o.button2 && menu == o.menu;
+    }
 };
 
 struct Bindings {
@@ -113,7 +116,7 @@ bool parse_bindings(const std::string& text, Bindings& b, std::string& error);
 std::string format_bindings(const Bindings& b);
 
 // input.cfg format version. Files written before the macOS-safe defaults carry no version marker.
-constexpr int kBindingsVersion = 6;
+constexpr int kBindingsVersion = 7;
 // Version marker a file declares, 1 when it has none.
 int bindings_version(const std::string& text);
 
@@ -168,7 +171,6 @@ enum class HostCommand {
     Interp,
     Wide,  // interpolation and scenery extension
     Music, // next music source (amiga, cdtv, mix)
-    Autofire,
     GodMode,
     AddCredit // assists and cheats
 };
@@ -187,33 +189,30 @@ struct JoyState {
 // Measured on the real game (docs/re-notes/ghidra-code-map.md, and the experiment in the commit message):
 // the VBL handler at $20DE latches a fire PRESS as an edge into $A01, and the player's weapon handler reads
 // the held bit $A00 bit 7 but only fires again once its own cooldown expires. Holding fire gives about 5
-// shots per 400 frames; tapping gives about 60, and a pulse every 2-3 frames reaches that ceiling. So
-// autofire pulses the line while fire is physically held.
+// shots per 400 frames; tapping gives about 60, and a pulse every 2-3 frames reaches that ceiling. So the
+// turbo button pulses the line, from its first frame, while it is held; the fire button is passed as it is.
 //
-// Two safeguards keep it out of the menus, which read the same edge latch to make selections: it only
-// engages while a game is in progress (the caller passes that; the runtime reads the game's ship count), and
-// only after fire has been held longer than a tap, so the first press is always delivered unchanged.
+// The menus read the same edge latch to make selections, so outside a game (the caller passes that; the runtime
+// reads the game's ship count) the turbo button is plain fire.
 class AutofirePolicy {
 public:
-    static constexpr int kHoldFrames = 15;  // about 0.3 s at 50 Hz before pulsing starts
     static constexpr int kDefaultRate = 17; // pulses per second: every third frame, the game's own maximum
 
-    void set_enabled(bool v) { enabled_ = v; }
-    bool enabled() const { return enabled_; }
     void set_rate(int pulses_per_second);
     int rate() const { return rate_; }
     int period_frames() const; // frames between pulses
-    // True while a game is running; outside one, autofire never engages.
+    // True while a game is running; outside one, the turbo button is plain fire.
     void set_in_game(bool v) { in_game_ = v; }
-    // Once per emulated frame, with the physically held state. Returns what the machine should see.
-    bool fire(bool held);
+    // Once per emulated frame, with the held state of the fire and the turbo buttons. Returns what the machine
+    // should see.
+    bool fire(bool held, bool turbo);
     // True when the last fire() call was pulsing rather than passing the input through.
     bool engaged() const { return engaged_; }
 
 private:
-    bool enabled_ = false, in_game_ = false, engaged_ = false;
+    bool in_game_ = false, engaged_ = false;
     int rate_ = kDefaultRate;
-    int held_frames_ = 0;
+    int turbo_frames_ = 0;
 };
 
 // The modes the window title advertises, so a screen recording shows which were on. Composed in one place
@@ -221,18 +220,17 @@ private:
 // (protect music fades over 20 ms, and the title must not flicker during it).
 struct WindowModes {
     bool keyboard_grabbed = false;
-    bool autofire = false;
     bool protect_music = false;
     bool god_mode = false;   // a cheat in its own right
     bool cheat_used = false; // some other cheat was used this session
 };
-// " [keyboard grabbed] [autofire] ..." -- empty when every mode is off. god_mode implies a cheat was used, so
+// " [keyboard grabbed] [protect music] ..." -- empty when every mode is off. god_mode implies a cheat was used, so
 // only the more specific label is shown.
 std::string window_mode_suffix(const WindowModes& m);
 
 // What the host input amounts to for one emulated frame, independent of the machine it is delivered to.
 struct FrameInput {
-    JoyState p2, p1; // Amiga port 2 (the primary joystick) and port 1, with taps and autofire applied
+    JoyState p2, p1; // Amiga port 2 (the primary joystick) and port 1, with taps and turbo applied
     bool button2 = false;
     std::vector<std::pair<uint8_t, bool>> keys; // Amiga raw key codes (code, released), in order
 };
@@ -282,6 +280,7 @@ private:
     Bindings bindings_;
     std::vector<SDL_Scancode> held_;
     std::array<bool, kJoystickActionCount> latched_{}; // tapped since the last apply()
+    std::array<bool, 2> turbo_latched_{};              // the turbo key or button of port 2 and port 1, likewise
     std::deque<std::pair<uint8_t, bool>> keys_;        // Amiga raw code, released
     std::vector<SDL_Gamepad*> pads_;
     std::array<AutofirePolicy, 2> autofire_; // [0] = port 2, [1] = port 1

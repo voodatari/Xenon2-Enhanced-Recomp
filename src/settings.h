@@ -41,7 +41,7 @@ struct Settings {
     bool two_players = true;   // two ships at once
     bool ships_collide = true; // and they are solid to each other
     // Picture
-    std::string extend = "mirror"; // off, edge or mirror: scenery in a 16:9 canvas
+    std::string extend = "mirror"; // off or mirror: scenery in a 16:9 canvas
     ShaderEffect shader = ShaderEffect::Fakelottes;
     bool shader_custom = false;
     std::string shader_settings;
@@ -73,10 +73,8 @@ struct Settings {
     float stereo_separation = 1.0f;
     // Game
     bool fast_cpu = true;
-    bool autofire = true;
     int autofire_rate = 15;
     bool ship_inertia = false;
-    int credits = 3;
     bool god_mode = false;       // cheat
     bool infinite_money = false; // cheat: both players' money is always full
     int start_level = 1;         // cheat: the level a new game starts in, 1..5

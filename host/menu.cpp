@@ -203,7 +203,8 @@ void Menu::refresh() {
                     s.resolution = list[size_t(wrap(i + d, int(list.size())))];
                 });
             }
-            select("extend", s.extend, {"off", "edge", "mirror"});
+            add("extend", tr(s.extend == "off" ? "off" : "on"),
+                [this](int) { s.extend = s.extend == "off" ? "mirror" : "off"; });
             add("shader", tr(shader_name(s.shader)),
                 [this](int d) { s.shader = ShaderEffect(wrap(int(s.shader) + d, int(ShaderEffect::kCount))); });
             if (s.shader != ShaderEffect::Off && !shader_parameters(s.shader).empty()) {
@@ -273,13 +274,11 @@ void Menu::refresh() {
         case 4:
             section("section_gameplay");
             toggle("cpu", s.fast_cpu);
-            toggle("auto", s.autofire);
             number("rate", s.autofire_rate, 1, 25);
             toggle("two_ships", s.two_players);
             toggle("ships_collide", s.ships_collide);
             section("section_assists");
             toggle("ship_inertia", s.ship_inertia);
-            number("credits", s.credits, 1, 9);
             toggle("god", s.god_mode);
             toggle("infinite_money", s.infinite_money);
             number("start_level", s.start_level, 1, 5);
@@ -297,6 +296,13 @@ void Menu::refresh() {
                             message = tr("press");
                         });
                 }
+                if (!player) { // turbo fire, held (the key of `autofire` in input.cfg)
+                    const auto& k = keys.keys[size_t(input::HostAutofire)];
+                    add("keyturbo", k.empty() ? "-" : SDL_GetScancodeName(k[0]), [this](int) {
+                        bind = input::HostAutofire;
+                        message = tr("press");
+                    });
+                }
             }
             section("section_pad");
             add("padfire",
@@ -305,6 +311,14 @@ void Menu::refresh() {
                                            : input::pad_button_name(keys.pad.fire.front()),
                 [this](int) {
                     bind = 20;
+                    message = tr("presspad");
+                });
+            add("padturbo",
+                keys.pad.turbo.empty()      ? "-"
+                : keys.pad.turbo.size() > 1 ? tr("pad.many")
+                                            : input::pad_button_name(keys.pad.turbo.front()),
+                [this](int) {
+                    bind = 21;
                     message = tr("presspad");
                 });
             add("defaults", "", [this](int) {
@@ -366,7 +380,7 @@ void Menu::handle(const SDL_Event& e) {
             return;
         }
         input::Bindings next = keys;
-        if (bind == 20 && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if ((bind == 20 || bind == 21) && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
             const auto b = SDL_GamepadButton(e.gbutton.button);
             const auto& list = input::bindable_pad_buttons();
             if (std::find(list.begin(), list.end(), b) == list.end() ||
@@ -375,7 +389,11 @@ void Menu::handle(const SDL_Event& e) {
                 dirty = true;
                 return;
             }
-            next.pad.fire = {b};
+            // A button is fire or turbo, not both.
+            auto& to = bind == 20 ? next.pad.fire : next.pad.turbo;
+            auto& other = bind == 20 ? next.pad.turbo : next.pad.fire;
+            to = {b};
+            other.erase(std::remove(other.begin(), other.end(), b), other.end());
         } else if (bind < 20 && k && !e.key.repeat) {
             if (input::find_binding_conflict(keys, bind, SDL_Scancode(k)) >= 0) {
                 message = tr("conflict");
@@ -533,9 +551,10 @@ void Menu::draw_pad(SDL_Renderer* renderer, const SDL_FRect* area) {
             SDL_GAMEPAD_BUTTON_WEST,          SDL_GAMEPAD_BUTTON_LEFT_STICK,     SDL_GAMEPAD_BUTTON_RIGHT_STICK};
         for (int i = 0; i < XB_DPAD; ++i) {
             auto assigned = [&](const auto& b) { return std::find(b.begin(), b.end(), buttons[i]) != b.end(); };
-            const char* action = assigned(keys.pad.menu)   ? word("menu")
-                                 : assigned(keys.pad.fire) ? word("key4")
-                                                           : nullptr;
+            const char* action = assigned(keys.pad.menu)    ? word("menu")
+                                 : assigned(keys.pad.turbo) ? word("keyturbo")
+                                 : assigned(keys.pad.fire)  ? word("key4")
+                                                            : nullptr;
             if (!action)
                 continue;
             if (i == XB_START || i == XB_BACK)

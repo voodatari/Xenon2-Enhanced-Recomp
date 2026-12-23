@@ -85,13 +85,17 @@ int gamepad_button_action(const PadBindings& pad, SDL_GamepadButton b) {
         case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:
             return 3;
         default:
-            return std::find(pad.fire.begin(), pad.fire.end(), b) != pad.fire.end() ? 4 : -1;
+            return std::find(pad.fire.begin(), pad.fire.end(), b) != pad.fire.end() &&
+                           std::find(pad.turbo.begin(), pad.turbo.end(), b) == pad.turbo.end()
+                       ? 4
+                       : -1;
     }
 }
 
-bool pad_any_held(SDL_Gamepad* p, const std::vector<SDL_GamepadButton>& buttons) {
+bool pad_any_held(SDL_Gamepad* p, const std::vector<SDL_GamepadButton>& buttons,
+                  const std::vector<SDL_GamepadButton>& except = {}) {
     for (SDL_GamepadButton b : buttons)
-        if (SDL_GetGamepadButton(p, b))
+        if (SDL_GetGamepadButton(p, b) && std::find(except.begin(), except.end(), b) == except.end())
             return true;
     return false;
 }
@@ -167,7 +171,8 @@ void host_defaults(Bindings& b) {
     // Assists and cheats. Keys away from both play clusters (arrows/Z/X and WASD/Shift), present on every
     // keyboard, unbound by the game, and with no system meaning unmodified. Insert is fn+Return on a Mac
     // laptop, so macOS gets Cmd combinations too (host_command_for_gui).
-    b.keys[HostAutofire] = {SDL_SCANCODE_TAB};
+    // Turbo fire, held: X, beside Z (fire), as B beside A on a gamepad.
+    b.keys[HostAutofire] = {SDL_SCANCODE_X};
     b.keys[HostGodMode] = {SDL_SCANCODE_BACKSPACE};
     b.keys[HostAddCredit] = {SDL_SCANCODE_INSERT};
     // The CDTV joypad's second button (B). Nothing in the disk builds reads it; the CDTV release polls it in its menus.
@@ -186,12 +191,12 @@ Bindings default_bindings() {
     // No Ctrl: Ctrl + the arrow keys are system-wide shortcuts on macOS (Ctrl+Left/Right switch Spaces,
     // Ctrl+Up opens Mission Control, Ctrl+Down App Expose), so holding fire and steering moved the window
     // and changed the focus instead of shooting. Option is free, and Z/X are the usual two-key arcade pair.
-    b.keys[P2Fire] = {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_LALT, SDL_SCANCODE_RALT};
+    b.keys[P2Fire] = {SDL_SCANCODE_Z, SDL_SCANCODE_LALT, SDL_SCANCODE_RALT};
 #else
     // Z and X first: Windows' "show location of pointer when I press the CTRL key" accessibility setting draws
     // a ring around the pointer on every Ctrl press, which is constant while firing, and Ctrl is the kind of
     // key a desktop is apt to claim. Ctrl stays bound, because that is what the Amiga used.
-    b.keys[P2Fire] = {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL};
+    b.keys[P2Fire] = {SDL_SCANCODE_Z, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL};
 #endif
     b.keys[P1Up] = {SDL_SCANCODE_W};
     b.keys[P1Down] = {SDL_SCANCODE_S};
@@ -204,9 +209,18 @@ Bindings default_bindings() {
 
 std::vector<Bindings> historical_default_sets() {
     std::vector<Bindings> sets;
-    sets.push_back(default_bindings()); // version 6: the current table
+    sets.push_back(default_bindings()); // version 7: the current table
 
-    Bindings v5 = sets.front(); // version 5: there was no menu action
+    Bindings v6 = sets.front(); // version 6: X was fire too, and Tab switched autofire on and off
+    v6.keys[HostAutofire] = {SDL_SCANCODE_TAB};
+#ifdef __APPLE__
+    v6.keys[P2Fire] = {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_LALT, SDL_SCANCODE_RALT};
+#else
+    v6.keys[P2Fire] = {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL};
+#endif
+    sets.push_back(v6);
+
+    Bindings v5 = v6; // version 5: there was no menu action
     v5.keys[HostMenu].clear();
     sets.push_back(v5);
 
@@ -253,8 +267,6 @@ HostCommand host_command_for_gui(SDL_Scancode sc) {
             return HostCommand::Wide; // End
         case SDL_SCANCODE_K:
             return HostCommand::Music; // Page Up
-        case SDL_SCANCODE_T:
-            return HostCommand::Autofire; // Tab
         case SDL_SCANCODE_I:
             return HostCommand::GodMode; // Backspace
         case SDL_SCANCODE_0:
@@ -281,6 +293,7 @@ bool parse_bindings(const std::string& text, Bindings& b, std::string& error) {
             if (name == kActionNames[a])
                 action = a;
         std::vector<SDL_GamepadButton>* pad_list = name == "pad_fire"      ? &b.pad.fire
+                                                   : name == "pad_turbo"   ? &b.pad.turbo
                                                    : name == "pad_button2" ? &b.pad.button2
                                                    : name == "pad_menu"    ? &b.pad.menu
                                                                            : nullptr;
@@ -360,6 +373,7 @@ std::string format_bindings(const Bindings& b) {
         s += "\n";
     };
     pad_line("pad_fire", b.pad.fire);
+    pad_line("pad_turbo", b.pad.turbo);
     pad_line("pad_button2", b.pad.button2);
     pad_line("pad_menu", b.pad.menu);
     return s;
@@ -697,8 +711,6 @@ std::string window_mode_suffix(const WindowModes& m) {
     std::string s;
     if (m.keyboard_grabbed)
         s += " [keyboard grabbed]";
-    if (m.autofire)
-        s += " [autofire]";
     if (m.protect_music)
         s += " [protect music]";
     if (m.god_mode)
@@ -718,21 +730,17 @@ int AutofirePolicy::period_frames() const {
     return p < 2 ? 2 : p;
 }
 
-bool AutofirePolicy::fire(bool held) {
-    if (!held) {
-        held_frames_ = 0;
+bool AutofirePolicy::fire(bool held, bool turbo) {
+    if (!turbo) {
+        turbo_frames_ = 0;
         engaged_ = false;
-        return false;
+        return held;
     }
-    const int n = held_frames_++;
-    // A tap, or anything outside a running game, is delivered exactly as it came in, so the menus and the
-    // shop -- which read the same press as a selection -- behave as they always did.
-    if (!enabled_ || !in_game_ || n < kHoldFrames) {
-        engaged_ = false;
-        return true;
-    }
-    engaged_ = true;
-    return (n - kHoldFrames) % period_frames() == 0;
+    // Outside a running game the turbo button is plain fire, so the menus and the shop -- which read the same
+    // press as a selection -- behave as they always did.
+    const int n = turbo_frames_++;
+    engaged_ = in_game_;
+    return held || !in_game_ || n % period_frames() == 0;
 }
 
 InputManager::~InputManager() {
@@ -789,8 +797,10 @@ void InputManager::forget_held(const char* why, bool drop_taps) {
     if (debug_ && (!held_.empty() || released))
         std::printf("[input] %u %s: dropped %zu held, released %d amiga\n", ticks_ms(), why, held_.size(), released);
     held_.clear();
-    if (drop_taps)
+    if (drop_taps) {
         latched_.fill(false);
+        turbo_latched_.fill(false);
+    }
 }
 
 void InputManager::log_grab(bool on, const char* why) {
@@ -824,6 +834,9 @@ HostCommand InputManager::handle_event(const SDL_Event& e) {
                     std::printf("[input] %u pad button %s -> menu\n", ticks_ms(), pad_button_name(pressed));
                 return HostCommand::Menu;
             }
+            if (base >= 0 &&
+                std::find(bindings_.pad.turbo.begin(), bindings_.pad.turbo.end(), pressed) != bindings_.pad.turbo.end())
+                turbo_latched_[base == P2Up ? 0 : 1] = true;
             int off = gamepad_button_action(bindings_.pad, pressed);
             if (base >= 0 && off >= 0) {
                 latched_[size_t(base + off)] = true;
@@ -896,7 +909,9 @@ HostCommand InputManager::handle_event(const SDL_Event& e) {
                     log(action_name(a));
                     return HostCommand::None;
                 }
-                if (!down) {
+                if (a == HostAutofire || !down) { // the turbo key is held, like fire
+                    if (a == HostAutofire && down)
+                        turbo_latched_[0] = true;
                     log(action_name(a));
                     return HostCommand::None;
                 }
@@ -922,8 +937,6 @@ HostCommand InputManager::handle_event(const SDL_Event& e) {
                         return HostCommand::Wide;
                     case HostMusic:
                         return HostCommand::Music;
-                    case HostAutofire:
-                        return HostCommand::Autofire;
                     case HostGodMode:
                         return HostCommand::GodMode;
                     case HostAddCredit:
@@ -980,7 +993,7 @@ JoyState InputManager::port(int amiga_port, bool include_taps) const {
         j.down |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || s == 1 || s == 2 || s == 3;
         j.left |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || s == 3 || s == 4 || s == 5;
         j.right |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || s == 7 || s == 0 || s == 1;
-        j.fire |= pad_any_held(p, bindings_.pad.fire);
+        j.fire |= pad_any_held(p, bindings_.pad.fire, bindings_.pad.turbo);
     }
     if (include_taps) {
         bool* f[5] = {&j.up, &j.down, &j.left, &j.right, &j.fire};
@@ -993,9 +1006,13 @@ JoyState InputManager::port(int amiga_port, bool include_taps) const {
 FrameInput InputManager::collect(uint32_t frame) {
     // A tap that began and ended between two frames is only in the latch; hold it for this one frame.
     JoyState p2 = port(2, true), p1 = port(1, true);
-    // Autofire last, so it pulses the fire the player actually asked for, latch included.
-    p2.fire = autofire_[0].fire(p2.fire);
-    p1.fire = autofire_[1].fire(p1.fire);
+    // The turbo key or button, held or tapped since the last frame.
+    const bool turbo2 = action_held(HostAutofire) || turbo_latched_[0] ||
+                        (!pads_.empty() && pad_any_held(pads_[0], bindings_.pad.turbo));
+    const bool turbo1 = turbo_latched_[1] || (pads_.size() > 1 && pad_any_held(pads_[1], bindings_.pad.turbo));
+    turbo_latched_.fill(false);
+    p2.fire = autofire_[0].fire(p2.fire, turbo2);
+    p1.fire = autofire_[1].fire(p1.fire, turbo1);
     auto bits = [](const JoyState& j) {
         return uint8_t(unsigned(j.up) | unsigned(j.down) << 1 | unsigned(j.left) << 2 | unsigned(j.right) << 3 |
                        unsigned(j.fire) << 4);
@@ -1016,7 +1033,7 @@ FrameInput InputManager::collect(uint32_t frame) {
                 tapped += std::string(tapped.empty() ? "" : ",") + action_name(a);
         std::printf("[input] %u frame %u p2=%s p1=%s keys=%zu%s%s%s\n", ticks_ms(), frame, text(bits(p2)).c_str(),
                     text(bits(p1)).c_str(), keys_.size(), tapped.empty() ? "" : " tap=", tapped.c_str(),
-                    autofire_[0].engaged() || autofire_[1].engaged() ? " autofire" : "");
+                    autofire_[0].engaged() || autofire_[1].engaged() ? " turbo" : "");
     }
     for (int b = 0; b < 4; ++b) {
         if ((last_joy_ >> b & 1) && !(now >> b & 1))
