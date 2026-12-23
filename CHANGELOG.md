@@ -8,9 +8,13 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-23
+
 - The base of the wide beams: a beam just fired grows out of the ship instead of its tip rising alone, and when it
   leaves the ship while the ship moves sideways no loose piece is left beside it. The comparison with 0.3.0 is
   captured again.
+- The frosted glass menu blurs the game behind it a little less.
+- The title and menu music is credited to its author, Giulius (made with Suno). Linux and macOS are still not tested.
 
 ## [1.0.1] - 2026-12-23
 
