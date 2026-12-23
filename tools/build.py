@@ -201,6 +201,9 @@ def assemble(out):
     tree(ROOT / 'tools/recomp/seeds', compiler / 'tools/recomp/seeds')
     tree(DEPS / 'python', compiler / 'python')
     tree(DEPS / 'zig', compiler / 'zig', ZIG_UNUSED)
+    if HOST == 'macos':
+        # Zig's Mac linker reads the SDK version from here even for the module, which uses no libc.
+        tree(DEPS / 'zig/lib/libc/darwin', compiler / 'zig/lib/libc/darwin')
 
 
 def main():
