@@ -14,13 +14,17 @@ on:
         description: "Release tag to upload to (empty: artifact only)"
         required: false
         default: ""
+      runner:
+        description: "GitHub's Mac to build on (Apple silicon), when macos-latest has none free"
+        required: false
+        default: "macos-latest"
 
 permissions:
   contents: read
 
 jobs:
   mac:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     outputs:
       tag: ${{ steps.ver.outputs.tag }}
     steps:
