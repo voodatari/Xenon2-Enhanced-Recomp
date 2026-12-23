@@ -140,6 +140,12 @@ bool VulkanEffects::init(SDL_Renderer* r, std::string& err) {
 #else
     SDL_Log("Vulkan / %s / 8 SPIR-V shaders", SDL_GetGPUDeviceDriver(gpu_));
 #endif
+    // The GPU and its driver, for the logs (an old driver is a usual cause of trouble).
+    const SDL_PropertiesID gp = SDL_GetGPUDeviceProperties(gpu_);
+    auto prop = [gp](const char* name) { return SDL_GetStringProperty(gp, name, "?"); };
+    SDL_Log("GPU: %s; driver %s %s (%s)", prop(SDL_PROP_GPU_DEVICE_NAME_STRING),
+            prop(SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING), prop(SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING),
+            prop(SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING));
     return true;
 }
 

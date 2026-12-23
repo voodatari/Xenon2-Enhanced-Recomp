@@ -93,6 +93,8 @@ void copy_profile(const Settings& from, Settings& to);
 bool read_settings(const std::string& path, Settings& s, std::string& error);
 // `profile_only` writes only the options a profile holds (custom.json).
 bool write_settings(const std::string& path, const Settings& s, bool profile_only, std::string& error);
+// The options that differ, as they are written in options.json ("key": value, ...), "" if none (for the session log).
+std::string settings_changes(const Settings& before, const Settings& after);
 // Writes a temporary file and renames it over `path`.
 bool atomic_file(const std::string& path, const std::string& bytes, std::string& error);
 

@@ -6,6 +6,7 @@
 #include "audio/sdl_audio.h"
 #include "audio/wav_writer.h"
 #include "boot.h"
+#include "crash_log.h"
 #include "cdtv/cdtv_music.h"
 #include "import/cdtv_game.h"
 #include "cli.h"
@@ -582,6 +583,8 @@ struct Session {
 
     // Puts the options in force; `before` is what was in force until now.
     void apply(const x2::Settings& before) {
+        if (const std::string changed = x2::settings_changes(before, set); !changed.empty())
+            std::printf("options: %s\n", changed.c_str());
         display->set_resolution(set.resolution);
         if (display->fullscreen() != set.fullscreen)
             display->toggle_fullscreen();
@@ -1033,6 +1036,10 @@ int run(Session& s) {
                 if (e.frame + 2 == f)
                     m.key_event(e.code, true);
             }
+        if (const char* at = std::getenv("X2_CRASH_AT"); at && f == unsigned(std::atoi(at))) {
+            std::printf("test: a crash at frame %u\n", f); // test only: crash.log
+            *static_cast<volatile int*>(nullptr) = 0;
+        }
         if (const char* ty = std::getenv("X2_TYPE"); ty && window) {
             // Test only: "frame:keys" pressed and released on the host's keyboard at that frame. Letters, digits and
             // '.' are themselves, '<' is Backspace, '>' is Enter, 'p' is P.
@@ -1645,20 +1652,9 @@ int main(int argc, char** argv) {
     if (window && !data.empty()) {
         std::error_code ec;
         fs::create_directories(data, ec);
-#ifdef _WIN32
-        // Explorer supplies no standard streams; inherited pipes (the launcher, tests) are kept.
-        if (_fileno(stderr) < 0 || _fileno(stdout) < 0) {
-            fs::create_directories(data + "logs", ec);
-            for (const char* name : {"errors", "session"}) {
-                const std::string path = data + "logs/" + name;
-                fs::rename(path + ".log", path + ".previous.log", ec);
-            }
-            if (_fileno(stderr) < 0)
-                std::freopen((data + "logs/errors.log").c_str(), "w", stderr);
-            if (_fileno(stdout) < 0)
-                std::freopen((data + "logs/session.log").c_str(), "w", stdout);
-        }
-#endif
+        // The logs in the data folder (crash_log.h), also when a launcher or a terminal reads the output.
+        if (!opt.prepare)
+            x2::crashlog::start(data + "logs/", X2_RELEASE);
         std::string why;
         if (fs::exists(data + "options.json") && !x2::read_settings(data + "options.json", set, why))
             std::fprintf(stderr, "options.json: %s; using the defaults\n", why.c_str());

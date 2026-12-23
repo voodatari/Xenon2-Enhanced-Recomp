@@ -3,6 +3,7 @@
 
 #include "json.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <iterator>
 #include <type_traits>
+#include <vector>
 
 namespace x2 {
 namespace {
@@ -184,6 +186,27 @@ std::string to_json(const Settings& s, bool profile_only) {
 }
 
 } // namespace
+
+std::string settings_changes(const Settings& before, const Settings& after) {
+    auto lines = [](const std::string& json) {
+        std::vector<std::string> out;
+        size_t at = 0;
+        for (size_t end; (end = json.find('\n', at)) != std::string::npos; at = end + 1)
+            if (const size_t key = json.find('"', at); key < end)
+                out.push_back(json.substr(key, end - key));
+        return out;
+    };
+    const auto was = lines(to_json(before, false)), now = lines(to_json(after, false));
+    std::string changed;
+    for (const std::string& line : now)
+        if (std::find(was.begin(), was.end(), line) == was.end()) {
+            std::string item = line;
+            while (!item.empty() && (item.back() == ',' || item.back() == ' ' || item.back() == '\r'))
+                item.pop_back();
+            changed += (changed.empty() ? "" : ", ") + item;
+        }
+    return changed;
+}
 
 const char* shader_name(ShaderEffect e) {
     return e < ShaderEffect::kCount ? kShaderNames[int(e)] : "?";
