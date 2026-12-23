@@ -132,18 +132,17 @@
         "shader": "fakelottes",
         "music": "auto",
         "level_music": "levels",
+        "menu_music": "on",
         "music_volume": "100",
         "sfx_volume": "100",
         "protect_music": "on",
         "sound_voices16": "on",
         "positional_sound": "on",
         "reverb": "on",
-        "autofire": "on",
         "ship_inertia": "off",
         "autofire_rate": "15",
         "god_mode": "off",
         "infinite_money": "off",
-        "credits": "3",
         "extend": "mirror",
         "pan_percent": "70",
         "reverb_level": "100",
@@ -328,6 +327,32 @@
       "help": "With the MP3 soundtrack. Its own from level 2: from level two on, each level plays its own MP3 (04-Level2.mp3 to 07-Level5.mp3 in the music folder) where there is one. Megablast all through: every level plays Megablast."
     },
     {
+      "id": "menu_music",
+      "label": "Music in the menu",
+      "group": "General",
+      "defaults": {
+        "menu_music": "on"
+      },
+      "when": {
+        "music": "auto"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "menu_music": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "menu_music": "off"
+          }
+        }
+      ],
+      "help": "On: the MP3 music goes on while the in-game menu is open (the game waits). Off: everything stops. The Amiga music always stops, as it comes from the game."
+    },
+    {
       "id": "fullscreen",
       "label": "Fullscreen",
       "group": "General",
@@ -394,7 +419,7 @@
       "defaults": {
         "extend": "mirror"
       },
-      "help": "Extend the level scenery and the menu starfield to 16:9.",
+      "help": "Extend the level scenery and the menu starfield to 16:9, with the edges mirrored.",
       "choices": [
         {
           "label": "Off",
@@ -403,13 +428,7 @@
           }
         },
         {
-          "label": "Repeat edges",
-          "set": {
-            "extend": "edge"
-          }
-        },
-        {
-          "label": "Mirror edges",
+          "label": "Mirrored edges",
           "set": {
             "extend": "mirror"
           }
@@ -966,28 +985,6 @@
       ]
     },
     {
-      "id": "autofire",
-      "label": "Autofire",
-      "group": "Gameplay",
-      "defaults": {
-        "autofire": "on"
-      },
-      "choices": [
-        {
-          "label": "On",
-          "set": {
-            "autofire": "on"
-          }
-        },
-        {
-          "label": "Off",
-          "set": {
-            "autofire": "off"
-          }
-        }
-      ]
-    },
-    {
       "id": "ship_inertia",
       "label": "Ship inertia",
       "group": "Gameplay",
@@ -1081,14 +1078,12 @@
     },
     {
       "id": "autofire_rate",
-      "label": "Autofire rate",
+      "label": "Turbo fire rate (B button)",
       "group": "Gameplay",
       "defaults": {
         "autofire_rate": "15"
       },
-      "when": {
-        "autofire": "on"
-      },
+      "help": "Shots per second of the turbo fire: B on a gamepad, X on the keyboard. A always fires normally.",
       "slider": {
         "key": "autofire_rate",
         "min": 1,
@@ -1127,6 +1122,10 @@
             "label": "Player 1 fire"
           },
           {
+            "key": "autofire",
+            "label": "Player 1 turbo fire"
+          },
+          {
             "key": "p1_up",
             "label": "Player 2 up"
           },
@@ -1153,7 +1152,8 @@
         "p2_down": "Down",
         "p2_left": "Left",
         "p2_right": "Right",
-        "p2_fire": "Z, X, Left Ctrl, Right Ctrl",
+        "p2_fire": "Z, Left Ctrl, Right Ctrl",
+        "autofire": "X",
         "p1_up": "W",
         "p1_down": "S",
         "p1_left": "A",
