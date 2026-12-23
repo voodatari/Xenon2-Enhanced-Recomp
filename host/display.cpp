@@ -42,6 +42,7 @@ SdlDisplay::~SdlDisplay() {
 #endif
     busy_release();
     SDL_DestroyTexture(picture_);
+    SDL_DestroyTexture(readable_tex_);
     shader_.release();
     if (renderer_)
         SDL_DestroyRenderer(renderer_);
@@ -81,7 +82,20 @@ bool SdlDisplay::open(const std::string& title, int width, int height, bool full
 
 void SdlDisplay::toggle_fullscreen() {
     fullscreen_ = !fullscreen_;
+    before_mode_change();
     SDL_SetWindowFullscreen(window_, fullscreen_);
+    after_mode_change();
+}
+
+void SdlDisplay::before_mode_change() {
+    if (auto* gpu = renderer_ ? SDL_GetGPURendererDevice(renderer_) : nullptr)
+        SDL_WaitForGPUIdle(gpu);
+}
+
+void SdlDisplay::after_mode_change() {
+    SDL_SyncWindow(window_);
+    vblank_checked_ = 0;
+    vblank_after_ = SDL_GetTicksNS() + 500'000'000;
 }
 
 std::vector<std::string> SdlDisplay::resolutions() const {
@@ -113,9 +127,19 @@ void SdlDisplay::set_resolution(const std::string& resolution) {
     const bool chosen =
         std::sscanf(resolution.c_str(), "%dx%d", &w, &h) == 2 && w > 0 && h > 0 &&
         SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(window_), w, h, 60.0f, false, &best);
+    std::printf("display: full screen mode %s\n",
+                chosen ? (std::to_string(best.w) + "x" + std::to_string(best.h)).c_str() : "of the desktop");
+    // Straight from one full screen mode to a larger one hung on Windows: the window leaves full screen, the mode is
+    // changed, and then it comes back, each step finished before the next.
+    before_mode_change();
+    if (fullscreen_) {
+        SDL_SetWindowFullscreen(window_, false);
+        SDL_SyncWindow(window_);
+    }
     SDL_SetWindowFullscreenMode(window_, chosen ? &best : nullptr); // none: the desktop's own mode
     if (fullscreen_)
         SDL_SetWindowFullscreen(window_, true);
+    after_mode_change();
 }
 
 void SdlDisplay::resize_for_picture() {
@@ -159,6 +183,8 @@ long kmt(const char* name, T* arg) {
 
 bool SdlDisplay::wait_vblank() {
     const uint64_t now = SDL_GetTicksNS();
+    if (now < vblank_after_)
+        return false;
     if (!vblank_checked_ || now - vblank_checked_ > 1'000'000'000) { // the window can move to another display
         vblank_checked_ = now;
         if (vblank_adapter_) {
@@ -210,6 +236,8 @@ bool SdlDisplay::wait_vblank() {
         vblank_ = new MacVblank;
     auto* v = static_cast<MacVblank*>(vblank_);
     const uint64_t now = SDL_GetTicksNS();
+    if (now < vblank_after_)
+        return false;
     if (!vblank_checked_ || now - vblank_checked_ > 1'000'000'000) { // the window can move to another display
         vblank_checked_ = now;
         int x = 0, y = 0, w = 0, h = 0;
@@ -274,6 +302,8 @@ bool SdlDisplay::wait_vblank() {
     if (!vblank_)
         vblank_ = new LinuxVblank;
     auto* v = static_cast<LinuxVblank*>(vblank_);
+    if (SDL_GetTicksNS() < vblank_after_)
+        return false;
     if (v->fd >= 0) {
         if (drm_wait(v->fd, v->type))
             return true;
@@ -366,8 +396,17 @@ void SdlDisplay::redraw(const View& v) {
     busy_check();
     const auto* shot = SDL_getenv("X2_SHOT");
     SDL_Texture* capture = nullptr;
-    if (shot) {
-        capture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, ow, oh);
+    if (shot || readable_) {
+        if (!readable_tex_ || readable_w_ != ow || readable_h_ != oh) {
+            SDL_DestroyTexture(readable_tex_);
+            readable_tex_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, ow, oh);
+            readable_w_ = ow, readable_h_ = oh;
+            if (readable_tex_) {
+                SDL_SetTextureBlendMode(readable_tex_, SDL_BLENDMODE_NONE);
+                SDL_SetTextureScaleMode(readable_tex_, SDL_SCALEMODE_LINEAR);
+            }
+        }
+        capture = readable_tex_;
         if (capture)
             SDL_SetRenderTarget(renderer_, capture);
     }
@@ -381,13 +420,13 @@ void SdlDisplay::redraw(const View& v) {
     if (overlay_)
         overlay_(renderer_, ow, oh);
     if (capture) {
-        if (auto* surface = SDL_RenderReadPixels(renderer_, nullptr)) {
-            SDL_SaveBMP(surface, shot);
-            SDL_DestroySurface(surface);
-        }
+        if (shot)
+            if (auto* surface = SDL_RenderReadPixels(renderer_, nullptr)) {
+                SDL_SaveBMP(surface, shot);
+                SDL_DestroySurface(surface);
+            }
         SDL_SetRenderTarget(renderer_, nullptr);
         SDL_RenderTexture(renderer_, capture, nullptr, nullptr);
-        SDL_DestroyTexture(capture);
     }
     SDL_RenderPresent(renderer_);
     busy_work();
@@ -397,6 +436,15 @@ namespace {
 constexpr int kBusySide = 2048; // each copy moves 2 x 16 MB
 constexpr int kBusyMost = 20;   // copies after a picture: enough to keep an NVIDIA GPU near 1 GHz instead of 250 MHz
 } // namespace
+
+void SdlDisplay::set_readable(bool on) {
+    readable_ = on;
+    if (!on) {
+        SDL_DestroyTexture(readable_tex_);
+        readable_tex_ = nullptr;
+        readable_w_ = readable_h_ = 0;
+    }
+}
 
 void SdlDisplay::set_gpu_busy(bool on) {
     busy_ = on;

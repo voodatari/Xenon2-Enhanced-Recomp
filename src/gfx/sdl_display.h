@@ -30,6 +30,10 @@ public:
     // `redraw()` are as they were.
     using OverlayFn = std::function<void(SDL_Renderer*, int out_w, int out_h)>;
     void set_overlay(OverlayFn fn) { overlay_ = std::move(fn); }
+    // While on, each picture is drawn into a texture the size of the output and then shown, so the overlay can read
+    // back what is behind it (the menu's frosted glass). The renderer's own buffer cannot be read safely: it takes the
+    // window's new size only at a later present, and a read outside it crashed SDL (a change to a larger resolution).
+    void set_readable(bool on);
     // The renderer, for the overlay's own use (event coordinates).
     SDL_Renderer* renderer() const { return renderer_; }
     void toggle_fullscreen();
@@ -78,10 +82,18 @@ private:
     std::string shader_error_;
     int pic_w_ = 0, pic_h_ = 0; // the picture last uploaded, in Amiga pixels
     OverlayFn overlay_;
+    bool readable_ = false;
+    SDL_Texture* readable_tex_ = nullptr;
+    int readable_w_ = 0, readable_h_ = 0;
     int w_ = 0, h_ = 0;
     bool fullscreen_ = false, vsync_ = false;
     unsigned vblank_adapter_ = 0, vblank_source_ = 0;
     uint64_t vblank_checked_ = 0; // when the display under the window was last looked up
+    uint64_t vblank_after_ = 0;   // no wait for a vertical blank before this time: the display has just changed mode
+    // Before and after the display changes mode: the GPU is let finish its work first, and the vertical blank is looked
+    // up again once the new mode has settled.
+    void before_mode_change();
+    void after_mode_change();
 #ifndef _WIN32
     void* vblank_ = nullptr; // the system's own vertical blank source (host/display.cpp)
     void vblank_release();

@@ -592,7 +592,14 @@ void Menu::draw_frost(SDL_Renderer* r, const SDL_FRect& panel, float radius) {
     constexpr int kWidth = 240, kPasses = 3, kRadius = 2;
     const int fw = kWidth, fh = std::max(1, int(std::lround(kWidth * panel.h / panel.w)));
     if (!frost || fw != frost_w || fh != frost_h || frost_stale) {
-        const SDL_Rect area{int(panel.x), int(panel.y), int(panel.w), int(panel.h)};
+        // Only from the display's readable texture (SdlDisplay::set_readable), and only inside it.
+        int tw = 0, th = 0;
+        if (!SDL_GetRenderTarget(r) || !SDL_GetCurrentRenderOutputSize(r, &tw, &th))
+            return;
+        SDL_Rect area{int(panel.x), int(panel.y), int(panel.w), int(panel.h)};
+        const SDL_Rect inside{0, 0, tw, th};
+        if (!SDL_GetRectIntersection(&area, &inside, &area))
+            return;
         SDL_Surface* read = SDL_RenderReadPixels(r, &area);
         if (!read)
             return;

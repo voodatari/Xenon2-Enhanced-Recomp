@@ -953,6 +953,7 @@ int run(Session& s) {
         hooks.quit = [&]() { quit = true; };
         hooks.set_open = [&](bool open) {
             menu_open = open;
+            s.display->set_readable(open); // the frosted glass reads back the picture behind the menu
             s.input->release_all(open ? "menu opened" : "menu closed"); // the key-ups went to the menu
             freeze();
         };
