@@ -234,12 +234,19 @@ struct Session {
     std::string hs_path;
     uint64_t image_hash = 0;
     x2::HiscoreTable hs_saved{};
+    std::thread hs_writer; // writes the table away from the frame loop
+    uint32_t entry_first = 0, entry_seen = 0; // the name entry: its first letter in the table, the last frame it waited
     int audio_latency_open = 0;
 
     Session(const Options& o, x2::GameAssets& a, std::string data_dir)
         : opt(o), assets(a), data(std::move(data_dir)), m(a.build->chip_kb * 1024u),
           disk(a.disc2, a.build->load_sectors_pc, a.build->disc_sector_bias, a.build->disc_sectors_per_track) {
         image_hash = x2::fnv1a64(assets.game_image.data(), assets.game_image.size());
+    }
+
+    ~Session() {
+        if (hs_writer.joinable())
+            hs_writer.join();
     }
 
     bool window() const { return display != nullptr; }
@@ -343,11 +350,16 @@ struct Session {
                     if (t == hs_saved)
                         return;
                     hs_saved = t;
-                    std::string why;
-                    if (!x2::save_hiscore_file(hs_path, image_hash, t, why))
-                        std::fprintf(stderr, "high scores not saved: %s\n", why.c_str());
+                    if (hs_writer.joinable())
+                        hs_writer.join();
+                    hs_writer = std::thread([path = hs_path, hash = image_hash, t]() {
+                        std::string why;
+                        if (!x2::save_hiscore_file(path, hash, t, why))
+                            std::fprintf(stderr, "high scores not saved: %s\n", why.c_str());
+                    });
                 });
             }
+            install_name_entry();
             // God mode, the part energy cannot cover: return at once from the death routine ($5D00, also reached by
             // the push-back that costs no energy).
             m.add_trap(build.death_pc, [this](x2::Machine& mm) {
@@ -447,6 +459,54 @@ struct Session {
     int heavy_steps = 0;
     double step_start = -1;
     uint32_t held_from = 0; // the frame at which the current hold began (0: none)
+
+    // The high-score name entry ($8A16) from the keyboard. Its loop waits for the player at two places, each just after
+    // the screen is drawn (tst.b $A01.w, the fire flag): there a typed letter goes into the name and is accepted as
+    // fire would, Enter accepts the letter shown and Backspace goes back one. While it waits the letters change without
+    // the text fade. Found by its bytes from the save point; another build keeps the joystick only.
+    void install_name_entry() {
+        const uint32_t end = assets.build->hiscore_saved_pc;
+        const uint32_t start = end - 0x88, wait1 = end - 0x70, wait2 = end - 0x32;
+        if (m.read16(start) != 0x47F9 || m.read32(wait1) != 0x4A380A01 || m.read8(wait1 + 4) != 0x66 ||
+            m.read32(wait2) != 0x4A380A01 || m.read8(wait2 + 4) != 0x66 || m.read16(end) != 0x6100)
+            return;
+        const uint32_t charset = m.read32(start + 2); // lea charset,a3: the 38 letters the entry offers
+        m.add_trap(start, [this](x2::Machine& mm) { entry_first = mm.areg(2); });
+        auto wait = [this, charset](x2::Machine& mm) {
+            entry_seen = mm.frame;
+            presenter.note_name_entry(mm.frame);
+            input->set_text_entry(true);
+            const char c = input->take_typed();
+            const uint32_t at = mm.areg(2);
+            auto choose = [&](uint8_t letter) {
+                for (uint32_t i = 0; i < 0x26; ++i)
+                    if (mm.read8(charset + i) == letter) {
+                        mm.set_dreg(0, (mm.dreg(0) & 0xFFFF0000u) | i);
+                        return true;
+                    }
+                return false;
+            };
+            if (c == '\b') {
+                if (at > entry_first) {
+                    mm.write8(at, ':');
+                    mm.set_areg(2, at - 1);
+                    choose(mm.read8(at - 1));
+                }
+            } else if (c == '\n' || (c && choose(uint8_t(c)))) {
+                if (c != '\n')
+                    mm.write8(at, uint8_t(c));
+                mm.write8(0xA01, 0xFF); // accepted
+            }
+        };
+        m.add_trap(wait1, wait);
+        m.add_trap(wait2, wait);
+        // The entry is over: the keyboard goes back to the game, without a key pressed during the entry (the game
+        // would take a P as its pause once its loop runs again).
+        m.add_trap(end, [this](x2::Machine& mm) {
+            input->set_text_entry(false);
+            mm.write8(0x9FF, 0);
+        });
+    }
 
     // At $5EC4 on the retail build, D0 is the horizontal delta before speed upgrades, screen limits and collisions:
     // without inertia it is what the joystick says. The routine is found by its bytes.
@@ -959,8 +1019,11 @@ int run(Session& s) {
             if (e.kind == InputEvent::Joy2 && f >= e.frame && f - e.frame < e.hold)
                 dirs2 |= e.dirs;
 
-        if (window) // the intro reads the fire button itself: it shrinks its logos and then goes on to the game
+        if (window) { // the intro reads the fire button itself: it shrinks its logos and then goes on to the game
+            if (s.input->text_entry() && m.frame > s.entry_seen + 3)
+                s.input->set_text_entry(false); // left without its end (a reset, a saved state)
             s.input->apply(m);
+        }
         // Scripted input of a replay.
         for (const InputEvent& e : opt.input)
             if (e.kind == InputEvent::Key) {
@@ -969,6 +1032,34 @@ int run(Session& s) {
                 if (e.frame + 2 == f)
                     m.key_event(e.code, true);
             }
+        if (const char* ty = std::getenv("X2_TYPE"); ty && window) {
+            // Test only: "frame:keys" pressed and released on the host's keyboard at that frame. Letters, digits and
+            // '.' are themselves, '<' is Backspace, '>' is Enter, 'p' is P.
+            unsigned at = 0;
+            char keys[64] = {};
+            if (std::sscanf(ty, "%u:%63s", &at, keys) == 2 && f == at)
+                for (const char* k = keys; *k; ++k) {
+                    SDL_Scancode sc = SDL_SCANCODE_UNKNOWN;
+                    if (*k >= 'A' && *k <= 'Z')
+                        sc = SDL_Scancode(SDL_SCANCODE_A + (*k - 'A'));
+                    else if (*k >= '1' && *k <= '9')
+                        sc = SDL_Scancode(SDL_SCANCODE_1 + (*k - '1'));
+                    else
+                        sc = *k == '0'   ? SDL_SCANCODE_0
+                             : *k == '.' ? SDL_SCANCODE_PERIOD
+                             : *k == '<' ? SDL_SCANCODE_BACKSPACE
+                             : *k == '>' ? SDL_SCANCODE_RETURN
+                             : *k == 'p' ? SDL_SCANCODE_P
+                                         : SDL_SCANCODE_UNKNOWN;
+                    for (const Uint32 type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP}) {
+                        SDL_Event ev{};
+                        ev.type = type;
+                        ev.key.scancode = sc;
+                        ev.key.down = type == SDL_EVENT_KEY_DOWN;
+                        SDL_PushEvent(&ev);
+                    }
+                }
+        }
         const bool fire = (dirs & 16) != 0;
         if (!window || fire || (dirs & 31))
             m.set_joystick(dirs & 1, dirs & 2, dirs & 4, dirs & 8, fire);

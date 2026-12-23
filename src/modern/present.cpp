@@ -545,7 +545,8 @@ void Presenter::fade_menu_text(double tau, uint32_t* out, int width, int border,
     auto lit = [&](size_t p) { return index[p] && !star[p]; };
     for (int y = 0; y < kFrameHeight; ++y) {
         const uint32_t background = menu_pixel(palette, y, 0);
-        const bool snap = fresh || continue_screen_ || tau < fade_hold_[size_t(y)];
+        const bool snap = fresh || continue_screen_ || tau < fade_hold_[size_t(y)] ||
+                          (tau >= entry_from_ && tau <= entry_to_ + 2);
         for (int x = 0; x < kFrameWidth; ++x) {
             const size_t p = size_t(y) * kFrameWidth + size_t(x);
             // A lone dot is a star, not text.
@@ -1008,6 +1009,7 @@ void Presenter::reset() {
     zoom_image_.reset();
     zoom_runs_ = {};
     continue_screen_ = false;
+    entry_from_ = entry_to_ = -1;
     stars_seen_ = stars_shown_ = -1;
     stars_palette_.clear();
 }

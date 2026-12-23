@@ -116,6 +116,31 @@ constexpr PadName kPadNames[] = {
     {"left_stick", SDL_GAMEPAD_BUTTON_LEFT_STICK},
     {"right_stick", SDL_GAMEPAD_BUTTON_RIGHT_STICK},
 };
+
+// What a key types into the high-score name (the game's letters are A-Z, the full stop and the digits), or 0.
+char typed_char(SDL_Scancode sc) {
+    if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z)
+        return char('A' + (sc - SDL_SCANCODE_A));
+    if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9)
+        return char('1' + (sc - SDL_SCANCODE_1));
+    if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9)
+        return char('1' + (sc - SDL_SCANCODE_KP_1));
+    switch (sc) {
+        case SDL_SCANCODE_0:
+        case SDL_SCANCODE_KP_0:
+            return '0';
+        case SDL_SCANCODE_PERIOD:
+        case SDL_SCANCODE_KP_PERIOD:
+            return '.';
+        case SDL_SCANCODE_BACKSPACE:
+            return '\b';
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER:
+            return '\n';
+        default:
+            return 0;
+    }
+}
 } // namespace
 
 const char* pad_button_name(SDL_GamepadButton b) {
@@ -757,6 +782,23 @@ void InputManager::release_all(const char* why) {
     forget_held(why, true);
 }
 
+void InputManager::set_text_entry(bool on) {
+    if (on == text_entry_)
+        return;
+    text_entry_ = on;
+    typed_.clear();
+    if (debug_)
+        std::printf("[input] name entry %s\n", on ? "on" : "off");
+}
+
+char InputManager::take_typed() {
+    if (typed_.empty())
+        return 0;
+    const char c = typed_.front();
+    typed_.pop_front();
+    return c;
+}
+
 bool InputManager::button2() const {
     if (action_held(HostButton2))
         return true;
@@ -885,6 +927,17 @@ HostCommand InputManager::handle_event(const SDL_Event& e) {
             if (down && sc == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT)) {
                 log("-> fullscreen");
                 return HostCommand::Fullscreen;
+            }
+            if (text_entry_ && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) {
+                if (const char c = typed_char(sc)) {
+                    if (down) {
+                        typed_.push_back(c);
+                        log("-> name entry");
+                    } else if (auto it = std::find(held_.begin(), held_.end(), sc); it != held_.end()) {
+                        held_.erase(it); // held before the entry (Z fires): its release still counts
+                    }
+                    return HostCommand::None;
+                }
             }
 #ifdef __APPLE__
             // Cmd combinations for the host actions whose F-key the OS claims first. Only on macOS: elsewhere the

@@ -115,6 +115,13 @@ public:
     // none. The caller turns on Video::set_index_capture. `in_game` (the game has ships) allows the status panel.
     void set_index_source(const Video* v) { video_ = v; }
     void set_in_game(bool in_game) { in_game_ = in_game; }
+    // The high-score name entry is waiting for a letter at emulated frame `frame`: while it does, its letters change
+    // at once (the text fade is for the menus' pages, not for each letter chosen).
+    void note_name_entry(uint32_t frame) {
+        if (double(frame) > entry_to_ + 4)
+            entry_from_ = frame;
+        entry_to_ = frame;
+    }
     // Machine reset: forget the captured steps.
     void reset();
     InterpPresenter* interp() { return ip_.get(); }
@@ -214,6 +221,7 @@ private:
     std::vector<uint32_t> stars_palette_;
     Canvas dark_stars(double tau, const std::vector<uint32_t>& palette);
     bool continue_screen_ = false; // the last line that zoomed was CONTINUE GAME: its countdown does not fade
+    double entry_from_ = -1, entry_to_ = -1; // the name entry's frames (note_name_entry())
     // Between the game and its starfield screens, either way.
     double stars_shown_ = -1;
     Canvas between_scenes(double tau);

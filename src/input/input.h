@@ -260,10 +260,16 @@ public:
     // it.
     void release_all(const char* why);
     bool focused() const { return focused_; }
+    // The game's high-score name entry is on the screen: letters, digits, the full stop, Backspace and Enter type the
+    // name (take_typed()) instead of going to the game or to what they are bound to. Off drops what was not taken.
+    void set_text_entry(bool on);
+    bool text_entry() const { return text_entry_; }
+    // The next character typed during the name entry: 'A'-'Z', '0'-'9', '.', '\b' (Backspace), '\n' (Enter); 0 if none.
+    char take_typed();
     // --input-debug: log every key, focus change and frame to stdout.
     void set_debug(bool on) { debug_ = on; }
     void log_grab(bool on, const char* why);
-    // Autofire for both joystick ports. The caller keeps them in step with the settings and tells them
+    // Turbo fire for both joystick ports. The caller keeps their rate in step with the settings and tells them
     // whether a game is running; apply() consults them.
     AutofirePolicy& autofire(int amiga_port) { return autofire_[amiga_port == 2 ? 0 : 1]; }
     // How many times a direction of port 2 went off for 3 frames or less and came back (for session.log).
@@ -282,6 +288,8 @@ private:
     std::array<bool, kJoystickActionCount> latched_{}; // tapped since the last apply()
     std::array<bool, 2> turbo_latched_{};              // the turbo key or button of port 2 and port 1, likewise
     std::deque<std::pair<uint8_t, bool>> keys_;        // Amiga raw code, released
+    std::deque<char> typed_;                           // the name entry's characters (take_typed())
+    bool text_entry_ = false;
     std::vector<SDL_Gamepad*> pads_;
     std::array<AutofirePolicy, 2> autofire_; // [0] = port 2, [1] = port 1
     uint16_t last_joy_ = 0;                  // --input-debug: both ports as bits, to log only the frames that change
