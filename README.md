@@ -31,9 +31,6 @@ points: [Music](#music).
 
 ## The original and this version
 
-Each clip is the same scene, captured with this program: as the Amiga draws it, and with the enhancements on. They are
-animated WebP at 60 fps, in real time (the text fade is shown at half speed).
-
 ### Smooth motion
 
 The game draws about 17 pictures a second, so on the Amiga the scroll, the enemies and the shots advance in jumps.
@@ -106,9 +103,6 @@ Found in the 1989 code while working on this version. Causes and addresses: [`do
 
 <p align="center"><img src="docs/images/compare-hole.webp" alt="Enemies at a hole in the wall of level 4, enlarged and at half speed: on the Amiga the tail of the enemy in the hole shows over the rock, and the enemy flying past is cut by the wall; here neither happens"></p>
 
-Not a bug: at the top of the last guardian's scene the background and the stars go on scrolling while the foreground
-has stopped. The guardian's own code does it on purpose, so it is left as in the original.
-
 ## Compared with xenon2-recomp 0.3.0
 
 [xenon2-recomp](https://github.com/RetroRejuvenation/xenon2-recomp) is the port this project starts from (see
@@ -140,9 +134,6 @@ How far the scroll of level 1 moves at each refresh, over six seconds; it should
 The wide beams of level 5 at half speed, 0.3.0 above:
 
 <p align="center"><img src="docs/images/compare-upstream-beams.webp" alt="Level 5 at half speed with the wide beams: above, in xenon2-recomp 0.3.0, the body of the beam jumps and separates from its ends; below it moves with them"></p>
-
-0.3.0 also has things this version does not: it plays the CDTV release, takes asset packs (graphics, sound, music),
-widens the picture up to 32:9 and has an HD status panel.
 
 ## Credit: where this comes from
 
@@ -231,7 +222,7 @@ recognises them by their names:
 | File | Where it plays |
 |---|---|
 | `01-Megablast.mp3` | The intro and the levels: the Bomb the Bass *Megablast* recording, if you own it (not included) |
-| `02-Remix.mp3` | The title and the menu (included, made with Suno for this project) |
+| `02-Remix.mp3` | The title and the menu (included: [remix by Giulius](https://www.youtube.com/watch?v=YUMVBkzYhQM), made with Suno) |
 | `03-Level1.mp3` | Level 1, in place of *Megablast* |
 | `04-Level2.mp3` | Level 2 (included, made with Suno) |
 | `05-Level3.mp3` | Level 3 (included, made with Suno) |

@@ -32,9 +32,6 @@ de bucle: [Música](#música).
 
 ## El original y esta versión
 
-Cada clip es la misma escena, capturada con este programa: como la dibuja el Amiga y con las mejoras puestas. Son WebP
-animados a 60 fps, en tiempo real (el del fundido de textos, a media velocidad).
-
 ### Movimiento fluido
 
 El juego dibuja unas 17 imágenes por segundo, así que en el Amiga el scroll, los enemigos y los disparos avanzan a
@@ -110,9 +107,6 @@ Encontrados en el código de 1989 mientras se hacía esta versión. Causas y dir
 
 <p align="center"><img src="docs/images/compare-hole.webp" alt="Enemigos junto a un agujero en la pared del nivel 4, ampliado y a media velocidad: en el Amiga la cola del enemigo del agujero asoma sobre la roca y el enemigo que pasa queda cortado por la pared; aquí no pasa ninguna de las dos cosas"></p>
 
-No es un fallo: arriba del todo en la escena del último guardián, el fondo y las estrellas siguen avanzando aunque el
-primer plano se ha parado. Lo hace a propósito el propio código del guardián, así que se deja como en el original.
-
 ## Comparado con xenon2-recomp 0.3.0
 
 [xenon2-recomp](https://github.com/RetroRejuvenation/xenon2-recomp) es el port del que parte este proyecto (véase
@@ -144,9 +138,6 @@ Cuánto avanza el scroll del nivel 1 en cada refresco, durante seis segundos; de
 Los rayos anchos del nivel 5 a media velocidad, la 0.3.0 arriba:
 
 <p align="center"><img src="docs/images/compare-upstream-beams.webp" alt="Nivel 5 a media velocidad con los rayos anchos: arriba, en xenon2-recomp 0.3.0, el cuerpo del rayo salta y se separa de sus extremos; abajo se mueve con ellos"></p>
-
-La 0.3.0 tiene también cosas que esta versión no: juega la versión CDTV, admite paquetes de recursos (gráficos, sonido,
-música), ensancha la imagen hasta 32:9 y tiene un marcador en HD.
 
 ## Créditos: de dónde viene
 
@@ -238,7 +229,7 @@ El programa los reconoce por su nombre:
 | Archivo | Dónde suena |
 |---|---|
 | `01-Megablast.mp3` | La intro y los niveles: la grabación *Megablast* de Bomb the Bass, si la tienes (no se incluye) |
-| `02-Remix.mp3` | El título y el menú (incluido, hecho con Suno para este proyecto) |
+| `02-Remix.mp3` | El título y el menú (incluido: [remix de Giulius](https://www.youtube.com/watch?v=YUMVBkzYhQM), hecho con Suno) |
 | `03-Level1.mp3` | El nivel 1, en lugar de *Megablast* |
 | `04-Level2.mp3` | El nivel 2 (incluido, hecho con Suno) |
 | `05-Level3.mp3` | El nivel 3 (incluido, hecho con Suno) |
