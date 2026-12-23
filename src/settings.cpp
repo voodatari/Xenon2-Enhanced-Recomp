@@ -53,6 +53,7 @@ void for_each_option(S& s, F&& f) {
     f("sfx_volume", s.sfx_volume, 0, 100);
     f.choice("music", s.music, {"auto", "amiga", "mp3"}); // "mp3" (earlier builds) reads as auto
     f.choice("level_music", s.level_music, {"levels", "megablast"});
+    f("menu_music", s.menu_music);
     f("protect_music", s.protect_music);
     f("sound_voices16", s.voices16);
     f("positional_sound", s.positional);

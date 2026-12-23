@@ -63,6 +63,7 @@ struct Settings {
     // With the MP3 soundtrack: levels (each level its own file where there is one, 04-Level2.mp3 and on) or megablast
     // (Megablast in every level)
     std::string level_music = "levels";
+    bool menu_music = true; // the MP3 music goes on while the menu is open (the game itself is held)
     bool protect_music = true; // the tune keeps its voices through the sound effects
     bool voices16 = true;      // a new effect no longer cuts the one playing
     bool positional = true;    // effects panned by where they happen

@@ -148,6 +148,9 @@ public:
     // After each emulated frame: renders the CD into the Paula frames that frame produced (still in
     // m.paula.output()), applying each cue at the output frame where it happened; then one loop-poll tick.
     void after_frame(Machine& m);
+    // The game is held (the host's menu is open): the soundtrack goes on by itself into `out`, n stereo frames that
+    // are cleared first. Nothing of the game is heard; the cues wait for the game.
+    void render_alone(int16_t* out, size_t n);
     // Host reset: the CD stops (the game starts its title tune again from boot).
     void reset();
     // A saved state has been loaded into `m`: no cue will come for the tune it was playing, so the soundtrack's track

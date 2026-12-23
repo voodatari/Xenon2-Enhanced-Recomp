@@ -47,8 +47,10 @@
   <s id="amiga">Amiga</s>
   <s id="auto">Automático</s>
   <s id="level_music">Música de los niveles</s>
+  <s id="menu_music">Música con el menú abierto</s>
   <s id="levels">Propia desde el nivel 2</s>
   <s id="megablast">Megablast siempre</s>
+  <s id="help_menu_music">Sí: la música MP3 sigue sonando mientras este menú está abierto (el juego espera). No: todo se para. La música Amiga siempre se para, porque la toca el propio juego.</s>
   <s id="help_level_music">Propia desde el nivel 2: a partir del segundo nivel, cada nivel pone su propio MP3 (de 04-Level2.mp3 a 07-Level5.mp3 en la carpeta music) si está. Megablast siempre: todos los niveles ponen Megablast.</s>
   <s id="musicvol">Volumen de música</s>
   <s id="sfx">Volumen de efectos</s>

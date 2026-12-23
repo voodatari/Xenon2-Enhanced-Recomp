@@ -768,7 +768,16 @@ int run(Session& s) {
         uint64_t game_ns = 0, last_vblank = 0, refreshes = 0, missed = 0;
         unsigned lines = 0;
     } watch;
-    auto freeze = [&]() { s.audio_out.set_paused(paused || menu_open); };
+    // The sound stops with the game, except the MP3 music while the menu is open with "Music in the menu" on: then the
+    // queued sound plays out and the music goes on after it (the menu branch below), with no gap on either side.
+    bool audio_held = false;
+    auto freeze = [&]() {
+        const bool hold = paused || (menu_open && !(s.set.menu_music && s.music));
+        if (hold != audio_held) {
+            audio_held = hold;
+            s.audio_out.set_paused(hold);
+        }
+    };
     auto restart_clocks = [&]() {
         watch.last_vblank = 0;
         frame_ns = frame_length() / intro_rate;
@@ -1251,6 +1260,18 @@ int run(Session& s) {
                     break;
                 uint64_t now = SDL_GetTicksNS();
                 if (paused || menu_open) {
+                    freeze(); // "Music in the menu" may have been switched
+                    if (!audio_held && s.audio_out.is_open()) {
+                        // Keep the queue a little above its target until the next pass (the 10 ms wait and a
+                        // refresh).
+                        static std::vector<int16_t> alone;
+                        const size_t want = s.audio_out.target_frames() + size_t(s.paula.output_rate) / 30;
+                        if (const size_t q = s.audio_out.queued_frames(); q < want) {
+                            alone.resize((want - q) * 2);
+                            s.music->render_alone(alone.data(), want - q);
+                            s.audio_out.push(alone.data(), want - q);
+                        }
+                    }
                     delay = {};
                     pacer.reset(now);
                     restart_clocks();

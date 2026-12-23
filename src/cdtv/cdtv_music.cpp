@@ -476,6 +476,13 @@ void CdtvMusic::after_frame(Machine& m) {
     player_.tick();
 }
 
+void CdtvMusic::render_alone(int16_t* out, size_t n) {
+    std::fill(out, out + n * 2, int16_t(0));
+    if (effective_source() != MusicSource::Amiga || !player_.idle())
+        player_.render(out, n);
+    player_.tick();
+}
+
 void CdtvMusic::check_boss(Machine& m) {
     if (game_mode_ || !ost_active() || one_level_tune_ || !last_.valid || last_.boss || last_.slot < 1 ||
         last_.slot > 5 || !m.read16(0xCCA) || m.read16(kLevelWord) != last_.slot ||

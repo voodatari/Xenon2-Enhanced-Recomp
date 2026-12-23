@@ -47,8 +47,10 @@
   <s id="amiga">Amiga</s>
   <s id="auto">Automatic</s>
   <s id="level_music">Level music</s>
+  <s id="menu_music">Music in the menu</s>
   <s id="levels">Its own from level 2</s>
   <s id="megablast">Megablast all through</s>
+  <s id="help_menu_music">On: the MP3 music goes on while this menu is open (the game waits). Off: everything stops, as on the Amiga. The Amiga's own music always stops, as it comes from the game.</s>
   <s id="help_level_music">Its own from level 2: from level two on, each level plays its own MP3 (04-Level2.mp3 to 07-Level5.mp3 in the music folder) where there is one. Megablast all through: every level plays Megablast.</s>
   <s id="musicvol">Music volume</s>
   <s id="sfx">Effects volume</s>

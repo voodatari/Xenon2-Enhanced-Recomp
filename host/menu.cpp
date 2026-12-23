@@ -241,8 +241,10 @@ void Menu::refresh() {
             section("section_mix");
             number("volume", s.volume, 0, 100, 5, "%");
             select("music", s.music, {"auto", "amiga"});
-            if (s.music == "auto")
+            if (s.music == "auto") {
                 select("level_music", s.level_music, {"levels", "megablast"});
+                toggle("menu_music", s.menu_music);
+            }
             number("musicvol", s.music_volume, 0, 100, 5, "%");
             number("sfx", s.sfx_volume, 0, 100, 5, "%");
             section("section_effects");
