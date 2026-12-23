@@ -886,6 +886,60 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
     bodies_.clear();
     cover_below_.clear();
     std::vector<uint32_t> filled; // beams whose body has its command already
+    // The body is one fill between the two ends, wherever they are now; its single writes are not replayed.
+    const auto fill_body = [&](uint32_t obj, const ObjectSnap* beam, bool p2) {
+        if (std::find(filled.begin(), filled.end(), obj) != filled.end())
+            return;
+        filled.push_back(obj);
+        const PairMotion::BeamMove& m = beams.at(obj);
+        const float x = snap(f * m.dx) * float(S);
+        const float top = (float(kGutterLines + beam->top) + snap(f * m.top)) * float(S);
+        const float bottom = (float(kGutterLines + beam->bottom) + snap(f * m.bottom)) * float(S);
+        if (top >= bottom)
+            return;
+        const auto part = [](float v) { return int(std::lround((v - std::floor(v)) * 128.0f)); };
+        int wx = part(x), wt = part(top), wb = part(bottom);
+        const int fx = int(std::floor(x)) + wx / 128, ft = int(std::floor(top)) + wt / 128,
+                  fb = int(std::floor(bottom)) + wb / 128;
+        wx &= 127, wt &= 127, wb &= 127;
+        Body body{{fx, fx + (wx > 0)}, {ft, ft + (wt > 0)}, {fb, fb + (wb > 0)}, beam->left, beam->body};
+        const int wy = wt ? wt : wb;
+        Cmd c{false,
+              false,
+              uint8_t(int(p2 ? Layer::Object2 : Layer::Object) << 4),
+              0,
+              0,
+              wx > 0,
+              wt > 0 || wb > 0,
+              uint8_t(wx && wy ? (wx + wy + 1) / 2
+                      : wx     ? wx
+                               : wy),
+              0,
+              int(bodies_.size())};
+        bodies_.push_back(body);
+        cmds_.push_back(c);
+        // A beam that leaves the ship during this step has no lower end yet: it is the one the next step draws,
+        // taken back to where it is now on both axes.
+        if (from_a && other_ && beam->beam == 1 && beam->length < 65 && m.bottom < 0)
+            for (uint32_t i = 0; i < other_->blits.size(); ++i) {
+                const BlitCmd& end = other_->blits[i];
+                if (end.obj != obj || end.buffer != 0)
+                    continue;
+                const auto rec = std::find_if(other_->objects.begin(), other_->objects.end(),
+                                              [&](const ObjectSnap& o) { return o.addr == obj; });
+                if (rec == other_->objects.end() || rec->length < 65 || end.y <= rec->y - rec->length / 2)
+                    continue;
+                Cmd cap{true, false, c.layer, 0, 0, false, false, 0, i, -1, other_};
+                place(cap, (f - 1.0f) * m.dx, (f - 1.0f) * m.bottom);
+                cmds_.push_back(cap);
+            }
+    };
+    // A player's beam whose body the game wrote in this step; the others (a beam just fired is only its upper end)
+    // get their body after their ends, so that it grows out of the ship with the end.
+    std::vector<uint32_t> written;
+    for (const CpuWrite& w : s.writes)
+        if (w.obj && w.buffer == 0 && std::find(written.begin(), written.end(), w.obj) == written.end())
+            written.push_back(w.obj);
     size_t bi = 0, wi = 0;
     uint32_t tiled = 0; // the object being replayed, once it has drawn a tile
     while (bi < s.blits.size() || wi < s.writes.size()) {
@@ -942,6 +996,10 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             if (layer == Layer::Cover && b.below && b.data != ~0u)
                 cover_below_.push_back({c.index, c.ox, c.oy});
             cmds_.push_back(c);
+            if (const ObjectSnap* beam = b.buffer == 0 ? beam_of(b.obj) : nullptr;
+                beam && beam->beam == 1 && std::find(written.begin(), written.end(), b.obj) == written.end() &&
+                (bi == s.blits.size() || s.blits[bi].obj != b.obj))
+                fill_body(b.obj, beam, b.p2);
             if (b.obj) {
                 if (s.layout->tile_pc(b.pc))
                     tiled = b.obj;
@@ -953,51 +1011,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         } else {
             const CpuWrite& w = s.writes[wi];
             if (const ObjectSnap* beam = w.buffer == 0 ? beam_of(w.obj) : nullptr) {
-                // The body is one fill between the two ends, wherever they are now; its single writes are not replayed.
                 ++wi;
-                if (std::find(filled.begin(), filled.end(), w.obj) != filled.end())
-                    continue;
-                filled.push_back(w.obj);
-                const PairMotion::BeamMove& m = beams.at(w.obj);
-                const float x = snap(f * m.dx) * float(S);
-                const float top = (float(kGutterLines + beam->top) + snap(f * m.top)) * float(S);
-                const float bottom = (float(kGutterLines + beam->bottom) + snap(f * m.bottom)) * float(S);
-                const auto part = [](float v) { return int(std::lround((v - std::floor(v)) * 128.0f)); };
-                int wx = part(x), wt = part(top), wb = part(bottom);
-                const int fx = int(std::floor(x)) + wx / 128, ft = int(std::floor(top)) + wt / 128,
-                          fb = int(std::floor(bottom)) + wb / 128;
-                wx &= 127, wt &= 127, wb &= 127;
-                Body body{{fx, fx + (wx > 0)}, {ft, ft + (wt > 0)}, {fb, fb + (wb > 0)}, beam->left, beam->body};
-                const int wy = wt ? wt : wb;
-                Cmd c{false,
-                      false,
-                      uint8_t(int(w.p2 ? Layer::Object2 : Layer::Object) << 4),
-                      0,
-                      0,
-                      wx > 0,
-                      wt > 0 || wb > 0,
-                      uint8_t(wx && wy ? (wx + wy + 1) / 2
-                              : wx     ? wx
-                                       : wy),
-                      0,
-                      int(bodies_.size())};
-                bodies_.push_back(body);
-                cmds_.push_back(c);
-                // A beam that leaves the ship during this step has no lower end yet: it is the one the next step
-                // draws.
-                if (from_a && other_ && beam->beam == 1 && beam->length < 65 && m.bottom < 0)
-                    for (uint32_t i = 0; i < other_->blits.size(); ++i) {
-                        const BlitCmd& end = other_->blits[i];
-                        if (end.obj != w.obj || end.buffer != 0)
-                            continue;
-                        const auto rec = std::find_if(other_->objects.begin(), other_->objects.end(),
-                                                      [&](const ObjectSnap& o) { return o.addr == w.obj; });
-                        if (rec == other_->objects.end() || rec->length < 65 || end.y <= rec->y - rec->length / 2)
-                            continue;
-                        Cmd cap{true, false, c.layer, 0, 0, false, false, 0, i, -1, other_};
-                        place(cap, f * m.dx, (f - 1.0f) * m.bottom);
-                        cmds_.push_back(cap);
-                    }
+                fill_body(w.obj, beam, w.p2);
                 continue;
             }
             bool star = s.layout->star_pc(w.pc);
