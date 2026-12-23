@@ -8,6 +8,24 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+- **Fixed a crash when switching to a larger resolution** (and with the menu open while the window changes size): the
+  frosted glass read the screen back from SDL's buffer before it had taken the new size. It now reads its own copy of
+  the picture. Full screen mode changes also leave full screen first and wait for each step.
+- **Logs**: `logs/session.log` and `logs/errors.log` are now written also when RecompLauncher or a terminal reads the
+  output, and a crash writes `logs/crash.log` (the fault, the module and offset, the calls that led there and the last
+  lines printed). The logs name the GPU and its driver, the options changed in the menu and SDL's own warnings.
+- **Turbo fire on B** (X on the keyboard), with no delay; A always fires normally. The autofire switch is gone; its rate
+  stays, for B.
+- **High-score name from the keyboard**: letters, digits and the full stop type it, Backspace goes back, Enter takes
+  the letter shown. While a letter is chosen it changes at once, without the menus' text fade. A key pressed during the
+  entry no longer reaches the game afterwards (a P paused it).
+- **Music in the menu** (Sound tab, on by default): the MP3 music goes on while the menu is open.
+- The 16:9 sides: *Repeat edges* is gone; the option is off or mirrored (*edge* in an old options file reads as
+  mirrored).
+- The starting credits option is gone: it set the credits again at every continue, so they stopped going down. Infinite
+  energy and the other cheats stay.
+- The high-score table is written to disk away from the game loop.
+
 ## [1.0.2] - 2026-12-23
 
 - The base of the wide beams: a beam just fired grows out of the ship instead of its tip rising alone, and when it

@@ -171,7 +171,7 @@ acompañantes, accesorios y misiles; sus balas y sus explosiones conservan los c
 - **Con dos jugadores los ítems salen duplicados. Es a propósito.** El juego reparte sus potenciadores para una sola
   nave, así que cada contenedor (la cápsula que suelta un potenciador) tiene un gemelo 2 segundos después, 20 píxeles
   más abajo, que pertenece al otro jugador. Verás cada cápsula y su ítem dos veces: uno es para cada uno.
-- Controles: primer jugador, flechas y Z / X / Ctrl, o el primer mando; segundo jugador, W A S D y Shift izquierdo, o
+- Controles: primer jugador, flechas y Z / Ctrl (X para el disparo turbo), o el primer mando; segundo jugador, W A S D y Shift izquierdo, o
   el segundo mando. Las dos series de teclas se cambian en la pestaña de controles.
 
 Cómo está hecho: [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md).
@@ -265,16 +265,19 @@ La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la
   sales es el que se abre la vez siguiente.
 - **Vídeo**: siempre píxeles cuadrados, la única forma que conserva redondos los círculos del juego (la imagen nunca se
   estira para llenar la pantalla); **selector de resolución** a pantalla completa (modos 16:9 a 60 Hz); ocho shaders de
-  salida (scanlines, variantes CRT); los laterales 16:9 repitiendo o reflejando los bordes; el zoom de los logotipos
+  salida (scanlines, variantes CRT); los laterales 16:9 reflejando los bordes; el zoom de los logotipos
   original, suave o suave en baja resolución.
 - **Naves por encima**: la nave y todo lo que lleva montado se dibujan por encima de los jefes y de las explosiones.
   El Amiga dibuja antes los accesorios, así que se meten por debajo de un jefe; desmárcalo para tenerlo así.
 - **Menú de cristal esmerilado**: el juego se ve desenfocado por detrás del menú de opciones (pestaña Sistema).
 - **Sonido**: 16 voces de efectos, sonido posicional, reverberación de sala, «proteger la música» (la melodía conserva
-  sus voces), filtros de salida del Amiga y volúmenes separados.
-- **Opciones de juego**: disparo automático, inercia original de la nave, créditos extra, modo dios, **dinero
-  infinito** y elección del **nivel de comienzo** (trampas, desactivadas por defecto).
-- **Mandos** con asignación de botones y una imagen del mando; las teclas se pueden cambiar.
+  sus voces), filtros de salida del Amiga y volúmenes separados; la música MP3 puede seguir sonando con el menú abierto.
+- **Disparo turbo** en su propio botón: A dispara como en el Amiga y B dispara a la cadencia elegida en la pestaña de
+  juego (X en el teclado).
+- **Opciones de juego**: inercia original de la nave, modo dios, **dinero infinito** y elección del **nivel de
+  comienzo** (trampas, desactivadas por defecto).
+- **Mandos** con asignación de botones y una imagen del mando; las teclas se pueden cambiar. El nombre de los récords
+  se puede escribir con el teclado (Retroceso vuelve atrás, Intro acepta la letra que se ve).
 
 ## Cómo jugar
 
@@ -290,6 +293,10 @@ Menú: F1, Escape o Start. En el juego: F7 / F8 volumen, F9 pausa, F10 salir, F1
 El programa es **portable**: todo lo que escribe (el juego importado, opciones, controles, partidas guardadas, récords,
 registros) va en la carpeta `recompdata`, junto a `Xenon2.exe`, la misma que usa RecompLauncher. No guarda nada en tu
 perfil de usuario. Para llevarte el juego, mueve su carpeta.
+
+Si el juego se cierra solo, `recompdata/logs/crash.log` dice dónde falló y qué pasó antes (las opciones cambiadas, los
+modos de pantalla, la GPU y su driver). Envíalo junto con `session.log` y `errors.log` de la misma carpeta;
+RecompLauncher adjunta el registro más reciente a su informe de fallo.
 
 ## Linux y macOS (sin probar todavía)
 

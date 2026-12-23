@@ -165,7 +165,7 @@ accessories and missiles; its bullets and explosions keep the game's colours.
 - **With two players the items come out twice. It is on purpose.** The game hands out its power-ups for one ship, so
   every carrier (the capsule that releases a power-up) has a twin 2 seconds later, 20 pixels lower, that belongs to the
   other player. You will see each capsule and its item twice: one is for each of you.
-- Controls: first player, arrows and Z / X / Ctrl, or the first pad; second player, W A S D and Left Shift, or the
+- Controls: first player, arrows and Z / Ctrl (X for turbo fire), or the first pad; second player, W A S D and Left Shift, or the
   second pad. Both sets of keys can be changed in the Controls tab.
 
 How it is built: [`docs/re-notes/two-ships.md`](docs/re-notes/two-ships.md).
@@ -257,16 +257,19 @@ Choosing *Amiga* keeps the Amiga music for good.
   effects), *Amiga Original* (as the Amiga did it) and *Custom*. The profile you leave is the one that opens next time.
 - **Video**: always square pixels, the only shape that keeps the game's circles round (the picture is never stretched
   to fit the screen); fullscreen **resolution selector** (16:9 modes at 60 Hz); eight output shaders (scanlines, CRT
-  variants); the 16:9 sides by repeating or mirroring the edges; the logo zoom original, smooth, or smooth in low
+  variants); the 16:9 sides by mirroring the edges; the logo zoom original, smooth, or smooth in low
   resolution.
 - **Ships on top**: the ship and everything mounted on it are drawn over the guardians and the explosions. The Amiga
   draws the accessories first, so they slide underneath a boss; untick it to have that back.
 - **Frosted glass menu**: the game behind the options menu is blurred (System tab).
 - **Sound**: 16 effect voices, positional sound, room reverb, "protect music" (the tune keeps its voices), Amiga output
-  filters, separate volumes.
-- **Gameplay options**: autofire, original ship inertia, extra credits, a god mode, **infinite money** and a choice of
-  **starting level** (cheats, off by default).
-- **Gamepads** with button mapping and an image of the pad; keys can be reassigned.
+  filters, separate volumes; the MP3 music can go on while the menu is open.
+- **Turbo fire** on its own button: A fires as on the Amiga, B fires at the rate set in the Gameplay tab (X on the
+  keyboard).
+- **Gameplay options**: original ship inertia, a god mode, **infinite money** and a choice of **starting level** (cheats,
+  off by default).
+- **Gamepads** with button mapping and an image of the pad; keys can be reassigned. The high-score name can be typed on
+  the keyboard (Backspace goes back, Enter takes the letter shown).
 
 ## How to play
 
@@ -282,6 +285,10 @@ Menu: F1, Escape or Start. Game: F7 / F8 volume, F9 pause, F10 quit, F11 fullscr
 The program is **portable**: everything it writes (the imported game, options, controls, saved games, high scores,
 logs) goes in the `recompdata` folder next to `Xenon2.exe`, the same folder RecompLauncher uses. Nothing is stored in
 your user profile. To move the game, move its folder.
+
+If the game closes by itself, `recompdata/logs/crash.log` says where it failed and what came before (the options
+changed, the display modes, the GPU and its driver). Send it with `session.log` and `errors.log` from the same folder;
+RecompLauncher attaches the newest log to its crash report.
 
 ## Linux and macOS (not tested yet)
 
