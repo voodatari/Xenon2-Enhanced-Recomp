@@ -8,6 +8,11 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-24
+
+- **No more flicker when a ship is lost**: for one frame GET READY's starfield could show before the level faded
+  out.
+- The menu shows the version in its bottom right corner.
 - **Fixed a crash when switching to a larger resolution** (and with the menu open while the window changes size): the
   frosted glass read the screen back from SDL's buffer before it had taken the new size. It now reads its own copy of
   the picture. Full screen mode changes also leave full screen first and wait for each step.
