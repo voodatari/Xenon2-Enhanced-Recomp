@@ -3,6 +3,7 @@
 
 #include "padmap.h"
 #include "ui2d.h"
+#include "version.h"
 #include "vulkan_effects.h"
 
 #include <algorithm>
@@ -848,7 +849,12 @@ void Menu::draw(SDL_Renderer* r, int w, int h) {
         label(tr(id.starts_with("shader:") ? "help_shader_parameter" : "help_" + id), 48, 664, 19, muted, 0, 0, 1100);
         if (!message.empty())
             label(message, 48, 688, 18, gold, 0, 0, 1100);
-        label(tr("footer"), 48, 710, 19, cyan, 1, 0, 1100);
+        label(tr("footer"), 48, 710, 19, cyan, 1, 0, 1000);
+        { // the version, in the bottom right corner
+            const std::string v = "v" X2_RELEASE;
+            auto f = ui2d_font_px(17 * k, 1);
+            ui2d_text(u, f, v.c_str(), 1152 * k - ui2d_text_w(f, v.c_str()), 710 * k, muted, 0);
+        }
         SDL_UpdateTexture(image, nullptr, ui2d_px(u, nullptr, nullptr), pw * 4);
         ui2d_free(u);
         dirty = false;
