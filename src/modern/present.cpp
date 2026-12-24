@@ -1271,8 +1271,10 @@ Canvas Presenter::level_faded(double tau, const Canvas& scene) {
         level_light_ = 0;
         return scene;
     }
+    // Still at full light on the first frame after the level was left (the clock had not moved): its picture, not
+    // what follows it.
     if (level_light_ >= 1)
-        return scene;
+        return picture;
     if (level_light_ <= 0 && !level_shown_) {
         level_left_ = false;
         return scene;
