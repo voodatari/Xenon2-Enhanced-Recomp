@@ -140,6 +140,11 @@ void Presenter::finish_menu_zoom(Machine& m, bool logo) {
                 kFrameTop + kLines, [&](int x, int y, uint8_t ink) {
                     if (!ink)
                         return;
+                    if (ink >= kFontMidInk) { // a half colour is not in the game's palette: keep its row's own colour
+                        int own = 0, next = 0;
+                        font_mid_ends(ink, own, next);
+                        ink = uint8_t(own);
+                    }
                     auto* pixel = m.chip.data() + z.buffer + (y - kFrameTop) * 160 + x / 8;
                     const uint8_t bit = 0x80 >> (x & 7);
                     for (int plane = 0; plane < 4; ++plane) {
