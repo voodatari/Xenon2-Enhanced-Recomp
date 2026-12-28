@@ -14,26 +14,26 @@
       "region": "Europe",
       "revision": "Two-disk release, first pressing (SPS 0297)",
       "files": [
-        { "name": "Disk 1 (IPF)", "sha1": "72cf591760e014b53e946bf9603ae71b3d21d0d8" },
-        { "name": "Disk 2 (IPF)", "sha1": "571b9c323dc251d9c00ee5dbf5b6a2603e4de683" },
-        { "name": "Disk.1 (WHDLoad install)", "sha1": "22a419836de21a06ab947102111e11a11020281f" },
-        { "name": "Disk.2 (WHDLoad install, also the .adf of disk 2)", "sha1": "a748afc7a142335a40cc46fb7785dea820770241" }
+        { "name": "Disk 1 (IPF)", "sha1": "72cf591760e014b53e946bf9603ae71b3d21d0d8", "size": 1049304 },
+        { "name": "Disk 2 (IPF)", "sha1": "571b9c323dc251d9c00ee5dbf5b6a2603e4de683", "size": 1049612 },
+        { "name": "Disk.1 (WHDLoad install)", "sha1": "22a419836de21a06ab947102111e11a11020281f", "crc32": "c2bbff83", "size": 901120 },
+        { "name": "Disk.2 (WHDLoad install, also the .adf of disk 2)", "sha1": "a748afc7a142335a40cc46fb7785dea820770241", "crc32": "405ce750", "size": 901120 }
       ]
     },
     {
       "region": "Europe",
       "revision": "Two-disk release, second pressing (SPS 2874)",
       "files": [
-        { "name": "Disk 1 (IPF)", "sha1": "11e95a503a80f32a7b3f0fda9ae532ae61552d86" },
-        { "name": "Disk 2 (IPF)", "sha1": "5032c1bc0680000c67393bbca6ee01adeeaf34c3" },
+        { "name": "Disk 1 (IPF)", "sha1": "11e95a503a80f32a7b3f0fda9ae532ae61552d86", "size": 1049304 },
+        { "name": "Disk 2 (IPF)", "sha1": "5032c1bc0680000c67393bbca6ee01adeeaf34c3", "size": 1049612 },
         { "name": "Disk 1 as an .adf image", "sha1": "894a73e212a845cd3918c9b8b379fd8de8c7421d" },
-        { "name": "Disk 2 as an .adf image", "sha1": "a748afc7a142335a40cc46fb7785dea820770241" }
+        { "name": "Disk 2 as an .adf image", "sha1": "a748afc7a142335a40cc46fb7785dea820770241", "crc32": "405ce750", "size": 901120 }
       ]
     },
     {
       "revision": "The Power Pack compilation, one disk (SPS 2234)",
       "files": [
-        { "name": "Disk (IPF)", "sha1": "c06f8a4206b839663457192c7564f9306f8980e1" }
+        { "name": "Disk (IPF)", "sha1": "c06f8a4206b839663457192c7564f9306f8980e1", "size": 1129113 }
       ]
     },
     {
