@@ -857,6 +857,20 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
     const std::vector<PairMotion::PartMove>& other_parts = from_a ? mo.part_b : mo.part_a;
     const int tile_phase = foreground_phase(s);
     const auto in_wall = [&](const BlitCmd& t) { return on_foreground_grid(s, tile_phase, t); };
+    // The game draws its fifth list after everything else. Only two things in it draw anything: the wall over the holes
+    // of the arena at the end of level 3 ($56F60), all tiles, which has to stay last because the snakes it hides are
+    // other objects; and the flames of level 4 ($56B8E), whose tip is a sprite, which go under the enemies and the
+    // items instead, so that these can be seen.
+    std::vector<uint32_t> last_list, flames;
+    for (const ObjectSnap& o : s.objects)
+        if (o.list == s.layout->list_heads.size() - 1)
+            last_list.push_back(o.addr);
+    const auto among = [](const std::vector<uint32_t>& objects, uint32_t obj) {
+        return obj && std::find(objects.begin(), objects.end(), obj) != objects.end();
+    };
+    for (const BlitCmd& b : s.blits)
+        if (among(last_list, b.obj) && !s.layout->tile_pc(b.pc) && !among(flames, b.obj))
+            flames.push_back(b.obj);
     // A big object made of tiles gains and loses rows at the top of the screen as it moves, and the game only draws
     // the rows that are on screen in each step. Moving this step's rows would leave the background showing where only
     // the other step has a row, so that row is taken from there.
@@ -977,7 +991,8 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                         dx += ship_dx;
                         dy += ship_dy;
                     }
-                    if (!b.p2 && mo.fg_dy && dx == 0 && dy == f * float(mo.fg_dy) && in_wall(b))
+                    if (!b.p2 && mo.fg_dy && dx == 0 && dy == f * float(mo.fg_dy) && in_wall(b) &&
+                        !among(flames, b.obj)) // the body of a flame is made of tiles too, but it is no wall
                         layer = Layer::Cover;
                     break;
                 case Layer::Far:
@@ -1052,7 +1067,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             continue;
         const BlitCmd& t = s.blits[c.index];
         const int64_t off = int64_t(t.dpt & s.chip_mask) - base;
-        if (!t.obj || off < 0)
+        if (!t.obj || off < 0 || among(last_list, t.obj))
             continue;
         const int line = int(off / kLineBytes), x = int(off % kRowBytes) * 8;
         constexpr int kFar = 1 << 24;
@@ -1071,13 +1086,15 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         }
 
     // Those tiles of wall hide only their own enemy. The game draws them after every object drawn before, so the wing
-    // of a ship flying past the hole went under the wall; here the enemy and its wall are drawn before the rest.
-    if (!walls_.empty()) {
+    // of a ship flying past the hole went under the wall; here the enemy and its wall are drawn before the rest, and
+    // so are the flames.
+    if (!walls_.empty() || !flames.empty()) {
         const auto owned = [&](const Cmd& c) {
             if (!c.blit || (c.layer >> 4 != int(Layer::Object) && c.layer >> 4 != int(Layer::Cover)))
                 return false;
             const BlitCmd& t = (c.from ? *c.from : s).blits[c.index];
-            return t.obj && std::any_of(walls_.begin(), walls_.end(), [&](const Wall& w) { return w.obj == t.obj; });
+            return t.obj && (among(flames, t.obj) || std::any_of(walls_.begin(), walls_.end(),
+                                                                 [&](const Wall& w) { return w.obj == t.obj; }));
         };
         const auto first = std::find_if(cmds_.begin(), cmds_.end(),
                                         [](const Cmd& c) { return c.blit && c.layer >> 4 >= int(Layer::Cover); });
