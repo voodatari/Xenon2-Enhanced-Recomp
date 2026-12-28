@@ -11,12 +11,14 @@
 #include <windows.h>
 #include <timeapi.h>
 #endif
+#include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <fstream>
 #include <mutex>
 #include <sstream>
+#include <vector>
 
 namespace x2::startup {
 namespace fs = std::filesystem;
@@ -82,8 +84,15 @@ struct Screen {
         label("XENON 2    /    MEGABLAST", 74, 63, 29, 0xf1f6ff);
         label("ENHANCED RECOMP", 870, 66, 19, 0x65efde, 2);
         ui2d_rrect(u, 48, 119, 824, 275, 16, 0x112339, 0x2d4d69, 2);
-        label(title, 460, 178, 32, 0xf1f6ff, 1);
-        label(note, 460, 235, 20, 0xb3c4dc, 1);
+        // The note can have several lines, around the height of a single one; the title makes room for them.
+        const int more = int(std::count(note.begin(), note.end(), '\n'));
+        label(title, 460, 178 - 10 * more, 32, 0xf1f6ff, 1);
+        int y = 235 - 14 * more;
+        for (size_t from = 0; from <= note.size(); y += 28) {
+            const size_t to = std::min(note.find('\n', from), note.size());
+            label(note.substr(from, to - from), 460, y, 20, 0xb3c4dc, 1);
+            from = to + 1;
+        }
         if (!second.empty()) {
             for (int i = 0; i < 2; ++i) {
                 const int x = i ? kRightButton : kLeftButton;
@@ -243,6 +252,39 @@ void soundtrack_screen(const std::function<bool(const std::string&, std::string&
             paint();
         }
     }
+}
+
+void gpu_busy_screen() {
+    Screen screen;
+    if (!screen.open())
+        return;
+    auto paint = [&]() {
+        screen.show(spanish ? "Si el juego pierde fotogramas" : "If the game drops frames",
+                    spanish ? "desactiva «Mantener la gráfica a ritmo» (Esc, pestaña Sistema).\n"
+                              "Da trabajo extra a la gráfica para que su ahorro de energía no la frene.\n"
+                              "En un equipo rápido evita imágenes tarde; en uno lento puede causarlas."
+                            : "turn off \"Keep the GPU clock up\" (Esc, System tab).\n"
+                              "It gives the GPU extra work so that its power saving does not slow it down.\n"
+                              "On a fast computer it avoids late pictures; on a slow one it can cause them.",
+                    spanish ? "Jugar" : "Play", false,
+                    spanish ? "Intro   Jugar       •       Este aviso solo sale la primera vez"
+                            : "Enter   Play       •       This is only shown the first time");
+    };
+    paint();
+    std::vector<SDL_Gamepad*> pads; // their buttons only arrive from an open one
+    for (bool wait = true; wait;) {
+        SDL_Event e;
+        if (!SDL_WaitEventTimeout(&e, 60))
+            continue;
+        if (e.type == SDL_EVENT_GAMEPAD_ADDED)
+            pads.push_back(SDL_OpenGamepad(e.gdevice.which));
+        if (e.type == SDL_EVENT_WINDOW_EXPOSED)
+            paint();
+        wait = !(e.type == SDL_EVENT_QUIT || asks_for_dialog(e) ||
+                 (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE));
+    }
+    for (SDL_Gamepad* pad : pads)
+        SDL_CloseGamepad(pad);
 }
 
 bool import_screen(const std::string& assets) {

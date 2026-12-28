@@ -1723,6 +1723,12 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    if (first_start && !opt.frames_set) {
+        x2::startup::gpu_busy_screen();
+        if (!x2::write_settings(data + "options.json", set, false, error)) // the next start is not the first
+            std::fprintf(stderr, "options.json: %s\n", error.c_str());
+    }
+
     Session session(opt, assets, window ? data : std::string());
     session.set = set;
     session.first_start = first_start;
