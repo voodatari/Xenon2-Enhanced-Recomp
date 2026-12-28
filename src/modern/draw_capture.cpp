@@ -824,7 +824,8 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
             if (const uint32_t at = set.sprites[sprite.phase][k % set.orientations])
                 pictures[size_t(k)] = picture(m, at, set.px, set.py, 45.0f * float(k));
         art = std::make_shared<TurnArt>(std::move(pictures), set.base, set.px - std::floor(set.px),
-                                        set.py - std::floor(set.py), set.lit);
+                                        set.py - std::floor(set.py), set.drawing != TurnDrawing::Turned,
+                                        set.drawing == TurnDrawing::Lit);
         art->palette(turn_palette_);
     }
     bob.art = art;
@@ -923,8 +924,10 @@ void DrawCapture::capture_turrets(const Machine& m) {
         const uint32_t map = long_at(m, o.addr + 0x46) & 0xFFFFFF, tiles = kTurretTable + 8 * uint32_t(direction);
         if (long_at(m, map) != long_at(m, tiles) || long_at(m, map + 0x28) != long_at(m, tiles + 4))
             continue; // destroyed
-        // Where any of its tiles was drawn.
-        int y = INT32_MIN;
+        // Where any of its tiles was drawn, or one of a turret above or below it: the place nearest to the expected one.
+        const int expected = int(o.y) - int(word(0xCD0));
+        int y = expected - 1;
+        int best = 9;
         for (const BlitCmd& b : cur_.blits) {
             if (b.obj || !layout->tile_pc(b.pc))
                 continue;
@@ -932,19 +935,21 @@ void DrawCapture::capture_turrets(const Machine& m) {
             const int x = int(at % kRowBytes) * 8;
             if (at < 0 || at % kLineBytes >= kRowBytes || (x != o.x && x != o.x + 16))
                 continue;
-            for (uint32_t d = 0; d < 8 && y == INT32_MIN; ++d)
+            for (uint32_t d = 0; d < 8; ++d)
                 for (uint32_t row = 0; row < 2; ++row) {
                     const uint16_t id = word(kTurretTable + 8 * d + 4 * row + (x == o.x ? 0 : 2));
                     const uint32_t from = graphics + uint32_t(id & 0x7FFF) * 16, bytes = id & 0x8000 ? 160 : 128;
                     for (const uint32_t source : {b.apt, b.bpt})
-                        if (source >= from && source < from + bytes)
-                            y = int(at / kLineBytes) - kGutterLines - int(16 * row);
+                        if (source >= from && source < from + bytes) {
+                            const int found = int(at / kLineBytes) - kGutterLines - int(16 * row) -
+                                              int((source - from) / (bytes / 16));
+                            if (std::abs(found - expected) < best) {
+                                best = std::abs(found - expected);
+                                y = found;
+                            }
+                        }
                 }
-            if (y != INT32_MIN)
-                break;
         }
-        if (y == INT32_MIN || std::abs(y - (int(o.y) - int(word(0xCD0)))) > 24)
-            y = int(o.y) - int(word(0xCD0));
         if (y >= kLines || y <= -32)
             continue;
         std::shared_ptr<TurnArt>& art = art_at(m, 3);
@@ -1005,7 +1010,7 @@ void DrawCapture::capture_eyes(const Machine& m) {
                 if (TurnPicture& p = pictures[kEyeLooks[side][k]]; p.ink.empty())
                     p = {32, 32, 16, 16, 45.0f * float(kEyeLooks[side][k]),
                          tiles_ink(m, long_at(m, kEyeTables[side] + 4 * k) & 0xFFFFFF)};
-            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, false);
+            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, true, false);
             art->palette(turn_palette_);
         }
         bob.art = art;

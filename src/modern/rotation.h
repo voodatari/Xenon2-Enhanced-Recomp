@@ -17,6 +17,13 @@ namespace x2::modern {
 
 enum class TurnSource : uint8_t { Heading, HeadingFloor, Aim, Step, Spin, Chain };
 
+// How the game made its pictures for each angle.
+enum class TurnDrawing : uint8_t {
+    Turned,  // the same one turned, by hand or by a program: only the one it comes on with is used
+    Redrawn, // each one is a drawing, with the light where it is: they are all used (modern/turn_art.h)
+    Lit,     // the same, and its light and its shadow can be taken out of one of them
+};
+
 struct TurnSet {
     uint8_t level;
     TurnSource source;
@@ -26,7 +33,7 @@ struct TurnSet {
     uint8_t phases;          // animation frames
     uint8_t orientations;    // 8, or 4 where the opposite one looks the same
     uint32_t sprites[4][8];  // by orientation, clockwise, 45 degrees apart; 0 = none
-    bool lit = false;        // drawn with its light and its shadow: they do not turn with it (modern/turn_art.h)
+    TurnDrawing drawing = TurnDrawing::Turned;
     uint32_t leads = 0;      // the update routine of the first link, whose heading is the next record's
 };
 
