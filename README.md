@@ -4,6 +4,8 @@
 
 <p align="center"><img src="docs/images/hero.webp" alt="Two players at once in levels 3 and 4, at 60 fps, in 16:9 with the enemies whole across the old edge of the screen, and the scenery going on behind the status panel"></p>
 
+<p align="center"><a href="https://youtu.be/8cjW5l_r5UU"><img src="docs/images/trailer.webp" width="640" alt="Watch the trailer on YouTube"></a><br><a href="https://youtu.be/8cjW5l_r5UU">Watch the trailer on YouTube (2:29)</a></p>
+
 A native Windows version of the Amiga game **Xenon 2 Megablast** (The Bitmap Brothers, 1989), made by static
 recompilation, with **two real players at once**, very low input lag, a new menu and the Bomb the Bass *Megablast*
 soundtrack if you own it, [recognised and synchronised with the game by itself](#megablast-recognised-and-in-sync).
