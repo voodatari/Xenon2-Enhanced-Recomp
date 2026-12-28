@@ -119,6 +119,7 @@ void DrawCapture::reset() {
     steps_.clear();
     flies_.clear();
     born_.clear();
+    leaving_.clear();
     turning_.clear();
     arts_.clear();
     turn_palette_known_ = false;
@@ -335,6 +336,7 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             ObjectSnap s;
             s.addr = o;
             s.list = l;
+            s.kind = w16(o);
             s.update = long_at(m, o + 2) & 0xFFFFFF;
             s.draw = long_at(m, o + 6) & 0xFFFFFF;
             s.sprite = s.draw == 0x128E || (w16(s.draw) == 0x4EF9 && long_at(m, s.draw + 2) == 0x128E);
@@ -367,8 +369,11 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             o = long_at(m, o + 0x12) & m.chip_mask;
         }
     }
-    if (layout == &kDiskLayout)
+    if (layout == &kDiskLayout) {
         capture_nests(m);
+        capture_holes(m);
+        capture_bursts(m);
+    }
     if (rotate && layout == &kDiskLayout) {
         if (!flashing_) {
             for (size_t i = 0; i < turn_palette_.size(); ++i)
@@ -591,7 +596,8 @@ void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
         }
     if (!edge_width && !below)
         return;
-    if (auto* bob = capture_edge_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object)) {
+    if (auto* bob = capture_edge_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)),
+                                     int16_t(m.dreg(1)) + burst_drift(m, object), object)) {
         bob->drawn_inside = found == 4;
         bob->flash = flash;
         if (flash)
@@ -602,14 +608,12 @@ void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
 }
 
 void DrawCapture::capture_under_walls(Machine& m) {
-    const uint32_t object = rotate ? find_object(m) : 0;
+    const uint32_t object = find_object(m);
     if (!object)
         return;
-    EdgeBob bob = turned_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object);
-    if (!bob.turns)
-        return;
-    bob.under = true;
-    cur_.turned.push_back(std::move(bob));
+    EdgeBob bob = hole_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object);
+    if (bob.turns)
+        cur_.turned.push_back(std::move(bob));
 }
 
 void DrawCapture::retire_edge_shot(Machine& m, bool player) {
@@ -729,6 +733,13 @@ void DrawCapture::turn(const Machine& m, EdgeBob& bob, int kind, float shown, fl
     bob.first_angle = t.starts;
 }
 
+// Whether a piece of a long enemy of level 2 is still in its hole: the count of what is left until it starts is below 0,
+// or it has just ended and its path is at the first entry.
+bool DrawCapture::hole_waits(const Machine& m, uint32_t object) {
+    const int left = int16_t(m.chip[(object + 0x28) & m.chip_mask] << 8 | m.chip[(object + 0x29) & m.chip_mask]);
+    return left < 0 || (left == 0 && long_at(m, object + 0x4A) == long_at(m, object + 0x46));
+}
+
 EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object) {
     EdgeBob bob;
     if (layout != &kDiskLayout)
@@ -757,11 +768,14 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
         }
         case TurnSource::Heading:
         case TurnSource::HeadingFloor: {
-            const float heading = float(word(object + 0x2C) & 255) * 360.0f / 256.0f;
+            // Before its first step the record still has the heading of the enemy that was in it.
+            const bool waits = (long_at(m, object + 2) & 0xFFFFFF) == kHoleEnemy && hole_waits(m, object);
+            const uint32_t from = waits ? (long_at(m, object + 0x4A) & m.chip_mask) + 2 : object + 0x2C;
+            const float heading = float(word(from) & 255) * 360.0f / 256.0f;
             float off = turn_between(shown + (set.source == TurnSource::HeadingFloor ? 22.5f : 0.0f), heading);
             if (set.orientations == 4)
                 off = std::remainder(off, 180.0f);
-            if (std::fabs(off) < 50.0f) {
+            if (set.any_picture || std::fabs(off) < 50.0f) {
                 target = heading;
                 jump = 40.0f;
                 rate = 1.4f;
@@ -973,7 +987,151 @@ void DrawCapture::capture_turrets(const Machine& m) {
     cur_.turned.insert(at, std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
 }
 
+// An enemy that is drawn behind the walls. One of those that go through the holes of level 2 is captured too when it is
+// not drawn turned.
+EdgeBob DrawCapture::hole_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object) {
+    EdgeBob bob;
+    if (rotate)
+        bob = turned_bob(m, gfx, anchor_x, anchor_y, object);
+    if (!bob.turns && (long_at(m, object + 2) & 0xFFFFFF) == kHoleEnemy && turn_level(long_at(m, kTurnHeader)) == 2) {
+        const TurnPicture p = picture(m, gfx, 0, 0, 0);
+        TurnFrame plain;
+        plain.size = std::max(p.width, p.height);
+        plain.ink.assign(size_t(plain.size) * size_t(plain.size), kNoInk);
+        for (int y = 0; y < p.height; ++y)
+            std::copy_n(p.ink.begin() + y * p.width, p.width, plain.ink.begin() + y * plain.size);
+        bob.turns = plain.size != 0;
+        bob.object = object;
+        bob.seq = seq_;
+        bob.update = kHoleEnemy;
+        bob.sprite = gfx;
+        bob.sprite_bytes = uint32_t(8 + ((p.width + 15) / 16) * 10 * p.height);
+        bob.ax = anchor_x;
+        bob.ay = anchor_y;
+        bob.x = anchor_x - p.px;
+        bob.y = anchor_y - p.py;
+        bob.width = bob.height = plain.size;
+        bob.plain = std::make_shared<const TurnFrame>(std::move(plain));
+    }
+    bob.under = true;
+    return bob;
+}
+
+// The pieces of the long enemies of level 2 wait in a hole, each a step after the one before, and the game draws them
+// from the place where they start, which is already out of it; it removes them before they are in the other one. Here
+// they are also drawn, behind the walls, a few steps before and after that, on the line they follow there.
+void DrawCapture::capture_holes(const Machine& m) {
+    constexpr int kSteps = 3;
+    if (turn_level(long_at(m, kTurnHeader)) != 2 || long_at(m, kHoleEnemy) != kHoleEnemyLong) {
+        leaving_.clear();
+        return;
+    }
+    auto word = [&](uint32_t p) { return uint16_t(m.chip[p & m.chip_mask] << 8 | m.chip[(p + 1) & m.chip_mask]); };
+    const auto along = [&](uint32_t object, int heading) { // a step at its speed
+        const double speed = int16_t(word(object + 0x54)), a = double(heading & 255) * 3.14159265 / 128;
+        return std::array<double, 2>{speed * std::cos(a), speed * std::sin(a)};
+    };
+    // Drawn before those that come after it in the game's lists.
+    const auto turn_of = [&](size_t at) {
+        uint32_t seq = seq_;
+        for (size_t i = at + 1; i < cur_.objects.size() && cur_.objects[i].list == cur_.objects[at].list; ++i)
+            for (const EdgeBob& t : cur_.turned)
+                if (t.object == cur_.objects[i].addr)
+                    seq = std::min(seq, t.seq);
+        return seq;
+    };
+    // The head does not wait: it is a step out of the hole when it appears. It comes from inside in that step.
+    for (EdgeBob& t : cur_.turned) {
+        const uint32_t path = long_at(m, t.object + 0x46) & m.chip_mask;
+        if (t.update == kHoleEnemy && word(path) == 2 && (long_at(m, t.object + 0x4A) & m.chip_mask) == path + 10 &&
+            int16_t(word(t.object + 0x28)) + int16_t(word(t.object + 0x54)) >= int16_t(word(path + 8))) {
+            const auto [dx, dy] = along(t.object, word(path + 2));
+            t.born = true;
+            t.dx = 3 * dx;
+            t.dy = 3 * dy;
+        }
+    }
+    std::vector<EdgeBob> hidden;
+    for (size_t i = 0; i < cur_.objects.size(); ++i) {
+        const ObjectSnap& o = cur_.objects[i];
+        const int left = -int16_t(word(o.addr + 0x28)), speed = int16_t(word(o.addr + 0x54)); // until it starts
+        const uint32_t path = long_at(m, o.addr + 0x4A) & m.chip_mask;
+        if (o.update != kHoleEnemy || left <= 0 || speed <= 0 || left > kSteps * speed || word(path) != 2)
+            continue;
+        const int heading = word(path + 2) & 255, steps = (left + speed - 1) / speed;
+        const auto [dx, dy] = along(o.addr, heading);
+        const uint32_t table = o.kind == 0x118 ? 0x5681A : o.kind == 0x11C ? 0x5683A : 0x567FA; // as at $567CA
+        EdgeBob bob = hole_bob(m, long_at(m, table + uint32_t((heading + 16) >> 1 & 0x1C)) & m.chip_mask,
+                               o.x - steps * dx, o.y - steps * dy, o.addr);
+        if (!bob.turns)
+            continue;
+        bob.seq = turn_of(i);
+        hidden.push_back(std::move(bob));
+    }
+    // The ones that have gone in: their record is given back. They are ahead of the others, which are drawn before them.
+    uint32_t last = 0;
+    for (const EdgeBob& t : cur_.turned)
+        if (t.update == kHoleEnemy)
+            last = std::max(last, t.seq + 1);
+    for (Leaving& l : leaving_) {
+        const bool drawn = std::any_of(cur_.turned.begin(), cur_.turned.end(),
+                                       [&](const EdgeBob& t) { return t.object == l.bob.object && t.under; });
+        if (drawn || l.index + 1 != next_index_ || l.steps >= kSteps ||
+            (!l.steps && (long_at(m, l.bob.object + 2) & 0xFFFFFF) != 0xFEE))
+            continue;
+        const double dy = l.dy + int16_t(word(0xCD8)); // the scroll
+        l.bob.x += l.dx, l.bob.ax += l.dx;
+        l.bob.y += dy, l.bob.ay += dy;
+        l.bob.seq = last ? last : seq_;
+        l.index = next_index_;
+        ++l.steps;
+        hidden.push_back(l.bob);
+    }
+    std::erase_if(leaving_, [&](const Leaving& l) { return l.index != next_index_; });
+    for (const EdgeBob& t : cur_.turned)
+        if (t.under && t.update == kHoleEnemy) {
+            const auto [dx, dy] = along(t.object, word(t.object + 0x2C));
+            leaving_.push_back({t, dx, dy, 0, next_index_});
+        }
+    for (EdgeBob& bob : hidden)
+        cur_.turned.insert(std::find_if(cur_.turned.begin(), cur_.turned.end(),
+                                        [&](const EdgeBob& t) { return t.seq >= bob.seq; }),
+                           std::move(bob));
+}
+
 // A fly is born 10 pixels in front of its ball, on the same line.
+// The game leaves the explosion of a ball where the ball was, while the wall it was on goes on down.
+namespace {
+constexpr uint32_t kWallBall = 0x5541E, kExplosion = 0xF44;
+}
+
+const DrawCapture::Burst* DrawCapture::burst(const Machine& m, uint32_t object) const {
+    const auto it = bursts_.find(object);
+    return it != bursts_.end() && it->second.index + 1 == next_index_ && (long_at(m, object + 2) & 0xFFFFFF) == kExplosion
+               ? &it->second
+               : nullptr;
+}
+
+int DrawCapture::burst_drift(const Machine& m, uint32_t object) const {
+    const Burst* b = burst(m, object);
+    return !b || b->ball ? 0 : b->drift + int16_t(m.chip[0xCD8] << 8 | m.chip[0xCD9]); // the scroll
+}
+
+void DrawCapture::capture_bursts(const Machine& m) {
+    std::unordered_map<uint32_t, Burst> now;
+    if (turn_level(long_at(m, kTurnHeader)) == 4)
+        for (ObjectSnap& o : cur_.objects) {
+            const Burst* b = burst(m, o.addr);
+            if (b) {
+                o.drift = burst_drift(m, o.addr);
+                o.burst = b->ball;
+            }
+            if (b || o.update == kWallBall)
+                now[o.addr] = {next_index_, !b, o.drift};
+        }
+    bursts_ = std::move(now);
+}
+
 void DrawCapture::capture_nests(const Machine& m) {
     constexpr uint32_t kFly = 0x55724, kBall = 0x5541E, kClosed[2] = {0x5F13A, 0x5EA5A}; // on the left and right wall
     constexpr int kBorn = 10, kOut = 36;

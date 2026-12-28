@@ -85,9 +85,14 @@ struct CpuWrite {
 struct ObjectSnap {
     uint32_t addr = 0;
     uint8_t list = 0;
+    uint16_t kind = 0; // +0
     uint32_t update = 0, draw = 0, hit = 0, gfx = 0; // +2, +6, +$A, +$16
     bool sprite = false;  // drawn by the plain sprite routine: $128E, or a jump to it (the API slot $E12)
     int16_t x = 0, y = 0; // +$20, +$24
+    // The explosion of a ball on a wall of level 4, which goes on with the wall: how far that is from where the game
+    // draws it, and whether it was still the ball in the step before.
+    int drift = 0;
+    bool burst = false;
     // A wide beam, the player's (beam 1) or a tank's (beam 2): its length in lines (+$28), the lines its body covers
     // [top, bottom), the left of the body's 32-pixel window and the masks of one line of it.
     uint8_t beam = 0;
@@ -122,10 +127,12 @@ struct EdgeBob {
     bool first_angle = false;    // its first real angle: the step before had none yet
     const TurnSet* turn_set = nullptr;       // null: an eye of the level 4 guardian, made of tiles
     uint32_t sprite = 0, sprite_bytes = 0;   // the sprite the game draws: its blits read these bytes
-    std::shared_ptr<TurnArt> art;            // its picture at any angle
+    std::shared_ptr<TurnArt> art;            // its picture at any angle, or null:
+    std::shared_ptr<const TurnFrame> plain;  // it does not turn, it is only drawn behind the walls
     float base_angle = 0;                    // the angle of the picture that is turned: angle counts from it
     bool flash = false;                      // hit: its shape in one colour
     bool under = false;                      // the game draws it behind the tiles of the walls
+    bool born = false;                       // it comes out of a hole in this step: dx, dy is its way from inside
     bool scenery = false;                    // a turret, made of tiles: it moves with them
 };
 
@@ -152,7 +159,8 @@ struct Step {
     std::vector<CpuWrite> writes;
     std::vector<ObjectSnap> objects;
     std::vector<EdgeBob> edge_bobs;
-    std::vector<EdgeBob> turned; // the enemies drawn turned (DrawCapture::rotate), in the order the game drew them
+    // The enemies drawn turned (DrawCapture::rotate) and those going through a hole, in the order the game drew them.
+    std::vector<EdgeBob> turned;
     std::vector<Nest> nests;
     std::vector<uint16_t> words; // blit A/B/C data (BlitCmd::data)
     uint16_t vars[kVarCount] = {};
@@ -262,6 +270,26 @@ private:
     static uint32_t long_at(const Machine& m, uint32_t a);
 
     void capture_nests(const Machine& m);
+    void capture_holes(const Machine& m);
+    static bool hole_waits(const Machine& m, uint32_t object);
+    EdgeBob hole_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object);
+    struct Leaving {
+        EdgeBob bob;        // as it was last drawn
+        double dx = 0, dy = 0;
+        int steps = 0;      // since then
+        uint32_t index = 0; // the last step it was seen in
+    };
+    std::vector<Leaving> leaving_; // the pieces near a hole of level 2, and those that have gone into it
+    // The balls on the walls of level 4 and their explosions in the last step, by record.
+    struct Burst {
+        uint32_t index = 0; // that step
+        bool ball = false;
+        int drift = 0;
+    };
+    std::unordered_map<uint32_t, Burst> bursts_;
+    const Burst* burst(const Machine& m, uint32_t object) const; // what an explosion was in the step before, or null
+    int burst_drift(const Machine& m, uint32_t object) const;
+    void capture_bursts(const Machine& m);
 
     Step cur_;
     std::vector<uint32_t> flies_;                     // the ones of the last step

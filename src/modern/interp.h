@@ -48,7 +48,6 @@ struct InterpOptions {
     SceneryExtension extension = SceneryExtension::Off;
     bool bottom = false; // the scenery and the sprites go on behind the free parts of the status panel
     bool shade = true;   // and that scenery is darkened
-    bool rotate = false; // the enemies in Step::turned are drawn turned to their angle
     bool turn_grid = false; // ... in the original's own pixels (TurnArt)
     TurnWay turn_way = TurnWay::Enemy; // ... from one of the game's pictures or from all of them
 };

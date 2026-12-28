@@ -620,11 +620,13 @@ PairMotion Interpolator::analyse(const Step* z, const Step& a, const Step& b) co
     int matched = 0, jumped = 0;
     for (const ObjectSnap& o : b.objects) {
         auto it = pa.find(o.addr);
+        if (it != pa.end() && o.burst)
+            mo.objects[o.addr] = {0.0f, float(mo.fg_dy)}; // a ball and its explosion, on the wall
         if (it == pa.end() || it->second->update != o.update)
             continue;
         const bool seen = drawn.count(o.addr) != 0;
         matched += seen;
-        int dx = o.x - it->second->x, dy = o.y - it->second->y;
+        int dx = o.x - it->second->x, dy = o.y + o.drift - it->second->y - it->second->drift;
         if (std::abs(dx) > opt.max_object_jump || std::abs(dy) > opt.max_object_jump) {
             jumped += seen;
             continue;
@@ -881,6 +883,9 @@ Interpolator::Turned Interpolator::turn_now(const EdgeBob& bob, const Step& adja
                 angle += (from_a ? fraction : -fraction) * turn_between(bob.angle, other->angle);
         }
     const float S = float(opt.scale);
+    if (bob.plain)
+        return {&bob, float(x + bob.width / 2.0) * S, float(y + bob.height / 2.0) * S + float(top), {}, bob.plain,
+                int(std::lround(x * opt.scale)), int(std::lround(y * opt.scale)) + top};
     Turned t{&bob, float(x) * S + bob.art->centre_x() * S, float(y) * S + bob.art->centre_y() * S + float(top), {}, nullptr};
     if (!opt.turn_grid)
         t.pose = bob.art->pose(bob.base_angle + angle, opt.turn_way, bob.mirrored);
@@ -1150,16 +1155,21 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
     };
     // The enemies drawn turned take the place of the game's own picture of them: their sprite, or an eye's tiles.
     turned_.clear();
-    const std::vector<EdgeBob> none;
-    const std::vector<EdgeBob>& turning = opt.rotate ? s.turned : none;
+    const std::vector<EdgeBob>& turning = s.turned;
     const auto replaced = [&](const BlitCmd& b) {
         return b.obj && std::any_of(turning.begin(), turning.end(), [&](const EdgeBob& t) {
             return t.object == b.obj && !t.scenery &&
-                   (!t.turn_set || (b.bpt >= t.sprite && b.bpt < t.sprite + t.sprite_bytes) ||
+                   ((!t.turn_set && !t.plain) || (b.bpt >= t.sprite && b.bpt < t.sprite + t.sprite_bytes) ||
                     (b.apt >= t.sprite && b.apt < t.sprite + t.sprite_bytes));
         });
     };
     size_t bi = 0, wi = 0, ti = 0;
+    const auto drift_of = [&](uint32_t object) {
+        for (const ObjectSnap& o : s.objects)
+            if (o.drift && o.addr == object)
+                return o.drift;
+        return 0;
+    };
     uint32_t tiled = 0; // the object being replayed, once it has drawn a tile
     while (bi < s.blits.size() || wi < s.writes.size() || ti < turning.size()) {
         const uint32_t next = std::min(bi < s.blits.size() ? s.blits[bi].seq : ~0u,
@@ -1199,6 +1209,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                     } else if (in_wall(b)) { // an enemy that has just come out of a hole: the wall in front of it
                         dy = f * float(mo.fg_dy);
                     }
+                    dy += float(drift_of(b.obj));
                     if (bi < parts.size() && parts[bi].set) { // the piece's own movement
                         dx = f * parts[bi].dx;
                         dy = f * parts[bi].dy;
@@ -1293,6 +1304,15 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         }
     }
     stats.responsive_ship += shifted_ship;
+    // What comes out of a hole in the other step is already on its way.
+    if (from_a && other_ && mo.ok)
+        for (const EdgeBob& t : other_->turned)
+            if (t.born && !same_bob(t, s)) {
+                Cmd c{false, false, uint8_t(int(Layer::Object) << 4), 0, 0, false, false, 0, 0};
+                c.turned = int(turned_.size());
+                turned_.push_back(turn_now(t, s, mo, f - 1.0f, false, kGutterLines * S));
+                cmds_.push_back(c);
+            }
 
     // An enemy coming out of a hole in a wall, or going into one, draws after itself the tiles of the wall in front of
     // it (Layer::Cover). While in the hole its back reaches past them over the rock of the wall, where the game showed
@@ -2068,7 +2088,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     find_owned(s, *other_, mo, f, from_a);
     if (mo.ok)
         build(s, mo, f, from_a, ship);
-    else if (opt.wide > 0 || opt.bottom || (opt.rotate && !s.turned.empty()))
+    else if (opt.wide > 0 || opt.bottom || !s.turned.empty())
         build(s, PairMotion{}, 0.0f, true);
     two_passes_ = std::any_of(cmds_.begin(), cmds_.end(), [](const Cmd& c) { return c.fx || c.fy; });
     weights_.resize(canvas_.size());
