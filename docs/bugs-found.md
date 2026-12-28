@@ -71,31 +71,6 @@ really a bug, but it shows once the zoom is smooth, so the smooth modes even it 
 
 ![Flames of level 4 on the Amiga, in 1.0.3 and now](images/fix-level4-flames.png)
 
-### Not a bug: the head of the level 4 guardian does move up and down
-
-The guardian with the long tongue moves its head on the Amiga, and here too. `$55C82` adds to its height the table at
-`$55C54` (2, 4, 6, 4, 2, 0, 0, 0 and the same downwards) once per game step: 18 pixels from end to end, about one
-second per cycle. The interpolated picture follows the same path without the steps. (The chart's capture shows the
-port's pictures a few frames after the game's.)
-
-![Height of the guardian's head in the game and in the port](images/level4-guardian-head.png)
-
-### Not a bug: the last guardian scrolls the background at the top of its scene
-
-At the top of the last guardian's scene the foreground stops, but the background and the stars go on scrolling until
-the ship goes back down. The guardian's code does it itself: when the scroll position `$CD0` is zero (the top), it
-calls the background and star routines with the speed in `$CDA`:
-
-    $55D84  tst.w   $cd0.w
-            bne     $55D9E
-            ...
-            move.w  $cda,d0
-            jsr     $ed8        ; scroll the background
-            move.w  $cda,d0
-            jsr     $ede        ; scroll the stars
-
-That is deliberate, so it is left as it is. (A trap that stopped it was tried while working on 1.0.0 and removed, `f372ef0`.)
-
 ## In xenon2-recomp, the port this project started from
 
 Found in the motion interpolation, checked against upstream commit `187f799`. They only show with interpolation on;
@@ -212,20 +187,3 @@ movement (`Presenter::finish_menu_zooms`).
 The smooth zoom took its first and last sizes from the game's first and last steps, neither of which is zero: it sat at
 the first one for a few frames, and disappeared while still visible. **Fix:** the timeline starts and ends at size zero
 (`Presenter::zoom_track`).
-
-## Reported, not reproduced
-
-### Wrong colours for one picture when a zooming text is cut short
-
-Seen on an Intel Mac, on a build from source with another Vulkan version: when fire cuts short a text that is zooming,
-between the credits and the intro, the text shows for one picture in the wrong colours. It has not been reproduced on
-Windows with this version. What was tried:
-
-- Fire at every frame from 105 to 260 and every second one to 420 in the credits, in steps in the high scores, the SELECT
-  screen, the disk's intro and the credits after it. In each picture shown just after, every colour covering 27 pixels or
-  more was looked for among those of the same screens without the press. None was new, apart from streaks of the starfield.
-- The same with pictures taken earlier and later within the frame, and with two ships.
-- The real window, with the pictures read back from the GPU after the CRT shader, at five presses in the disk's intro and
-  the credits.
-
-The cause is still unknown. A recording of it, or whether it also happens with the shader off, would narrow it down.
