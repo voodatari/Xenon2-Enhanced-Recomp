@@ -11,6 +11,8 @@ This project contains no game data. See `README.md` for the legal position.
 - **Smooth turning of the enemies** (Video tab and RecompLauncher): heads, long enemies, tongues, claws and their arms,
   cannons, the turrets in the walls of level 5 and the eyes of the level 4 guardian turn to any angle instead of 45
   degrees at a time, in the original's own pixels. The ones that shoot where they look have finished turning by then.
+  *Turning: pictures* chooses between one picture turned, new ones made between the game's own eight, or what suits
+  each enemy; *Turning: precision*, between the original's pixels and the resolution of the picture quality.
 - The **Amiga Original** profile no longer turns the CRT shader off.
 
 ## [1.0.4] - 2026-12-28
