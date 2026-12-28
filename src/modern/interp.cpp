@@ -77,11 +77,32 @@ int foreground_phase(const Step& s) {
     return -1;
 }
 
+// Where a piece of an object is drawn. The top row of a big object, or of the wall of a hole, starts above the screen
+// buffer, so its blits are placed from their address: left out, that row would move differently from the rest and a gap
+// would open under it.
+struct Place {
+    int x, y, plane;
+};
+bool place_of(const Step& s, const BlitCmd& c, Place& at) {
+    if (c.buffer == 0) {
+        at = {c.x, c.y, c.plane};
+        return true;
+    }
+    const int64_t off = int64_t(c.dpt) - int64_t(s.draw_buf);
+    constexpr int64_t kAbove = int64_t(kGutterLines + 64) * kLineBytes;
+    if (off >= 0 || off < -kAbove)
+        return false;
+    const int in_line = int((off + kAbove) % kLineBytes);
+    at = {(in_line % int(kRowBytes) & ~1) * 8 + c.ash(), signed_line(s, c.dpt), in_line / int(kRowBytes)};
+    return true;
+}
+
 // An enemy coming out of a hole draws the wall in front of it with tiles of its own, in their place on the map. One
 // that only one of the steps has (the enemy has just come out, or has left the hole) stays where the wall is.
 bool on_foreground_grid(const Step& s, int phase, const BlitCmd& t) {
-    return phase >= 0 && t.obj && t.buffer == 0 && t.h <= 16 && t.x % 16 == 0 && t.y % 16 == phase &&
-           s.layout->tile_pc(t.pc);
+    Place at;
+    return phase >= 0 && t.obj && t.h <= 16 && s.layout->tile_pc(t.pc) && place_of(s, t, at) && at.x % 16 == 0 &&
+           (at.y % 16 + 16) % 16 == phase;
 }
 
 // Playfield (lines 0-191) entirely colour 0: the game cleared the screen.
@@ -269,24 +290,6 @@ bool Interpolator::gameplay(const Step& s) {
 // from where the record says is no partner.
 void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) const {
     constexpr float kMaxSlide = 8.0f;
-    // Where a piece is drawn. The top row of a big object starts above the screen buffer, so its blits are placed
-    // from their address: left out, that row would move differently from the rest and a gap would open under it.
-    struct Place {
-        int x, y, plane;
-    };
-    const auto place_of = [](const Step& s, const BlitCmd& c, Place& at) {
-        if (c.buffer == 0) {
-            at = {c.x, c.y, c.plane};
-            return true;
-        }
-        const int64_t off = int64_t(c.dpt) - int64_t(s.draw_buf);
-        constexpr int64_t kAbove = int64_t(kGutterLines + 64) * kLineBytes;
-        if (off >= 0 || off < -kAbove)
-            return false;
-        const int in_line = int((off + kAbove) % kLineBytes);
-        at = {(in_line % int(kRowBytes) & ~1) * 8 + c.ash(), signed_line(s, c.dpt), in_line / int(kRowBytes)};
-        return true;
-    };
     const auto pieces = [&](const Step& s) {
         std::unordered_map<uint32_t, std::vector<uint32_t>> m;
         Place at;
@@ -398,12 +401,19 @@ void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) c
 // some other way. It moves with the scenery instead of with the enemy.
 void Interpolator::measure_walls(const Step* z, const Step& a, const Step& b, PairMotion& mo) const {
     const int fg = mo.fg_dy;
+    // The scroll from z to a. It is not always the one from a to b: when the ship starts to pull the scroll back, or
+    // lets it go on, the wall of the enemy that leaves its hole in that very step came from z the other way.
+    int came = fg;
+    if (z)
+        if (const int pz = foreground_phase(*z), pa = foreground_phase(a); pz >= 0 && pa >= 0)
+            came = (pa - pz + 24) % 16 - 8;
     // p, then q one step later: the same tile one scroll step further on (one the end of the playfield cuts has lost
     // the lines it moved on)
-    const auto moved_on = [&](const Step& sp, const BlitCmd& p, const Step& sq, const BlitCmd& q) {
-        return p.obj == q.obj && p.apt == q.apt && p.plane == q.plane && p.x == q.x && p.buffer == 0 && q.buffer == 0 &&
-               q.y - p.y == fg && (p.h == q.h || (q.y + q.h == kPlayfieldLines && p.h - q.h == fg)) &&
-               sp.layout->tile_pc(p.pc) && sq.layout->tile_pc(q.pc);
+    const auto moved_on = [](const Step& sp, const BlitCmd& p, const Step& sq, const BlitCmd& q, int dy) {
+        Place pp, qp;
+        return p.obj == q.obj && p.apt == q.apt && sp.layout->tile_pc(p.pc) && sq.layout->tile_pc(q.pc) &&
+               place_of(sp, p, pp) && place_of(sq, q, qp) && pp.plane == qp.plane && pp.x == qp.x &&
+               qp.y - pp.y == dy && (p.h == q.h || (qp.y + q.h == kPlayfieldLines && p.h - q.h == dy));
     };
     std::unordered_map<uint32_t, const ObjectSnap*> before;
     if (z)
@@ -415,9 +425,10 @@ void Interpolator::measure_walls(const Step* z, const Step& a, const Step& b, Pa
         const auto old = before.find(t.obj);
         if (record == a.objects.end() || old == before.end() || old->second->update != record->update)
             return false;
-        if (record->x == old->second->x && record->y - old->second->y == fg)
+        if (record->x == old->second->x && record->y - old->second->y == came)
             return false; // the record moved with the scenery too: nothing tells the piece from the rest of it
-        return std::any_of(z->blits.begin(), z->blits.end(), [&](const BlitCmd& p) { return moved_on(*z, p, a, t); });
+        return std::any_of(z->blits.begin(), z->blits.end(),
+                           [&](const BlitCmd& p) { return moved_on(*z, p, a, t, came); });
     };
     const auto mark = [&](const Step& s, std::vector<PairMotion::PartMove>& parts, const Step& other, bool first) {
         const int phase = foreground_phase(s);
@@ -428,11 +439,36 @@ void Interpolator::measure_walls(const Step* z, const Step& a, const Step& b, Pa
                 continue;
             const bool wall = std::any_of(other.blits.begin(), other.blits.end(),
                                           [&](const BlitCmd& q) {
-                                              return first ? moved_on(s, t, other, q) : moved_on(other, q, s, t);
+                                              return first ? moved_on(s, t, other, q, fg)
+                                                           : moved_on(other, q, s, t, fg);
                                           }) ||
                               (first && z && came_from_z(t));
             if (wall)
                 m = {true, 0.0f, float(fg), false};
+        }
+        // The game does not draw a tile that is wholly above the screen, so the top one of the wall has no partner in
+        // the step before it comes in, or after it goes out: it moves as the one right under it, or, when the object
+        // draws no other tile to tell, as the scenery whose grid it is on.
+        for (uint32_t i = 0; i < s.blits.size() && i < parts.size(); ++i) {
+            const BlitCmd& t = s.blits[i];
+            Place at, under;
+            if ((parts[i].set && !parts[i].alone) || !on_foreground_grid(s, phase, t) || !place_of(s, t, at) ||
+                (first ? std::min(at.y + fg, at.y - came) : at.y - fg) > -kGutterLines)
+                continue;
+            bool told = false;
+            for (uint32_t j = 0; j < s.blits.size() && j < parts.size(); ++j) {
+                const PairMotion::PartMove& m = parts[j];
+                if (s.blits[j].obj != t.obj || !m.set || m.alone || !s.layout->tile_pc(s.blits[j].pc) ||
+                    !place_of(s, s.blits[j], under) || under.plane != at.plane)
+                    continue;
+                told = true;
+                if (m.dx == 0 && m.dy == float(fg) && under.x == at.x && under.y == at.y + 16) {
+                    told = false;
+                    break;
+                }
+            }
+            if (!told) // still alone: the other step takes it from here (edge_rows)
+                parts[i] = {true, 0.0f, float(fg), true};
         }
     };
     mark(a, mo.part_a, b, true);
@@ -898,6 +934,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
     for (const BlitCmd& b : s.blits)
         if (among(last_list, b.obj) && !s.layout->tile_pc(b.pc) && !among(flames, b.obj))
             flames.push_back(b.obj);
+    const int other_phase = other_ ? foreground_phase(*other_) : -1;
     // A big object made of tiles gains and loses rows at the top of the screen as it moves, and the game only draws
     // the rows that are on screen in each step. Moving this step's rows would leave the background showing where only
     // the other step has a row, so that row is taken from there.
@@ -909,7 +946,10 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             const PairMotion::PartMove& m = other_parts[i];
             if (t.obj != obj || !m.alone || m.dy == 0 || !s.layout->tile_pc(t.pc) || signed_line(*other_, t.dpt) >= 3)
                 continue;
-            Cmd c{true, false, uint8_t(int(layer_of(t, *s.layout)) << 4), 0, 0, false, false, 0, i, -1, other_};
+            const bool wall = !t.p2 && m.dx == 0 && m.dy == float(mo.fg_dy) && !among(flames, obj) &&
+                              on_foreground_grid(*other_, other_phase, t);
+            Cmd c{true, false, uint8_t(int(wall ? Layer::Cover : layer_of(t, *s.layout)) << 4), 0, 0, false, false, 0,
+                  i, -1, other_};
             const float g = from_a ? f - 1.0f : f + 1.0f;
             place(c, g * m.dx, g * m.dy);
             cmds_.push_back(c);
@@ -1116,12 +1156,13 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
     // it (Layer::Cover). While in the hole its back reaches past them over the rock of the wall, where the game showed
     // it: its own sprite is kept out of the wall beyond that column (Wall).
     walls_.clear();
-    const int64_t base = int64_t(s.draw_buf) - int64_t(kGutterLines) * kLineBytes;
     for (const Cmd& c : cmds_) {
-        if (!c.blit || c.from || c.layer >> 4 != int(Layer::Cover))
+        if (!c.blit || c.layer >> 4 != int(Layer::Cover))
             continue;
-        const BlitCmd& t = s.blits[c.index];
-        const int64_t off = int64_t(t.dpt & s.chip_mask) - base;
+        const Step& of = c.from ? *c.from : s;
+        const BlitCmd& t = of.blits[c.index];
+        const int64_t off =
+            int64_t(t.dpt & of.chip_mask) - (int64_t(of.draw_buf) - int64_t(kGutterLines) * kLineBytes);
         if (!t.obj || off < 0 || among(last_list, t.obj))
             continue;
         const int line = int(off / kLineBytes), x = int(off % kRowBytes) * 8;
