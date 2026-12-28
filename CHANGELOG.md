@@ -12,7 +12,11 @@ This project contains no game data. See `README.md` for the legal position.
   cannons, the turrets in the walls of level 5 and the eyes of the level 4 guardian turn to any angle instead of 45
   degrees at a time, in the original's own pixels. The ones that shoot where they look have finished turning by then.
   *Turning: pictures* chooses between one picture turned, new ones made between the game's own eight, or what suits
-  each enemy; *Turning: precision*, between the original's pixels and the resolution of the picture quality.
+  each enemy; *Turning: precision*, between the original's pixels and the resolution of the picture quality. The new
+  pictures have edges as smooth as the drawn ones, with colours between the sixteen of the palette where needed.
+- **Level 1**: no more line under the first boss when it goes down while the scroll is pulled back.
+- **Level 2**: the heads of the snakes no longer shake as they go back into their hole.
+- **Level 4**: the flies come out from inside the balls on the walls; their wings showed behind them.
 - The **Amiga Original** profile no longer turns the CRT shader off.
 
 ## [1.0.4] - 2026-12-28
