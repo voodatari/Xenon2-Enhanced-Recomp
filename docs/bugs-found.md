@@ -151,6 +151,20 @@ size and routine at each step, so they were never paired at all. **Fix:** the pi
 and stay with the scenery, on their own layer below the objects, which the view under the status panel remembers too
 (commits `b91985a`, `c6496ed`).
 
+### Holes flicker at the top of the screen and when the scroll turns back
+
+In level 4, with the ship pulling the scroll back while enemies come out of the holes, two pieces of wall were still
+taken for parts of the enemy:
+- **The one that starts above the screen.** Its place was only known for tiles that start on it, so the back of the
+  enemy showed over the rock beside the hole. The nest of level 1 had a loose line at its edge for the same reason.
+- **The last one the enemy draws, when the scroll changes direction in that step.** It was looked for in the step before
+  with the scroll of the step after, so it was not found, and the wall slid out with the enemy for a few pictures.
+
+**Fix:** tiles above the screen are placed from their address (`place_of`), and the step before is compared with its own
+scroll (`Interpolator::measure_walls`).
+
+![The holes in 1.0.3 and now](images/fix-hole-wall.png)
+
 ### The snakes of level 3 go over the wall of the last arena
 
 While the arena of the level 3 guardian scrolls in, the snakes came out of the right-hand hole in front of its pillar

@@ -11,6 +11,7 @@ This project contains no game data. See `README.md` for the legal position.
 - **The sparks of Super Nashwan Power are interpolated**: they moved once per game step.
 - **Level 3**: the snakes no longer go over the pillar of the last arena while it scrolls in.
 - **Level 4**: enemies, items and ships are always in front of the flames. On the Amiga the flames go over them.
+- **Holes in the walls** no longer flicker at the top of the screen, or when pulling the scroll back as an enemy leaves.
 - **A notice before the first game**: if the game drops frames, turn off *Keep the GPU clock up* (System tab). It is in
   the README too.
 
