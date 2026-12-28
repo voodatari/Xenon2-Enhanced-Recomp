@@ -8,6 +8,7 @@
 #include "cpu/m68k.h"
 
 #include <algorithm>
+#include <bit>
 #include <iterator>
 
 namespace x2::modern {
@@ -116,6 +117,8 @@ void DrawCapture::reset() {
     flash_.clear();
     early_done_ = false;
     steps_.clear();
+    flies_.clear();
+    born_.clear();
     turning_.clear();
     arts_.clear();
     turn_palette_known_ = false;
@@ -364,6 +367,8 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             o = long_at(m, o + 0x12) & m.chip_mask;
         }
     }
+    if (layout == &kDiskLayout)
+        capture_nests(m);
     if (rotate && layout == &kDiskLayout) {
         if (!flashing_) {
             for (size_t i = 0; i < turn_palette_.size(); ++i)
@@ -796,17 +801,26 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
     bob.mirrored = set.mirrored >> sprite.orientation & 1;
     std::shared_ptr<TurnArt>& art = art_at(m, base);
     if (!art) {
-        std::array<TurnPicture, 8> pictures, whole;
-        const TurnSet* all = set.part_of ? turn_sprite(set.level, set.part_of).set : nullptr;
-        for (int k = 0; k < 8; ++k) {
-            if (const uint32_t at = set.sprites[sprite.phase][k % set.orientations])
-                pictures[size_t(k)] = picture(m, at, set.px, set.py, 45.0f * float(k));
-            if (all)
-                whole[size_t(k)] = picture(m, all->sprites[0][k % all->orientations], all->px, all->py, 45.0f * float(k));
+        const auto all = [&](const TurnSet& of, int phase) {
+            std::array<TurnPicture, 8> pictures;
+            for (int k = 0; k < 8; ++k)
+                if (const uint32_t at = of.sprites[phase][k % of.orientations])
+                    pictures[size_t(k)] = picture(m, at, of.px, of.py, 45.0f * float(k));
+            return pictures;
+        };
+        std::array<TurnPicture, 8> pictures = all(set, sprite.phase);
+        TurnJoin join;
+        if (set.pieces[0]) {
+            const TurnSet &under = *turn_sprite(set.level, set.pieces[0]).set, &over = *turn_sprite(set.level, set.pieces[1]).set;
+            const std::array<TurnPicture, 8> rest = all(under, 0), last = all(over, 0);
+            for (size_t k = 0; k < 8; ++k)
+                join.whole[k] = joined(rest[k], last[k]);
+            if (&set == &over)
+                join.rest = rest;
         }
         art = std::make_shared<TurnArt>(std::move(pictures), set.base, set.px - std::floor(set.px),
-                                        set.py - std::floor(set.py), set.drawing, uint8_t(set.mirrored | set.over),
-                                        std::move(whole));
+                                        set.py - std::floor(set.py), set.drawing, uint8_t(set.mirrored | set.over), set.soft,
+                                        std::move(join));
         art->palette(turn_palette_);
     }
     bob.art = art;
@@ -959,6 +973,58 @@ void DrawCapture::capture_turrets(const Machine& m) {
     cur_.turned.insert(at, std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
 }
 
+// A fly is born 10 pixels in front of its ball, on the same line.
+void DrawCapture::capture_nests(const Machine& m) {
+    constexpr uint32_t kFly = 0x55724, kBall = 0x5541E, kClosed[2] = {0x5F13A, 0x5EA5A}; // on the left and right wall
+    constexpr int kBorn = 10, kOut = 36;
+    std::vector<uint32_t> flies;
+    if (turn_level(long_at(m, kTurnHeader)) == 4)
+        for (const ObjectSnap& o : cur_.objects) {
+            if (o.update != kFly)
+                continue;
+            flies.push_back(o.addr);
+            auto born = std::find_if(born_.begin(), born_.end(), [&](const auto& b) { return b.first == o.addr; });
+            const bool is_new = std::find(flies_.begin(), flies_.end(), o.addr) == flies_.end();
+            if (is_new && born != born_.end())
+                born = born_.erase(born), born = born_.end();
+            const auto ball = std::find_if(cur_.objects.begin(), cur_.objects.end(), [&](const ObjectSnap& b) {
+                return b.update == kBall && (is_new ? b.y == o.y && std::abs(b.x - o.x) == kBorn
+                                                    : born != born_.end() && b.addr == born->second);
+            });
+            if (ball == cur_.objects.end() || std::abs(ball->x - o.x) > kOut || std::abs(ball->y - o.y) > kOut) {
+                if (born != born_.end())
+                    born_.erase(born);
+                continue;
+            }
+            if (is_new)
+                born_.push_back({o.addr, ball->addr});
+            Nest nest;
+            nest.fly = o.addr;
+            nest.ball = ball->addr;
+            nest.right = ball->x > kWidth / 2;
+            const uint32_t picture = kClosed[nest.right];
+            auto word = [&](uint32_t p) { return uint16_t(m.chip[p] << 8 | m.chip[p + 1]); };
+            const int width = word(picture + 4), height = word(picture + 6) + 1;
+            if (width <= 0 || width > 32 || height > 64)
+                continue;
+            nest.x = ball->x - int16_t(word(picture));
+            nest.y = ball->y - int16_t(word(picture + 2));
+            const uint32_t bytes = uint32_t((width + 15) / 16) * 2; // of a line of each plane; the fifth is the shape
+            uint32_t all = 0;
+            for (int row = 0; row < height; ++row) {
+                const uint32_t at = picture + 8 + bytes * (5 * uint32_t(row) + 4);
+                nest.rows.push_back(uint32_t(word(at)) << 16 | (bytes > 2 ? word(at + 2) : 0));
+                all |= nest.rows.back();
+            }
+            if (!all)
+                continue;
+            nest.mouth = nest.right ? std::countl_zero(all) : 32 - std::countr_zero(all);
+            cur_.nests.push_back(std::move(nest));
+        }
+    std::erase_if(born_, [&](const auto& b) { return std::find(flies.begin(), flies.end(), b.first) == flies.end(); });
+    flies_ = std::move(flies);
+}
+
 // The eyes of the level 4 guardian are not sprites: each is four tiles, which its draw routine takes from a table by the
 // direction it looks to. They are captured when the step is complete, at the place of its first blit.
 void DrawCapture::capture_eyes(const Machine& m) {
@@ -985,7 +1051,8 @@ void DrawCapture::capture_eyes(const Machine& m) {
                 if (TurnPicture& p = pictures[kEyeLooks[side][k]]; p.ink.empty())
                     p = {32, 32, 16, 16, 45.0f * float(kEyeLooks[side][k]),
                          tiles_ink(m, long_at(m, kEyeTables[side] + 4 * k) & 0xFFFFFF)};
-            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, TurnDrawing::Cleaned, uint8_t(0));
+            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, TurnDrawing::Cleaned, uint8_t(0),
+                                            true);
             art->palette(turn_palette_);
         }
         bob.art = art;

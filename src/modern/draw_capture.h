@@ -129,6 +129,16 @@ struct EdgeBob {
     bool scenery = false;                    // a turret, made of tiles: it moves with them
 };
 
+// A fly of level 4 coming out of its ball on the wall. The game draws it whole, behind the ball, and its wings stuck out
+// on the side of the wall: it is only seen inside the closed ball, which the open one shows, and past its mouth.
+struct Nest {
+    uint32_t fly = 0, ball = 0;
+    int x = 0, y = 0;    // the picture of the closed ball
+    bool right = false;  // on the right wall: its mouth looks to the left
+    int mouth = 0;       // the column past it
+    std::vector<uint32_t> rows; // its shape, the first pixel in the highest bit
+};
+
 // Game variables sampled at the swap (memory-map.md, timing.md): the Var enum and the addresses are in modern/layout.h,
 // one layout per game build.
 
@@ -143,6 +153,7 @@ struct Step {
     std::vector<ObjectSnap> objects;
     std::vector<EdgeBob> edge_bobs;
     std::vector<EdgeBob> turned; // the enemies drawn turned (DrawCapture::rotate), in the order the game drew them
+    std::vector<Nest> nests;
     std::vector<uint16_t> words; // blit A/B/C data (BlitCmd::data)
     uint16_t vars[kVarCount] = {};
     std::array<uint16_t, kStars * 3> stars{};
@@ -250,7 +261,11 @@ private:
     void capture_words(const Machine& m, BlitCmd& b);
     static uint32_t long_at(const Machine& m, uint32_t a);
 
+    void capture_nests(const Machine& m);
+
     Step cur_;
+    std::vector<uint32_t> flies_;                     // the ones of the last step
+    std::vector<std::pair<uint32_t, uint32_t>> born_; // those still coming out, with their ball
     std::vector<Step> steps_;
     uint32_t next_index_ = 0;
     uint32_t seq_ = 0;

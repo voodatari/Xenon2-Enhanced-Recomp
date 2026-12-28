@@ -31,7 +31,8 @@ struct TurnSet {
     TurnDrawing drawing = TurnDrawing::Turned;
     uint32_t leads = 0;      // the update routine of the first link, whose heading is the next record's
     uint8_t over = 0;        // bit k: picture k is as in a mirror, and it is not shown so: the light would change sides
-    uint32_t part_of = 0;    // a sprite of the set this one is a piece of: both turn as one
+    bool soft = false;       // the pictures that are made have tones between the inks and smooth edges
+    std::array<uint32_t, 2> pieces{}; // sprites of the sets it is made of, in the order they are drawn: they turn as one
     float rate = 0.8f;       // how fast it turns after a change of direction, per step
 };
 

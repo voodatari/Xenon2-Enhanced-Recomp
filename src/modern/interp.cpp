@@ -79,13 +79,15 @@ int foreground_phase(const Step& s) {
 
 // Where a piece of an object is drawn. The top row of a big object, or of the wall of a hole, starts above the screen
 // buffer, so its blits are placed from their address: left out, that row would move differently from the rest and a gap
-// would open under it.
+// would open under it. A sprite behind the walls ($1438) has its mask shifted beforehand: its blits go to whole words,
+// and only the shift of the picture says where in the word it is.
 struct Place {
     int x, y, plane;
 };
 bool place_of(const Step& s, const BlitCmd& c, Place& at) {
+    const int shift = c.ash() ? c.ash() : c.con1 >> 12;
     if (c.buffer == 0) {
-        at = {c.x, c.y, c.plane};
+        at = {c.x - c.ash() + shift, c.y, c.plane};
         return true;
     }
     const int64_t off = int64_t(c.dpt) - int64_t(s.draw_buf);
@@ -93,7 +95,7 @@ bool place_of(const Step& s, const BlitCmd& c, Place& at) {
     if (off >= 0 || off < -kAbove)
         return false;
     const int in_line = int((off + kAbove) % kLineBytes);
-    at = {(in_line % int(kRowBytes) & ~1) * 8 + c.ash(), signed_line(s, c.dpt), in_line / int(kRowBytes)};
+    at = {(in_line % int(kRowBytes) & ~1) * 8 + shift, signed_line(s, c.dpt), in_line / int(kRowBytes)};
     return true;
 }
 
@@ -111,6 +113,12 @@ bool blank(const Step& s) {
         return true;
     const uint8_t* p = &s.image[size_t(kGutterLines) * kLineBytes];
     return std::all_of(p, p + size_t(kPlayfieldLines) * kLineBytes, [](uint8_t v) { return v == 0; });
+}
+
+uint32_t lerp_pixel(uint32_t a, uint32_t b, int w) { // w of 128
+    const uint32_t v = 128 - uint32_t(w), u = uint32_t(w);
+    return (((a & 255) * v + (b & 255) * u) >> 7) | ((((a >> 8) & 255) * v + ((b >> 8) & 255) * u) >> 7) << 8 |
+           ((((a >> 16) & 255) * v + ((b >> 16) & 255) * u) >> 7) << 16 | 0xFF000000u;
 }
 
 uint32_t rgba_of(uint16_t c) {
@@ -342,8 +350,9 @@ void Interpolator::measure_parts(const Step& a, const Step& b, PairMotion& mo) c
             const int own[2] = {qp.x - pp.x, qp.y - pp.y};
             for (int axis = 0; axis < 2; ++axis) {
                 // A piece that stays where it is while the record moves (the wall in front of an enemy coming out of
-                // it) says nothing about the others.
-                if (!own[axis] && move[axis] != 0)
+                // it) says nothing about the others, unless the scenery moves: then it is no wall, but an object that
+                // goes down as much as the scroll goes back.
+                if (!own[axis] && move[axis] != 0 && (axis == 0 || mo.fg_dy == 0))
                     continue;
                 if (!told[axis])
                     offset[axis] = extra[axis];
@@ -674,7 +683,7 @@ void Interpolator::replay_blit(const Step& s, const BlitCmd& b, int ox, int oy, 
         for (const Wall& wl : walls_)
             if (behind && wl.obj == behind && xa <= wl.x1 && xb >= wl.x0 && ya <= wl.y1 && yb >= wl.y0)
                 return true;
-        return false;
+        return std::any_of(nests_.begin(), nests_.end(), [&](const NestNow& n) { return n.nest->fly == behind; });
     };
     for (int y = 0; y < b.h; ++y, dpt += uint32_t(dmod)) {
         for (int x = 0; x < b.w; ++x, wd += 3, dpt += uint32_t(inc)) {
@@ -884,9 +893,69 @@ Interpolator::Turned Interpolator::turn_now(const EdgeBob& bob, const Step& adja
     return t;
 }
 
-void Interpolator::draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const {
+uint8_t Interpolator::Turned::draw(int px, int py, int scale, bool grid, const uint32_t* colours, uint32_t& to) const {
+    const auto over = [&](uint32_t colour, uint8_t ink, int cover) { // cover of 255
+        if (cover < 8)
+            return kNoInk;
+        if (bob->flash)
+            colour = colours[ink = 7];
+        to = cover >= 252 ? colour : lerp_pixel(to, colour, (cover * 128 + 127) / 255);
+        return ink;
+    };
+    if (frame) {
+        const int fx = px - left, fy = py - top, size = frame->size * scale;
+        if (fx < 0 || fy < 0 || fx >= size || fy >= size)
+            return kNoInk;
+        const size_t at = size_t(fy / scale) * size_t(frame->size) + size_t(fx / scale);
+        if (frame->tone.empty())
+            return frame->ink[at] == kNoInk ? kNoInk : over(colours[frame->ink[at]], frame->ink[at], 255);
+        const TurnTone& t = frame->tone[at];
+        return over(lerp_pixel(colours[t.a], colours[t.b], (t.mix * 128 + 127) / 255), t.mix < 128 ? t.a : t.b, t.cover);
+    }
+    const float s = float(scale);
+    const float u = grid ? (std::floor(float(px) / s) + 0.5f) * s : float(px) + 0.5f;
+    const float v = grid ? (std::floor(float(py) / s) + 0.5f) * s : float(py) + 0.5f;
+    if (!pose.soft) {
+        const uint8_t ink = pose.at((u - x) / s, (v - y) / s);
+        return ink == kNoInk ? kNoInk : over(colours[ink], ink, 255);
+    }
+    // Sixteen places of the canvas pixel, of the picture and of the one it goes to.
+    float red = 0, green = 0, blue = 0, all = 0, most = 0;
+    uint8_t ink = kNoInk;
+    const auto add = [&](const TurnPicture& p, const TurnPose::Place& place, float share) {
+        for (int i = 0; i < 16; ++i) {
+            const float a = (u + (float(i % 4) - 1.5f) / 4 - x) / s, b = (v + (float(i / 4) - 1.5f) / 4 - y) / s;
+            uint8_t own = place.in(p, a, b);
+            if (own == kNoInk && pose.under)
+                own = pose.under->at(a, b);
+            if (own == kNoInk)
+                continue;
+            const uint32_t c = colours[own & 15];
+            red += share * float(c & 255);
+            green += share * float(c >> 8 & 255);
+            blue += share * float(c >> 16 & 255);
+            all += share;
+            if (share > most) {
+                most = share;
+                ink = own;
+            }
+        }
+    };
+    add(*pose.picture, pose.place, (1 - pose.share) / 16);
+    if (pose.next)
+        add(*pose.next, pose.next_place, pose.share / 16);
+    const float cover = pose.next ? std::clamp((all - 0.5f) * (1 + 4 * pose.share) + 0.5f, 0.0f, 1.0f) : all;
+    if (cover <= 0)
+        return kNoInk;
+    const auto byte = [&](float c) { return uint32_t(std::lround(std::min(c / all, 255.0f))); };
+    return over(byte(red) | byte(green) << 8 | byte(blue) << 16 | 0xFF000000u, ink, int(std::lround(cover * 255)));
+}
+
+void Interpolator::draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) {
     const int S = opt.scale;
     const Turned& t = turned_[size_t(c.turned)];
+    std::vector<uint32_t>& tones = pass ? tones2_ : tones_;
+    const uint32_t* colours = &palette_[c.layer];
     const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0); // a turret: with its tiles
     const int half = t.bob->width * S / 2 + 1 + S;
     const int xa = std::max(int(t.x) + ox - half, 0), xb = std::min(int(t.x) + ox + half + 1, w_);
@@ -894,13 +963,19 @@ void Interpolator::draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* 
               yb = std::min({int(t.y) + oy + half + 1, y1, (kGutterLines + kPlayfieldLines) * S});
     for (int y = ya; y < yb; ++y)
         for (int x = xa; x < xb; ++x) {
-            const uint8_t ink = t.ink(x - ox, y - oy, S, opt.grid);
-            if (ink >= 16 || (c.behind && behind_wall(c.behind, x, y, pass)))
-                continue;
             const size_t at = size_t(y) * size_t(w_) + size_t(x);
-            if (t.bob->under && (cv[at] >> 4 == int(Layer::Tiles) || cv[at] >> 4 == int(Layer::Cover)))
+            const int under = (cv[at] & ~kToned) >> 4;
+            if (t.bob->under && (under == int(Layer::Tiles) || under == int(Layer::Cover)))
+                continue;
+            uint32_t colour = cv[at] & kToned ? tones[at] : palette_[cv[at]];
+            const uint8_t ink = t.draw(x - ox, y - oy, S, opt.grid, colours, colour);
+            if (ink == kNoInk || (c.behind && behind_wall(c.behind, x, y, pass)))
                 continue;
             cv[at] = uint8_t(ink | c.layer);
+            if (colour != colours[ink]) {
+                cv[at] |= kToned;
+                tones[at] = colour;
+            }
             wp[at] = c.w;
         }
 }
@@ -990,7 +1065,11 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         for (uint32_t i = 0; i < other_->blits.size() && i < other_parts.size(); ++i) {
             const BlitCmd& t = other_->blits[i];
             const PairMotion::PartMove& m = other_parts[i];
-            if (t.obj != obj || !m.alone || m.dy == 0 || !s.layout->tile_pc(t.pc) || signed_line(*other_, t.dpt) >= 3)
+            if (t.obj != obj || !m.alone || m.dy == 0 || !s.layout->tile_pc(t.pc))
+                continue;
+            // A row this step would have on screen is not missing: the object has another picture there (the legs of
+            // the first boss).
+            if (float(signed_line(*other_, t.dpt)) + (from_a ? -m.dy : m.dy) > float(-kGutterLines))
                 continue;
             const bool wall = !t.p2 && m.dx == 0 && m.dy == float(mo.fg_dy) && !among(flames, obj) &&
                               on_foreground_grid(*other_, other_phase, t);
@@ -1262,13 +1341,28 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             }))
             c.behind = turned_[size_t(c.turned)].bob->object;
 
+    nests_.clear();
+    for (const Nest& nest : s.nests) {
+        const auto ball = mo.objects.find(nest.ball);
+        Cmd at{};
+        if (ball != mo.objects.end())
+            place(at, f * ball->second[0], f * ball->second[1]);
+        nests_.push_back({&nest, nest.x * S + at.ox, (kGutterLines + nest.y) * S + at.oy, at.fx, at.fy});
+        for (Cmd& c : cmds_)
+            if (c.turned >= 0 ? turned_[size_t(c.turned)].bob->object == nest.fly
+                              : c.blit && !c.from && s.blits[c.index].obj == nest.fly)
+                c.behind = nest.fly;
+    }
+
     // Those tiles of wall hide only their own enemy. The game draws them after every object drawn before, so the wing
     // of a ship flying past the hole went under the wall; here the enemy and its wall are drawn before the rest, and
     // so are the flames.
     if (!walls_.empty() || !flames.empty()) {
         const auto owned = [&](const Cmd& c) {
             if (c.turned >= 0)
-                return c.behind != 0 || among(flames, turned_[size_t(c.turned)].bob->object);
+                return (c.behind != 0 && std::none_of(nests_.begin(), nests_.end(),
+                                                      [&](const NestNow& n) { return n.nest->fly == c.behind; })) ||
+                       among(flames, turned_[size_t(c.turned)].bob->object);
             if (!c.blit || (c.layer >> 4 != int(Layer::Object) && c.layer >> 4 != int(Layer::Cover)))
                 return false;
             const BlitCmd& t = (c.from ? *c.from : s).blits[c.index];
@@ -1289,6 +1383,14 @@ bool Interpolator::behind_wall(uint32_t obj, int x, int y, int pass) const {
             const int dx = pass && w.fx, dy = pass && w.fy;
             if (x >= w.x0 + dx && x < w.x1 + dx && y >= w.y0 + dy && y < w.y1 + dy)
                 return true;
+        }
+    for (const NestNow& n : nests_)
+        if (n.nest->fly == obj) {
+            const int S = opt.scale, px = x - n.x - (pass && n.fx), py = y - n.y - (pass && n.fy);
+            const int column = px >= 0 ? px / S : -1, row = py >= 0 ? py / S : -1;
+            if (n.nest->right ? column >= n.nest->mouth : column < n.nest->mouth)
+                return column < 0 || column > 31 || row < 0 || row >= int(n.nest->rows.size()) ||
+                       !(n.nest->rows[size_t(row)] & 0x80000000u >> column);
         }
     return false;
 }
@@ -1376,14 +1478,6 @@ int Interpolator::blend_weight(int tag_a, int tag_b) const {
     return 0; // the sides of the surround only show the scenery
 }
 
-namespace {
-uint32_t lerp_pixel(uint32_t a, uint32_t b, int w) { // w of 128
-    const uint32_t v = 128 - uint32_t(w), u = uint32_t(w);
-    return (((a & 255) * v + (b & 255) * u) >> 7) | ((((a >> 8) & 255) * v + ((b >> 8) & 255) * u) >> 7) << 8 |
-           ((((a >> 16) & 255) * v + ((b >> 16) & 255) * u) >> 7) << 16 | 0xFF000000u;
-}
-} // namespace
-
 void Interpolator::band_finish(int y0, int y1, const uint32_t* pal, uint32_t* out, size_t stride) {
     const int top = kGutterLines * opt.scale;
     for (int Y = y0; Y < y1; ++Y) {
@@ -1391,22 +1485,26 @@ void Interpolator::band_finish(int y0, int y1, const uint32_t* pal, uint32_t* ou
         uint32_t* dst = out + size_t(Y - top) * stride;
         if (!two_passes_) {
             for (int X = 0; X < w_; ++X)
-                dst[X] = pal[src[X]];
+                dst[X] = src[X] & kToned ? tones_[size_t(Y) * size_t(w_) + size_t(X)] : pal[src[X]];
             continue;
         }
         const uint8_t* src2 = &canvas2_[size_t(Y) * size_t(w_)];
         const uint8_t* wa = &weights_[size_t(Y) * size_t(w_)];
         const uint8_t* wb = &weights2_[size_t(Y) * size_t(w_)];
         for (int X = 0; X < w_; ++X) {
-            const int a = src[X], b = src2[X];
-            if (a == b) {
+            int a = src[X], b = src2[X];
+            if (a == b && !(a & kToned)) {
                 dst[X] = pal[a];
                 continue;
             }
+            const uint32_t from = a & kToned ? tones_[size_t(Y) * size_t(w_) + size_t(X)] : pal[a];
+            const uint32_t to = b & kToned ? tones2_[size_t(Y) * size_t(w_) + size_t(X)] : pal[b];
+            a &= ~kToned;
+            b &= ~kToned;
             // The owner of the higher layer says how far the motion is; the scenery layers all move together.
             const int ta = a >> 4, tb = b >> 4;
             const int w = std::max(ta, tb) < int(Layer::Stars) ? blend_weight(ta, tb) : tb > ta ? wb[X] : wa[X];
-            dst[X] = w ? lerp_pixel(pal[a], pal[b], w) : pal[a];
+            dst[X] = w ? lerp_pixel(from, to, w) : from;
         }
     }
     if (opt.wide > 0)
@@ -1424,9 +1522,12 @@ int Interpolator::side_source_width() const {
     }
 }
 void Interpolator::snapshot(int y0, int y1, const uint8_t* cv, uint8_t* snap) {
+    const auto copy = [](const uint8_t* from, size_t count, uint8_t* to) { // in its 16 colours
+        for (size_t i = 0; i < count; ++i)
+            to[i] = uint8_t(from[i] & ~kToned);
+    };
     if (opt.bottom && cv == canvas_.data())
-        std::memcpy(scenery_.data() + size_t(y0) * size_t(w_), cv + size_t(y0) * size_t(w_),
-                    size_t(y1 - y0) * size_t(w_));
+        copy(cv + size_t(y0) * size_t(w_), size_t(y1 - y0) * size_t(w_), scenery_.data() + size_t(y0) * size_t(w_));
     if (opt.wide <= 0)
         return;
     const size_t SW = size_t(side_source_width());
@@ -1434,7 +1535,7 @@ void Interpolator::snapshot(int y0, int y1, const uint8_t* cv, uint8_t* snap) {
         const size_t row = size_t(Y) * size_t(w_);
         for (int side = 0; side < 2; ++side) {
             const size_t from = row + (side ? size_t(w_) - SW : 0), to = (size_t(Y) * 2 + size_t(side)) * SW;
-            std::memcpy(&snap[to], &cv[from], SW);
+            copy(&cv[from], SW, &snap[to]);
         }
     }
 }
@@ -1701,7 +1802,7 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
             const int drawn = scenery_[at] >> 4;
             if (drawn == int(Layer::Far) || drawn == int(Layer::Tiles))
                 continue;
-            if (c == x && (canvas_[at] != base_[at] || (two_passes_ && (canvas2_[at] >> 4) >= int(Layer::Stars))))
+            if (c == x && (canvas_[at] != base_[at] || (two_passes_ && ((canvas2_[at] & ~kToned) >> 4) >= int(Layer::Stars))))
                 continue; // a star or an object is there
             uint32_t colour;
             if (scenery_at(y, c, colour))
@@ -1761,7 +1862,7 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
         if (behind_wall(bob.object, x, G + y, 0)) // inside the wall of its hole
             return;
         if (y < kPlayfieldLines * S) {
-            if (x >= 0 && x < w_ && (canvas_[size_t(G + y) * size_t(w_) + size_t(x)] >> 4) < int(Layer::Stars))
+            if (x >= 0 && x < w_ && (canvas_[size_t(G + y) * size_t(w_) + size_t(x)] & ~kToned) >> 4 < int(Layer::Stars))
                 out[size_t(y) * stride + x] = colour;
         } else if ((x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)]) &&
                    (seen(y, column(x), 0) >> 4) != int(Layer::Cover)) // behind the wall of its hole
@@ -1780,8 +1881,9 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
             const Turned now = turn_now(bob, from_a ? b : a, mo, f, from_a, 0);
             for (int y = std::max(top, kPlayfieldLines * S - gap); y < std::min(top + bob.height * S, kLines * S); ++y)
                 for (int x = std::max(left, -border); x < std::min(left + bob.width * S, w_ + border); ++x)
-                    if (const uint8_t ink = now.ink(x, y, S, opt.grid); ink < 16)
-                        plot(bob, x, y, palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink]);
+                    if (uint32_t colour = out[ptrdiff_t(size_t(y) * stride) + x];
+                        now.draw(x, y, S, opt.grid, palette + 16 * int(bob.p2 ? Layer::Object2 : Layer::Object), colour) != kNoInk)
+                        plot(bob, x, y, colour);
             continue;
         }
         for (int sy = 0; sy < bob.height; ++sy) {
@@ -1902,12 +2004,8 @@ void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const 
                 for (int x = std::max(left, inner_left); x < std::min(left + bob.width * scale, inner_right); ++x) {
                     if (!whole && x >= 0 && x < w_)
                         continue;
-                    const uint8_t ink = now.ink(x, y, scale, opt.grid);
-                    if (ink >= 16)
-                        continue;
-                    out[ptrdiff_t(size_t(y) * stride) + x] =
-                        palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink];
-                    drawn = true;
+                    drawn |= now.draw(x, y, scale, opt.grid, palette + 16 * int(bob.p2 ? Layer::Object2 : Layer::Object),
+                                      out[ptrdiff_t(size_t(y) * stride) + x]) != kNoInk;
                 }
             }
         }
@@ -1991,6 +2089,11 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
         canvas2_.resize(canvas_.size());
         weights2_.resize(canvas_.size());
     }
+    if (!turned_.empty()) {
+        tones_.resize(canvas_.size());
+        if (two_passes_)
+            tones2_.resize(canvas_.size());
+    }
     if (opt.wide > 0) {
         snap_idx_.resize(size_t(h_) * 2 * size_t(side_source_width()));
         if (two_passes_)
@@ -2000,7 +2103,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     }
 
     // Palette blended per channel from a's to b's: exact at t = 0 and 1 (index = the canvas byte, Layer << 4 | colour).
-    uint32_t pal[16 * 7];
+    std::array<uint32_t, 16 * 7>& pal = palette_;
     for (int i = 0; i < 16; ++i) {
         uint32_t p = rgba_of(palette_override ? palette_override[i] : s.palette[i]);
         if (mo.ok && !palette_override) {
@@ -2026,15 +2129,15 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
         band_replay(s, edge(k), edge(k + 1), canvas_.data(), weights_.data(), snap_idx_.data(), 0);
         if (two_passes_)
             band_replay(s, edge(k), edge(k + 1), canvas2_.data(), weights2_.data(), snap_idx2_.data(), 1);
-        band_finish(edge(k), edge(k + 1), pal, out, stride);
+        band_finish(edge(k), edge(k + 1), pal.data(), out, stride);
     };
     if (bands == 1)
         job(0);
     else
         pool_->run(bands, job);
     if (opt.bottom)
-        draw_below(a, b, mo, t, s, f, from_a, pal, out, stride);
-    draw_edge_bobs(s, from_a ? b : a, mo, f, from_a, pal, out, stride);
+        draw_below(a, b, mo, t, s, f, from_a, pal.data(), out, stride);
+    draw_edge_bobs(s, from_a ? b : a, mo, f, from_a, pal.data(), out, stride);
 }
 
 void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, float t, std::vector<uint8_t>& rgba) {

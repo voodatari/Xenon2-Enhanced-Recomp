@@ -43,7 +43,7 @@
   <s id="native">Smooth, low-res</s>
   <s id="help_ships_on_top">The ship and its accessories are drawn above the enemies. In the original a big enemy hides them when they fly over it.</s>
   <s id="help_smooth_turns">Heads, long enemies, claws, cannons and the eyes of the level 4 guardian turn to any angle. In the original they have a picture for every 45 degrees.</s>
-  <s id="help_turns_type">One: one of the game's pictures is turned. In-between: the game's eight are kept and seven new ones are made between each two. By enemy: what suits each one best.</s>
+  <s id="help_turns_type">One: one of the game's pictures is turned. In-between: the game's eight are kept and fifteen new ones are made between each two. By enemy: what suits each one best.</s>
   <s id="help_turns_grid">Original pixels: the turned pictures keep the original's pixels. High: they turn at the resolution of the picture quality.</s>
   <s id="help_text_fade">The texts of the menus and the credits fade in and out quickly instead of appearing and disappearing at once. Needs interpolation or a zoom other than Original.</s>
   <s id="help_level_fade">A level fades in when it starts (also back from the shop or after a lost ship) and fades out when it is left for the shop or the loading screen, instead of cutting at once. Needs Smooth motion or Extend to 16:9.</s>

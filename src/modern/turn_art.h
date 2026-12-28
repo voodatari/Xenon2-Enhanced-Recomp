@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the xenon2-recomp authors
-// The pictures of an enemy that turns, at any angle, in the original's own pixels and colours. No colours are mixed. They
+// The pictures of an enemy that turns, at any angle, in the original's own pixels. They
 // are made once for each angle, from the pictures in the player's own game:
 //   from one of its pictures, turned (FittedArt). Where its light and its shadow are drawn in it (Lit), they are taken
 //   out and drawn again for each angle: the light always comes from the same side.
@@ -15,7 +15,7 @@
 
 namespace x2::modern {
 
-constexpr int kTurnSteps = 64;          // angles in a whole turn
+constexpr int kTurnSteps = 128;         // angles in a whole turn
 constexpr uint8_t kNoInk = 0xFF;        // transparent
 using TurnPalette = std::array<uint16_t, 16>; // 0RGB
 
@@ -31,10 +31,19 @@ struct TurnPicture {
     }
 };
 
+// Both in one, turned about the same place: b is drawn over a.
+TurnPicture joined(const TurnPicture& a, const TurnPicture& b);
+
+// A tone between two inks, and how much of the pixel it covers; what is under it shows through the rest.
+struct TurnTone {
+    uint8_t a = 0, b = 0, mix = 0, cover = 0; // mix: how much of b
+};
+
 // A picture made for an angle: size x size, the centre of the turn at size / 2 + the fraction of the art.
 struct TurnFrame {
     int size = 0;
     std::vector<uint8_t> ink;
+    std::vector<TurnTone> tone; // or empty: the inks are all there is
 };
 
 // How the game made its pictures for each angle.
@@ -55,11 +64,22 @@ enum class TurnWay : uint8_t {
 struct TurnPose {
     std::shared_ptr<const TurnPicture> picture; // null: there is only the frame
     const TurnPicture* under = nullptr;         // what does not turn with it
-    float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
+    struct Place {
+        float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
+        uint8_t in(const TurnPicture& p, float u, float v) const { return p.at(a * u + b * v + x, c * u + d * v + y); }
+    } place, next_place;
+    const TurnPicture* next = nullptr; // the picture it goes to, and how much of it there is already
+    float share = 0;
+    bool soft = false; // with smooth edges
     uint8_t at(float u, float v) const { // from the centre of the turn, in the original's pixels
-        const uint8_t ink = picture->at(a * u + b * v + x, c * u + d * v + y);
+        const uint8_t ink = place.in(*picture, u, v);
         return ink == kNoInk && under ? under->at(u, v) : ink;
     }
+};
+
+// What the pictures of a piece go with: all of it, to turn as one, and what the piece is drawn over.
+struct TurnJoin {
+    std::array<TurnPicture, 8> whole, rest;
 };
 
 class MadeArt;
@@ -69,9 +89,10 @@ public:
     // Eight pictures 45 degrees apart from orientation 0 (an empty one: the game has none), or just one, at `base`.
     // fx, fy: where in a pixel the centre of the turn is. over: bit k, picture k is turned over: the game has it as in a
     // mirror.
-    // whole: the pictures of what it is a part of, turned about the same place, to turn together with it.
-    TurnArt(std::array<TurnPicture, 8> pictures, int base, float fx, float fy, TurnDrawing drawing, uint8_t over,
-            std::array<TurnPicture, 8> whole = {});
+    // soft: the pictures that are made have tones between the inks, and smooth edges.
+    // join: what it is a piece of, turned about the same place.
+    TurnArt(std::array<TurnPicture, 8> pictures, int base, float fx, float fy, TurnDrawing drawing, uint8_t over, bool soft,
+            TurnJoin join = {});
     // A turret of the walls of level 5: its eight 32 x 32 pictures hold the plate it stands on and its shadow too.
     static std::shared_ptr<TurnArt> turret(const std::array<std::vector<uint8_t>, 8>& pictures);
 
@@ -91,17 +112,18 @@ public:
 
 private:
     bool single(TurnWay way) const;
-    bool part() const { return !whole_[size_t(base_)].ink.empty(); }
     enum class Kind { Single, Fitted, Between };
     std::shared_ptr<MadeArt> made(Kind kind, bool mirrored) const;
     std::vector<uint8_t> turned(const TurnPicture& p, float degrees) const;
     std::vector<uint8_t> relit(float degrees) const;
     void take_light_out();
 
-    std::array<TurnPicture, 8> pictures_, whole_;
+    std::array<TurnPicture, 8> pictures_;
+    TurnJoin join_;
     int count_ = 0, base_ = 0, size_ = 0;
     float fx_ = 0, fy_ = 0;
     TurnDrawing drawing_ = TurnDrawing::Turned;
+    bool soft_ = false;
     TurnPicture under_;                     // of a turret: its plate
     std::vector<uint8_t> unlit_;            // the base picture without its shadow, size x size
     TurnPicture large_unlit_;               // eight times larger with its edges smoothed

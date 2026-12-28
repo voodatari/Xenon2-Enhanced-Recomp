@@ -323,6 +323,24 @@ TurnPicture quarter(const TurnPicture& p) {
 
 } // namespace
 
+TurnPicture joined(const TurnPicture& a, const TurnPicture& b) {
+    TurnPicture out;
+    const float left = std::floor(std::max(a.px, b.px)), top = std::floor(std::max(a.py, b.py));
+    out.px = left + a.px - std::floor(a.px);
+    out.py = top + a.py - std::floor(a.py);
+    out.angle = a.angle;
+    out.width = int(std::ceil(out.px + std::max(float(a.width) - a.px, float(b.width) - b.px)));
+    out.height = int(std::ceil(out.py + std::max(float(a.height) - a.py, float(b.height) - b.py)));
+    out.ink.resize(size_t(out.width) * size_t(out.height));
+    for (int y = 0; y < out.height; ++y)
+        for (int x = 0; x < out.width; ++x) {
+            const float u = float(x) + 0.5f - out.px, v = float(y) + 0.5f - out.py;
+            const uint8_t over = b.at(u, v);
+            out.ink[size_t(y * out.width + x)] = over == kNoInk ? a.at(u, v) : over;
+        }
+    return out;
+}
+
 // The pictures of an enemy for each step of its turn. They are made in the background, the ones that are wanted first,
 // and nothing waits for them: until one is ready the closest one that is takes its place.
 class MadeArt {
@@ -338,7 +356,7 @@ public:
         }
         wanted_ = step;
         const std::lock_guard lock(mutex_);
-        for (int away = 0; away <= kTurnSteps / 16; ++away)
+        for (int away = 0; away <= kTurnSteps / 32; ++away)
             for (const int at : {step + away, step - away})
                 if (const auto& f = frames_[size_t(at + kTurnSteps) % size_t(kTurnSteps)])
                     return f;
@@ -351,10 +369,7 @@ public:
                     far = d;
                     p = &q;
                 }
-            auto f = std::make_shared<TurnFrame>();
-            f->size = size_;
-            f->ink = as_it_is(*p);
-            own = std::move(f);
+            own = std::make_shared<TurnFrame>(as_it_is(*p));
         }
         return own;
     }
@@ -388,12 +403,12 @@ protected:
     MadeArt(const std::array<TurnPicture, 8>& pictures, int size, float cx, float cy)
         : size_(size), cx_(cx), cy_(cy), own_(pictures) {}
     virtual void prepare() = 0;
-    virtual std::vector<uint8_t> made(float degrees) = 0;
+    virtual TurnFrame made(float degrees) = 0;
 
-    std::vector<uint8_t> as_it_is(const TurnPicture& p) const {
-        std::vector<uint8_t> out(size_t(size_) * size_t(size_));
-        for (size_t i = 0; i < out.size(); ++i)
-            out[i] = p.at(float(int(i) % size_) + 0.5f - cx_, float(int(i) / size_) + 0.5f - cy_);
+    TurnFrame as_it_is(const TurnPicture& p) const {
+        TurnFrame out{size_, std::vector<uint8_t>(size_t(size_) * size_t(size_)), {}};
+        for (size_t i = 0; i < out.ink.size(); ++i)
+            out.ink[i] = p.at(float(int(i) % size_) + 0.5f - cx_, float(int(i) / size_) + 0.5f - cy_);
         return out;
     }
 
@@ -414,9 +429,7 @@ private:
             if (frames_[size_t(step)])
                 return;
         }
-        auto f = std::make_shared<TurnFrame>();
-        f->size = size_;
-        f->ink = made(float(step) * 360.0f / float(kTurnSteps));
+        auto f = std::make_shared<TurnFrame>(made(float(step) * 360.0f / float(kTurnSteps)));
         const std::lock_guard lock(mutex_);
         if (!frames_[size_t(step)])
             frames_[size_t(step)] = std::move(f);
@@ -661,7 +674,159 @@ private:
     std::array<TurnPicture, 8> large_;
 };
 
+using Tint = std::array<float, 4>; // red, green, blue (0 to 1, times the last one) and how much of the pixel it covers
+
+// Whoever drew the game's pictures put, on every step of a slanted line, a pixel of a colour in between, and gave each
+// one its own light. The pictures between them are made the same way, with every tone there is and not only the sixteen:
+// what the pixel covers of the nearer picture (Catmull-Rom, which neither blurs nor sharpens it), and its light on the
+// way to that of the other one. The lines go over from one to the other near the middle.
+class Toner {
+public:
+    Toner(const TurnPalette& palette, std::initializer_list<const std::array<TurnPicture, 8>*> all) {
+        uint32_t inks = 0;
+        for (const auto* pictures : all)
+            for (const TurnPicture& p : *pictures)
+                for (const uint8_t ink : p.ink)
+                    if (ink != kNoInk)
+                        inks |= 1u << (ink & 15);
+        for (size_t i = 0; i < 16; ++i)
+            tints_[i] = {float(palette[i] >> 8 & 15) / 15, float(palette[i] >> 4 & 15) / 15, float(palette[i] & 15) / 15};
+        for (uint8_t a = 0; a < 16; ++a)
+            for (uint8_t b = a; b < 16; ++b) {
+                if (!(inks >> a & 1) || !(inks >> b & 1) || (a == b && inks != 1u << a))
+                    continue;
+                Mix m{a, b, {}, {}, 0};
+                float length = 0;
+                for (size_t c = 0; c < 3; ++c) {
+                    m.from[c] = tints_[a][c];
+                    m.by[c] = tints_[b][c] - tints_[a][c];
+                    length += m.by[c] * m.by[c];
+                }
+                m.scale = length > 0 ? 1 / length : 0;
+                mixes_.push_back(m);
+            }
+    }
+
+    // What is at a place of a picture, from its corner. over: seen where the picture has nothing, `du`, `dv` further.
+    Tint at(const TurnPicture& p, float x, float y, const TurnPicture* over = nullptr, float du = 0, float dv = 0) const {
+        const auto weights = [](float t, float* w) { // of the pixels at -1, 0, 1 and 2, t past the second one
+            w[0] = ((-0.5f * t + 1) * t - 0.5f) * t;
+            w[1] = (1.5f * t - 2.5f) * t * t + 1;
+            w[2] = ((-1.5f * t + 2) * t + 0.5f) * t;
+            w[3] = (0.5f * t - 0.5f) * t * t;
+        };
+        const float u = x - 0.5f, v = y - 0.5f;
+        const int left = int(std::floor(u)), top = int(std::floor(v));
+        Tint sum{};
+        if (!over && (left < -2 || top < -2 || left > p.width || top > p.height))
+            return sum;
+        float across[4], down[4];
+        weights(u - float(left), across);
+        weights(v - float(top), down);
+        for (int j = 0; j < 4; ++j)
+            for (int i = 0; i < 4; ++i) {
+                uint8_t ink = ink_at(p, left + i - 1, top + j - 1);
+                if (ink == kNoInk && over)
+                    ink = ink_at(*over, int(std::floor(float(left + i) - 0.5f + du)), int(std::floor(float(top + j) - 0.5f + dv)));
+                if (ink == kNoInk)
+                    continue;
+                const float w = across[i] * down[j];
+                for (size_t c = 0; c < 3; ++c)
+                    sum[c] += w * tints_[ink & 15][c];
+                sum[3] += w;
+            }
+        sum[3] = std::clamp(sum[3], 0.0f, 1.0f);
+        for (size_t c = 0; c < 3; ++c)
+            sum[c] = std::clamp(sum[c], 0.0f, sum[3]);
+        return sum;
+    }
+
+    // The lines of the picture it goes to, 0 to a half, by how near its angle is, 0 to a half.
+    static float lines_at(float away) {
+        const float x = std::clamp((away - 0.3f) / 0.4f, 0.0f, 1.0f);
+        return x * x * (3 - 2 * x);
+    }
+    // The nearer picture on its way to the other one: away of it, 0 to a half.
+    static void towards(std::vector<Tint>& now, const std::vector<Tint>& other, int size, float away) {
+        const std::vector<Tint> light = blurred(now, size), other_light = blurred(other, size);
+        const float lines = lines_at(away);
+        for (size_t i = 0; i < now.size(); ++i) {
+            Tint& p = now[i];
+            for (size_t c = 0; c < 4; ++c)
+                p[c] += (other[i][c] - p[c]) * lines;
+            if (p[3] > 0) { // what only one of them has is there or is not, more than half seen through
+                const float cover = std::clamp((p[3] - 0.5f) * (1 + 4 * lines) + 0.5f, 0.0f, 1.0f), by = cover / p[3];
+                for (float& c : p)
+                    c *= by;
+            }
+            if (light[i][3] > 0.02f && other_light[i][3] > 0.02f)
+                for (size_t c = 0; c < 3; ++c)
+                    p[c] += (away - lines) * p[3] * (other_light[i][c] / other_light[i][3] - light[i][c] / light[i][3]);
+        }
+    }
+    TurnFrame frame(const std::vector<Tint>& from, int size) const {
+        TurnFrame out{size, std::vector<uint8_t>(from.size(), kNoInk), std::vector<TurnTone>(from.size())};
+        for (size_t i = 0; i < from.size(); ++i)
+            if (from[i][3] > 0.04f) {
+                out.tone[i] = tone_of(from[i]);
+                if (from[i][3] >= 0.5f)
+                    out.ink[i] = out.tone[i].mix < 128 ? out.tone[i].a : out.tone[i].b;
+            }
+        return out;
+    }
+
+private:
+    static std::vector<Tint> blurred(const std::vector<Tint>& from, int size) {
+        constexpr int kReach = 5;
+        float weights[2 * kReach + 1], sum = 0;
+        for (int i = -kReach; i <= kReach; ++i)
+            sum += weights[i + kReach] = std::exp(-float(i * i) / 8.0f);
+        std::vector<Tint> now = from, next(from.size());
+        for (const int step : {1, size}) {
+            for (int y = 0; y < size; ++y)
+                for (int x = 0; x < size; ++x) {
+                    const int along = step == 1 ? x : y, at = y * size + x;
+                    Tint t{};
+                    for (int i = std::max(-kReach, -along); i <= std::min(kReach, size - 1 - along); ++i)
+                        for (size_t c = 0; c < 4; ++c)
+                            t[c] += weights[i + kReach] / sum * now[size_t(at + i * step)][c];
+                    next[size_t(at)] = t;
+                }
+            now.swap(next);
+        }
+        return now;
+    }
+    // Two of the picture's inks and how much of each, the closest to a colour: it follows the palette then.
+    TurnTone tone_of(const Tint& t) const {
+        const float r = t[0] / t[3], g = t[1] / t[3], b = t[2] / t[3];
+        TurnTone best;
+        float least = 1e9f;
+        for (const Mix& m : mixes_) {
+            const float x = r - m.from[0], y = g - m.from[1], z = b - m.from[2];
+            const float along = std::clamp((x * m.by[0] + y * m.by[1] + z * m.by[2]) * m.scale, 0.0f, 1.0f);
+            const float dx = x - along * m.by[0], dy = y - along * m.by[1], dz = z - along * m.by[2];
+            if (const float far = dx * dx + dy * dy + dz * dz; far < least) {
+                least = far;
+                best = {m.a, m.b, uint8_t(std::lround(along * 255)), 0};
+            }
+        }
+        best.cover = uint8_t(std::lround(t[3] * 255));
+        return best;
+    }
+
+    struct Mix {
+        uint8_t a, b;
+        float from[3], by[3], scale;
+    };
+    std::array<std::array<float, 3>, 16> tints_{};
+    std::vector<Mix> mixes_;
+};
+
 } // namespace
+
+bool none(const std::array<TurnPicture, 8>& pictures) {
+    return std::all_of(pictures.begin(), pictures.end(), [](const TurnPicture& p) { return p.ink.empty(); });
+}
 
 // The side of the square, with the centre of the turn in its middle, that holds the pictures at every angle.
 int size_of(const std::array<TurnPicture, 8>& pictures) {
@@ -682,11 +847,12 @@ int size_of(const std::array<TurnPicture, 8>& pictures) {
 class FittedArt : public MadeArt {
 public:
     // Pictures 45 degrees apart; where the game has none, an empty one. exact: they are one picture turned by quarters,
-    // which need no fitting. whole: those whose movement they have. part: they are a piece of those, not the same ones.
-    FittedArt(const std::array<TurnPicture, 8>& pictures, const std::array<TurnPicture, 8>& whole, int size, float cx,
-              float cy, bool exact, bool part, const TurnPalette& palette)
-        : MadeArt(pictures, size, cx, cy), exact_(exact), painter_(size, cx, cy, palette), whole_(whole),
-          whole_size_(size_of(whole)), part_(part) {
+    // which need no fitting. join: what they are a piece of, or nothing.
+    FittedArt(const std::array<TurnPicture, 8>& pictures, const TurnJoin& join, int size, float cx,
+              float cy, bool exact, bool soft, const TurnPalette& palette)
+        : MadeArt(pictures, size, cx, cy), exact_(exact), painter_(size, cx, cy, palette), whole_(none(join.whole) ? pictures : join.whole),
+          rest_(join.rest), whole_size_(size_of(whole_)), part_(!none(join.rest)), soft_(soft),
+          toner_(palette, {&pictures, &join.rest}) {
         for (size_t i = 0; i < 16; ++i)
             lights_[i] = light_of(palette[i]);
         for (size_t k = 0; k < 8; ++k)
@@ -702,8 +868,8 @@ public:
         float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
         Vec operator()(float u, float v) const { return {a * u + b * v + x, c * u + d * v + y}; }
     };
-    // The nearer picture (and the other one it goes to, if it is wanted) at an angle.
-    Place place(float degrees, Place* other = nullptr) {
+    // The nearer picture (and the other one it goes to, if it is wanted) at an angle. share: how much is seen of that one.
+    Place place(float degrees, Place* other = nullptr, float* share = nullptr) {
         degrees = std::fmod(std::fmod(degrees, 360.0f) + 360.0f, 360.0f);
         size_t k = size_t(degrees / 45) % 8;
         while (own_[k].ink.empty())
@@ -733,6 +899,8 @@ public:
             std::swap(a, b);
         if (other)
             *other = b;
+        if (share)
+            *share = exact_ ? 0 : Toner::lines_at(std::min(t, 1 - t));
         return a;
     }
 
@@ -742,11 +910,13 @@ protected:
         for (size_t k = 0; k < 8; ++k) {
             if (own_[k].ink.empty())
                 continue;
-            TurnPicture rest = own_[k];
-            take_details(rest, details_[k], lights_);
-            painter_.add(k, own_[k], rest);
+            if (!soft_) {
+                TurnPicture rest = own_[k];
+                take_details(rest, details_[k], lights_);
+                painter_.add(k, own_[k], rest);
+            }
             if (!exact_)
-                soft_[k] = softened(whole_[k], painter_.colours());
+                light_[k] = softened(whole_[k], painter_.colours());
         }
         for (size_t k = 0; k < 8; ++k)
             if (!own_[k].ink.empty() && next_[k] <= 2)
@@ -793,7 +963,7 @@ private:
         return out;
     }
     const Soft& soft_at(size_t k, Vec q) const {
-        const Blurred& b = soft_[k];
+        const Blurred& b = light_[k];
         const int x = std::clamp(int((q.x + whole_[k].px + 4) * kFine), 0, b.width - 1),
                   y = std::clamp(int((q.y + whole_[k].py + 4) * kFine), 0, b.height - 1);
         return b.at[size_t(y) * size_t(b.width) + size_t(x)];
@@ -862,7 +1032,69 @@ private:
         return known = best;
     }
 
-    std::vector<uint8_t> made(float degrees) override {
+    TurnFrame made(float degrees) override { return soft_ ? shaded(degrees) : painted(degrees); }
+
+    TurnFrame shaded(float degrees) {
+        Place places[2];
+        places[0] = place(degrees, &places[1]);
+        const float own = std::fabs(std::remainder(degrees - 45.0f * float(places[0].index), 360.0f));
+        if (own < 0.01f)
+            return as_it_is(*places[0].picture);
+        std::vector<Tint> now = sampled(*places[0].picture, nullptr, places[0]);
+        const size_t from = std::min(places[0].index, places[1].index), to = std::max(places[0].index, places[1].index);
+        if (!exact_ && from != to) {
+            const float span = 45.0f * float(std::min(to - from, 8 - (to - from))), away = std::min(own / span, 0.5f);
+            const std::vector<Tint> other = sampled(*places[1].picture, nullptr, places[1]);
+            toner_.towards(now, other, size_, away);
+        }
+        if (!round_.empty())
+            keep_round(now);
+        if (part_)
+            close_joint(places[0], now);
+        return toner_.frame(now, size_);
+    }
+
+    // over: what is seen where the picture has nothing.
+    std::vector<Tint> sampled(const TurnPicture& p, const TurnPicture* over, const Place& where) const {
+        std::vector<Tint> out(size_t(size_) * size_t(size_));
+        for (int y = 0; y < size_; ++y)
+            for (int x = 0; x < size_; ++x) {
+                const Vec q = where(float(x) + 0.5f - cx_, float(y) + 0.5f - cy_);
+                out[size_t(y * size_ + x)] = toner_.at(p, q.x + p.px, q.y + p.py, over, over ? over->px - p.px : 0, over ? over->py - p.py : 0);
+            }
+        return out;
+    }
+    // The outline that all its pictures have, as smooth as the rest.
+    void keep_round(std::vector<Tint>& now) const {
+        const std::vector<Tint> from = now;
+        for (int y = 0; y < size_; ++y)
+            for (int x = 0; x < size_; ++x) {
+                const size_t i = size_t(y * size_ + x);
+                const float cover = float(round_[i]) / 255;
+                const float u = float(x) + 0.5f - cx_, v = float(y) + 0.5f - cy_, r = std::max(1.0f, std::hypot(u, v));
+                Tint t = from[i];
+                for (int in = 1; in < 5 && cover > 0 && t[3] < 0.7f; ++in) // the nearest one, towards the centre
+                    t = from[size_t(int(cy_ + v - v / r * float(in)) * size_ + int(cx_ + u - u / r * float(in)))];
+                for (size_t c = 0; c < 4; ++c)
+                    now[i][c] = t[3] > 0 ? std::clamp(t[c] / t[3], 0.0f, 1.0f) * cover : 0;
+            }
+    }
+    // A piece is drawn over the rest, and both are smooth on their side of the joint: what they leave open there.
+    void close_joint(const Place& p, std::vector<Tint>& now) const {
+        const TurnPicture& rest = rest_[p.index];
+        const std::vector<Tint> under = sampled(rest, nullptr, p), both = sampled(*p.picture, &rest, p);
+        for (size_t i = 0; i < now.size(); ++i) {
+            const float open = 1 - under[i][3], cover = open > 0.01f ? 1 - (1 - both[i][3]) / open : 0;
+            if (under[i][3] < 0.02f || cover < now[i][3] + 0.02f)
+                continue;
+            const Tint& t = now[i][3] > 0.2f ? now[i] : both[i];
+            const Tint from = t;
+            for (size_t c = 0; c < 4; ++c)
+                now[i][c] = from[c] / from[3] * std::min(cover, 1.0f);
+        }
+    }
+
+    TurnFrame painted(float degrees) {
         const int n = size_;
         const size_t count = size_t(n) * size_t(n);
         std::vector<uint8_t> out(count, kNoInk);
@@ -876,8 +1108,6 @@ private:
         });
         // The glints, whole, where they are in the nearer picture.
         const Place& p = places[0];
-        if (part_)
-            close_joint(p, out);
         const float whole = p.a * p.d - p.b * p.c;
         for (const Detail& d : details_[p.index]) {
             const float x = d.x - p.x, y = d.y - p.y;
@@ -888,27 +1118,7 @@ private:
                     if (uint8_t& to = out[size_t(ay * n + ax)]; d.loose || to != kNoInk)
                         to = dot.ink;
         }
-        return out;
-    }
-
-    // Both sides of the joint of a piece with the rest have their corners rounded off: what is missing there.
-    void close_joint(const Place& p, std::vector<uint8_t>& out) const {
-        const TurnPicture& rest = whole_[p.index];
-        for (int y = 0; y < size_; ++y)
-            for (int x = 0; x < size_; ++x) {
-                uint8_t& to = out[size_t(y * size_ + x)];
-                if (to != kNoInk)
-                    continue;
-                const Vec q = p(float(x) + 0.5f - cx_, float(y) + 0.5f - cy_);
-                bool here = false, there = false;
-                for (int i = 0; i < 25; ++i) {
-                    const float u = q.x + float(i % 5 - 2), v = q.y + float(i / 5 - 2);
-                    here = here || p.picture->at(u, v) != kNoInk;
-                    there = there || rest.at(u, v) != kNoInk;
-                }
-                if (here && there)
-                    to = p.picture->at(q.x, q.y) != kNoInk ? p.picture->at(q.x, q.y) : rest.at(q.x, q.y);
-            }
+        return {size_, std::move(out), {}};
     }
 
     // Something round (an eye) has the same outline at every angle, and it is that of the game's pictures.
@@ -931,19 +1141,21 @@ private:
             return;
         round_.resize(n * n);
         for (size_t i = 0; i < n * n; ++i)
-            round_[i] = 2 * there[i] > pictures;
+            round_[i] = soft_ ? uint8_t(255 * there[i] / pictures) : 2 * there[i] > pictures;
     }
 
     bool exact_;
     Painter painter_;
     std::array<float, 16> lights_{};
-    std::array<TurnPicture, 8> whole_;
+    std::array<TurnPicture, 8> whole_, rest_;
     int whole_size_;
-    bool part_; // of something else, whose pictures are whole_
+    bool part_; // of something else, whose other pictures are rest_
+    bool soft_;
+    Toner toner_;
     std::array<size_t, 8> next_{};
     std::array<std::vector<Detail>, 8> details_;
-    std::vector<uint8_t> round_; // the outline of something round, or empty
-    std::array<Blurred, 8> soft_;
+    std::vector<uint8_t> round_; // the outline of something round, or empty (soft: how much of each pixel is in it, of 255)
+    std::array<Blurred, 8> light_;
     std::array<Fit, 8> fits_;
 };
 
@@ -954,8 +1166,8 @@ private:
 // matched one to one, and the thin arms that join two parts.
 class BetweenArt : public MadeArt {
 public:
-    BetweenArt(const std::array<TurnPicture, 8>& pictures, int size, float cx, float cy, const TurnPalette& palette)
-        : MadeArt(pictures, size, cx, cy) {
+    BetweenArt(const std::array<TurnPicture, 8>& pictures, int size, float cx, float cy, bool soft, const TurnPalette& palette)
+        : MadeArt(pictures, size, cx, cy), soft_(soft), toner_(palette, {&pictures}) {
         for (size_t i = 0; i < 16; ++i) {
             const float r = float(palette[i] >> 8 & 15) / 15, g = float(palette[i] >> 4 & 15) / 15,
                         b = float(palette[i] & 15) / 15, light = 0.3f * r + 0.59f * g + 0.11f * b;
@@ -1081,14 +1293,14 @@ private:
         return p.soft[size_t(y) * size_t(p.soft_width) + size_t(x)];
     }
 
-    std::vector<uint8_t> made(float angle) override {
+    TurnFrame made(float angle) override {
         const size_t k = size_t(angle / 45) % 8;
         const Parts &a = pictures_[k], &b = pictures_[(k + 1) % 8];
         const float to_a = std::remainder(angle - a.whole.angle, 360.0f), to_b = std::remainder(angle - b.whole.angle, 360.0f);
         if (std::fabs(to_a) < 0.01f || std::fabs(to_b) < 0.01f)
             return as_it_is(std::fabs(to_a) < 0.01f ? a.whole : b.whole);
         if (to_a < 0 || to_b > 0) // the game has only one of them: that one, turned
-            return only(std::fabs(to_a) < std::fabs(to_b) ? a : b, std::fabs(to_a) < std::fabs(to_b) ? to_a : to_b);
+            return {size_, only(std::fabs(to_a) < std::fabs(to_b) ? a : b, std::fabs(to_a) < std::fabs(to_b) ? to_a : to_b), {}};
         return between(a, b, to_a, to_b);
     }
     std::vector<uint8_t> only(const Parts& p, float degrees) const {
@@ -1112,7 +1324,7 @@ private:
     }
 
     // to_a, to_b: how much each is turned here, one forwards and the other backwards.
-    std::vector<uint8_t> between(const Parts& a, const Parts& b, float to_a, float to_b) const {
+    TurnFrame between(const Parts& a, const Parts& b, float to_a, float to_b) const {
         const float t = to_a / (to_a - to_b);
         const bool first = t < 0.5f;
         const Parts& near = first ? a : b;
@@ -1149,6 +1361,8 @@ private:
                     which[i] = uint8_t(m);
                 }
         }
+        if (soft_)
+            return toned(a.whole, b.whole, turn_a, turn_b, t, [&](size_t i) { return movements[which[i]]; });
         std::vector<uint8_t> out(count);
         const float part = first ? t : t - 1;
         const Turn& turn = first ? turn_a : turn_b;
@@ -1160,9 +1374,45 @@ private:
             for (size_t i = 0; i < count; ++i)
                 if (const uint8_t ink = taken(near.arms, i, turn, 0, 0).most(0.22f); ink != kNoInk)
                     out[i] = ink;
-        tidy(out, as_it_is(a.whole), as_it_is(b.whole), first);
+        tidy(out, as_it_is(a.whole).ink, as_it_is(b.whole).ink, first);
         put_details(out, a, b, to_a, to_b, t);
-        return out;
+        return {size_, std::move(out), {}};
+    }
+
+    // The same with every tone there is. A pixel takes a little of what the movements of those around it bring to it:
+    // where two different ones meet nothing breaks.
+    template <class Which>
+    TurnFrame toned(const TurnPicture& a, const TurnPicture& b, const Turn& turn_a, const Turn& turn_b, float t,
+                    const Which& movement) const {
+        const Turn still(0);
+        const auto brought = [&](const TurnPicture& p, const Turn& turn, float part) {
+            std::vector<Tint> out(size_t(size_) * size_t(size_));
+            for (int y = 0; y < size_; ++y)
+                for (int x = 0; x < size_; ++x) {
+                    Tint& to = out[size_t(y * size_ + x)];
+                    float all = 0;
+                    for (int j = 0; j < 9; ++j) {
+                        static constexpr float kShare[9] = {1, 2, 1, 2, 4, 2, 1, 2, 1};
+                        const int nx = x + j % 3 - 1, ny = y + j / 3 - 1;
+                        if (nx < 0 || ny < 0 || nx >= size_ || ny >= size_)
+                            continue;
+                        const auto move = movement(size_t(ny * size_ + nx));
+                        const Vec q = (move.turns ? turn : still)(float(x) + 0.5f - cx_ - part * move.dx,
+                                                                  float(y) + 0.5f - cy_ - part * move.dy);
+                        const Tint tint = toner_.at(p, q.x + p.px, q.y + p.py);
+                        for (size_t c = 0; c < 4; ++c)
+                            to[c] += kShare[j] * tint[c];
+                        all += kShare[j];
+                    }
+                    for (float& c : to)
+                        c /= all;
+                }
+            return out;
+        };
+        const std::vector<Tint> on_a = brought(a, turn_a, t), on_b = brought(b, turn_b, t - 1);
+        std::vector<Tint> now = t < 0.5f ? on_a : on_b;
+        Toner::towards(now, t < 0.5f ? on_b : on_a, size_, std::min(t, 1 - t));
+        return toner_.frame(now, size_);
     }
 
     void blur(std::vector<float>& v) const {
@@ -1275,18 +1525,21 @@ private:
                 put(on_b(b.details[i].x, b.details[i].y), b.details[i]);
     }
 
+    bool soft_;
+    Toner toner_;
     std::array<float, 16> light_{};
     std::array<Soft, 16> colours_{};
     std::array<Parts, 8> pictures_;
 };
 
 TurnArt::TurnArt(std::array<TurnPicture, 8> pictures, int base, float fx, float fy, TurnDrawing drawing, uint8_t over,
-                 std::array<TurnPicture, 8> whole)
-    : pictures_(std::move(pictures)), whole_(std::move(whole)), base_(base), fx_(fx), fy_(fy), drawing_(drawing) {
+                 bool soft, TurnJoin join)
+    : pictures_(std::move(pictures)), join_(std::move(join)), base_(base), fx_(fx), fy_(fy), drawing_(drawing), soft_(soft) {
     for (size_t k = 0; k < 8; ++k)
         if (over >> k & 1) {
             pictures_[k] = turned_over(pictures_[k]);
-            whole_[k] = turned_over(whole_[k]);
+            join_.whole[k] = turned_over(join_.whole[k]);
+            join_.rest[k] = turned_over(join_.rest[k]);
         }
     size_ = size_of(pictures_);
     for (const TurnPicture& p : pictures_)
@@ -1329,7 +1582,8 @@ std::shared_ptr<TurnArt> TurnArt::turret(const std::array<std::vector<uint8_t>, 
             if (const uint8_t ink = pictures[k][i]; of_dome(k, i) && (inside(i) || (ink > 3 && ink != plate.ink[i])))
                 domes[k].ink[i] = ink;
     }
-    auto art = std::make_shared<TurnArt>(std::move(domes), 7, kDomeX - 16, kDomeY - 16, TurnDrawing::Turned, uint8_t(0));
+    auto art = std::make_shared<TurnArt>(std::move(domes), 4, kDomeX - 16, kDomeY - 16, TurnDrawing::Turned, uint8_t(0),
+                                         true);
     art->size_ = 32;
     art->under_ = std::move(plate);
     return art;
@@ -1369,16 +1623,16 @@ std::shared_ptr<MadeArt> TurnArt::made(Kind kind, bool mirrored) const {
                 one[size_t((base_ + k) % 8)] = quarter(one[size_t((base_ + k - 2) % 8)]);
             return one;
         };
-        std::array<TurnPicture, 8> from = wanted(pictures_), whole = part() ? wanted(whole_) : from;
+        std::array<TurnPicture, 8> from = wanted(pictures_);
+        TurnJoin join{wanted(join_.whole), wanted(join_.rest)};
         if (mirrored)
-            for (auto* pictures : {&from, &whole})
+            for (auto* pictures : {&from, &join.whole, &join.rest})
                 for (TurnPicture& p : *pictures)
                     p = turned_over(p);
         if (kind == Kind::Between)
-            slot.now = std::make_shared<BetweenArt>(from, size_, centre_x(), centre_y(), palette_);
+            slot.now = std::make_shared<BetweenArt>(from, size_, centre_x(), centre_y(), soft_, palette_);
         else
-            slot.now = std::make_shared<FittedArt>(from, whole, size_, centre_x(), centre_y(), kind == Kind::Single, part(),
-                                                    palette_);
+            slot.now = std::make_shared<FittedArt>(from, join, size_, centre_x(), centre_y(), kind == Kind::Single, soft_, palette_);
         MadeArt::start(slot.now);
     }
     if (slot.before && slot.now->ready())
@@ -1408,9 +1662,17 @@ std::shared_ptr<const TurnFrame> TurnArt::frame(float degrees, TurnWay way, bool
     if (under_.ink.empty())
         return f;
     auto whole = std::make_shared<TurnFrame>(*f);
-    for (size_t i = 0; i < whole->ink.size(); ++i)
+    for (size_t i = 0; i < whole->ink.size(); ++i) {
+        const uint8_t under = under_.ink[i];
         if (whole->ink[i] == kNoInk)
-            whole->ink[i] = under_.ink[i];
+            whole->ink[i] = under;
+        if (whole->tone.empty() || under == kNoInk)
+            continue;
+        if (TurnTone& t = whole->tone[i]; t.cover < 128) // the pixel has two inks: the plate and what covers it more
+            t = {under, t.mix < 128 ? t.a : t.b, t.cover, 255};
+        else if (t.cover < 255)
+            t = {t.mix < 128 ? t.a : t.b, under, uint8_t(255 - t.cover), 255};
+    }
     return whole;
 }
 
@@ -1425,15 +1687,18 @@ TurnPose TurnArt::pose(float degrees, TurnWay way, bool mirrored) const {
     }
     if (wait)
         art->frame(degrees, true);
-    const FittedArt::Place p = static_cast<FittedArt&>(*art).place(degrees);
+    FittedArt::Place next;
+    float share = 0;
+    const FittedArt::Place p = static_cast<FittedArt&>(*art).place(degrees, &next, &share);
     pose.picture = std::shared_ptr<const TurnPicture>(art, p.picture);
     pose.under = under_.ink.empty() ? nullptr : &under_;
-    pose.a = p.a;
-    pose.b = p.b;
-    pose.c = p.c;
-    pose.d = p.d;
-    pose.x = p.x;
-    pose.y = p.y;
+    pose.place = {p.a, p.b, p.c, p.d, p.x, p.y};
+    pose.soft = soft_;
+    if (soft_ && share > 0) {
+        pose.next = next.picture;
+        pose.next_place = {next.a, next.b, next.c, next.d, next.x, next.y};
+        pose.share = share;
+    }
     return pose;
 }
 

@@ -161,27 +161,15 @@ private:
         TurnPose pose;                          // what is where at its angle, or
         std::shared_ptr<const TurnFrame> frame; // the picture for its angle in the original's pixels
         int left = 0, top = 0;                  // and the canvas pixel of its corner
-        // The colour index at a canvas pixel, 0xFF outside. grid: 0, or the canvas pixels of an Amiga pixel to draw it in
-        // whole ones.
-        uint8_t ink(int px, int py, int scale, bool grid) const {
-            if (frame) {
-                const int fx = px - left, fy = py - top, size = frame->size * scale;
-                if (fx < 0 || fy < 0 || fx >= size || fy >= size)
-                    return kNoInk;
-                const uint8_t i = frame->ink[size_t(fy / scale) * size_t(frame->size) + size_t(fx / scale)];
-                return i != kNoInk && bob->flash ? uint8_t(7) : i;
-            }
-            const float u = grid ? (float(std::floor(float(px) / float(scale))) + 0.5f) * float(scale) : float(px) + 0.5f;
-            const float v = grid ? (float(std::floor(float(py) / float(scale))) + 0.5f) * float(scale) : float(py) + 0.5f;
-            const uint8_t i = pose.at((u - x) / float(scale), (v - y) / float(scale));
-            return i != kNoInk && bob->flash ? uint8_t(7) : i;
-        }
+        // Draws a canvas pixel over `to`, with the 16 colours of its layer. grid: 0, or the canvas pixels of an Amiga
+        // pixel to draw it in whole ones. The ink nearest to what it draws, or 0xFF: nothing is there.
+        uint8_t draw(int px, int py, int scale, bool grid, const uint32_t* colours, uint32_t& to) const;
     };
     std::vector<Turned> turned_;
     // bob's place now with respect to a picture whose first line is `top` canvas pixels down.
     Turned turn_now(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion, float fraction, bool from_a,
                     int top) const;
-    void draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const;
+    void draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp);
     // The tiles of the wall in front of an enemy that the game cut at the end of the playfield (BlitCmd::below), as
     // placed in the canvas: their rest hides the enemy behind the panel.
     struct CoverBelow {
@@ -199,6 +187,13 @@ private:
         bool fx, fy;
     };
     std::vector<Wall> walls_;
+    // The balls flies are coming out of, where they are now: canvas pixels as in walls_.
+    struct NestNow {
+        const Nest* nest;
+        int x, y;
+        bool fx, fy;
+    };
+    std::vector<NestNow> nests_;
     bool behind_wall(uint32_t obj, int x, int y, int pass) const;
     // The ship that is drawn ahead of its step by the live stick, with what is mounted on it: records and offset.
     std::vector<uint32_t> led_;
@@ -269,7 +264,11 @@ private:
     void draw_below(const Step& a, const Step& b, const PairMotion& mo, float t, const Step& s, float f, bool from_a,
                     const uint32_t* palette, uint32_t* out, size_t stride);
     int w_ = 0, h_ = 0;           // canvas size (gutter included)
-    std::vector<uint8_t> canvas_; // per canvas pixel: Layer << 4 | 4-bit colour index
+    std::vector<uint8_t> canvas_; // per canvas pixel: Layer << 4 | 4-bit colour index; | kToned: its colour is in tones_
+    // An enemy drawn turned has tones that are none of the 16 colours. Whatever is drawn over it takes the mark away.
+    static constexpr uint8_t kToned = 0x80;
+    std::vector<uint32_t> tones_, tones2_;
+    std::array<uint32_t, 16 * 7> palette_{}; // by the canvas byte
     std::vector<uint8_t> expand_; // a byte's bits as masks of S bytes each, per scale
     int expand_scale_ = 0;
     std::vector<uint8_t> canvas2_; // the same with the fractional motion rounded up (second pass)
