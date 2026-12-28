@@ -195,6 +195,8 @@ bool parse_modern(const std::string& spec, Options& o) {
             o.present.bottom = true;
         else if (item == "noshade")
             o.present.bottom_shade = false;
+        else if (item == "rotate")
+            o.present.rotate = true;
         else if (item == "grid")
             o.present.grid = true;
         else if (item == "extend=edge")

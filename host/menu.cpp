@@ -227,6 +227,7 @@ void Menu::refresh() {
             toggle("interp", s.interp);
             if (s.interp) {
                 number("quality", s.interp_scale, 1, 4, 1, "x");
+                toggle("smooth_turns", s.smooth_turns);
             }
             select("zoom", s.zoom, {"original", "smooth", "native"});
             toggle("font_smooth", s.font_smooth);

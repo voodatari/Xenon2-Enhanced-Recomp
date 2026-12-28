@@ -859,6 +859,41 @@ void Interpolator::draw_spark(const Step& s, const Cmd& c, int pass, int y0, int
     }
 }
 
+Interpolator::Turned Interpolator::turn_now(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion,
+                                            float fraction, bool from_a, int top) const {
+    const auto [x, y] = bob_place(bob, adjacent, motion, fraction, from_a);
+    float angle = bob.angle;
+    if (motion.ok)
+        if (const EdgeBob* other = same_bob(bob, adjacent); other && other->turns) {
+            if (from_a ? other->first_angle : bob.first_angle)
+                angle = from_a ? other->angle : bob.angle;
+            else
+                angle += (from_a ? fraction : -fraction) * turn_between(bob.angle, other->angle);
+        }
+    angle *= 3.14159265f / 180.0f;
+    const float S = float(opt.scale);
+    return {&bob, float(x + bob.width / 2) * S, float(y + bob.height / 2) * S + float(top), std::cos(angle),
+            std::sin(angle)};
+}
+
+void Interpolator::draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const {
+    const int S = opt.scale;
+    const Turned& t = turned_[size_t(c.turned)];
+    const int half = t.bob->width * S / 2 + 1;
+    const int xa = std::max(int(t.x) - half, 0), xb = std::min(int(t.x) + half + 1, w_);
+    const int ya = std::max({int(t.y) - half, y0, kGutterLines * S}),
+              yb = std::min({int(t.y) + half + 1, y1, (kGutterLines + kPlayfieldLines) * S});
+    for (int y = ya; y < yb; ++y)
+        for (int x = xa; x < xb; ++x) {
+            const uint8_t ink = t.ink(x, y, S, opt.grid);
+            if (ink >= 16 || (c.behind && behind_wall(c.behind, x, y, pass)))
+                continue;
+            const size_t at = size_t(y) * size_t(w_) + size_t(x);
+            cv[at] = uint8_t(ink | c.layer);
+            wp[at] = 0;
+        }
+}
+
 void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from_a, ShipInput ship) {
     const int S = opt.scale;
     // Motion of the far layer at this t, relative to this step's own position.
@@ -1036,10 +1071,37 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         }
         return -1;
     };
-    size_t bi = 0, wi = 0;
+    // The enemies drawn turned take the place of the game's own picture of them: their sprite, or an eye's tiles.
+    turned_.clear();
+    const std::vector<EdgeBob> none;
+    const std::vector<EdgeBob>& turning = opt.rotate ? s.turned : none;
+    const auto replaced = [&](const BlitCmd& b) {
+        return b.obj && std::any_of(turning.begin(), turning.end(), [&](const EdgeBob& t) {
+            return t.object == b.obj &&
+                   (!t.turn_set || (b.bpt >= t.sprite && b.bpt < t.sprite + t.sprite_bytes) ||
+                    (b.apt >= t.sprite && b.apt < t.sprite + t.sprite_bytes));
+        });
+    };
+    size_t bi = 0, wi = 0, ti = 0;
     uint32_t tiled = 0; // the object being replayed, once it has drawn a tile
-    while (bi < s.blits.size() || wi < s.writes.size()) {
+    while (bi < s.blits.size() || wi < s.writes.size() || ti < turning.size()) {
+        const uint32_t next = std::min(bi < s.blits.size() ? s.blits[bi].seq : ~0u,
+                                       wi < s.writes.size() ? s.writes[wi].seq : ~0u);
+        if (ti < turning.size() && turning[ti].seq <= next) {
+            const EdgeBob& t = turning[ti++];
+            if (std::find(owned_.begin(), owned_.end(), t.object) != owned_.end())
+                continue;
+            Cmd c{false, false, uint8_t(int(t.p2 ? Layer::Object2 : Layer::Object) << 4), 0, 0, false, false, 0, 0};
+            c.turned = int(turned_.size());
+            turned_.push_back(turn_now(t, other_ ? *other_ : s, mo, f, from_a, kGutterLines * S));
+            cmds_.push_back(c);
+            continue;
+        }
         bool blit = wi >= s.writes.size() || (bi < s.blits.size() && s.blits[bi].seq < s.writes[wi].seq);
+        if (blit && replaced(s.blits[bi])) {
+            ++bi;
+            continue;
+        }
         float dx = 0, dy = 0;
         if (blit) {
             const BlitCmd& b = s.blits[bi];
@@ -1180,12 +1242,19 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                 std::any_of(walls_.begin(), walls_.end(), [&](const Wall& w) { return w.obj == t.obj; }))
                 c.behind = t.obj;
         }
+    for (Cmd& c : cmds_)
+        if (c.turned >= 0 && std::any_of(walls_.begin(), walls_.end(), [&](const Wall& w) {
+                return w.obj == turned_[size_t(c.turned)].bob->object;
+            }))
+            c.behind = turned_[size_t(c.turned)].bob->object;
 
     // Those tiles of wall hide only their own enemy. The game draws them after every object drawn before, so the wing
     // of a ship flying past the hole went under the wall; here the enemy and its wall are drawn before the rest, and
     // so are the flames.
     if (!walls_.empty() || !flames.empty()) {
         const auto owned = [&](const Cmd& c) {
+            if (c.turned >= 0)
+                return c.behind != 0 || among(flames, turned_[size_t(c.turned)].bob->object);
             if (!c.blit || (c.layer >> 4 != int(Layer::Object) && c.layer >> 4 != int(Layer::Cover)))
                 return false;
             const BlitCmd& t = (c.from ? *c.from : s).blits[c.index];
@@ -1193,7 +1262,9 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                                                                  [&](const Wall& w) { return w.obj == t.obj; }));
         };
         const auto first = std::find_if(cmds_.begin(), cmds_.end(),
-                                        [](const Cmd& c) { return c.blit && c.layer >> 4 >= int(Layer::Cover); });
+                                        [](const Cmd& c) {
+                                            return (c.blit || c.turned >= 0) && c.layer >> 4 >= int(Layer::Cover);
+                                        });
         std::stable_partition(first, cmds_.end(), owned);
     }
 }
@@ -1266,6 +1337,8 @@ void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8
             draw_body(c, pass, y0, y1, cv, wp);
         else if (c.spark >= 0)
             draw_spark(s, c, pass, y0, y1, cv, wp);
+        else if (c.turned >= 0)
+            draw_turned(c, pass, y0, y1, cv, wp);
         else if (c.blit)
             draw_blit(c);
         else {
@@ -1666,6 +1739,16 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
         }
     }
 
+    const auto plot = [&](const EdgeBob& bob, int x, int y, uint32_t colour) {
+        if (behind_wall(bob.object, x, G + y, 0)) // inside the wall of its hole
+            return;
+        if (y < kPlayfieldLines * S) {
+            if (x >= 0 && x < w_ && (canvas_[size_t(G + y) * size_t(w_) + size_t(x)] >> 4) < int(Layer::Stars))
+                out[size_t(y) * stride + x] = colour;
+        } else if ((x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)]) &&
+                   (seen(y, column(x), 0) >> 4) != int(Layer::Cover)) // behind the wall of its hole
+            out[size_t(y) * stride + x] = colour;
+    };
     for (const auto& bob : s.edge_bobs) {
         if (bob.retired_at_side)
             continue;
@@ -1675,6 +1758,14 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
         // short of that line: the rows between come from the sprite itself, where nothing else is drawn. One the game
         // no longer draws is drawn whole.
         const int gap = bob.leaving_bottom ? kPlayfieldLines * S : std::max(0, int(std::lround((bob.y - y_pos) * S)));
+        if (bob.turns) {
+            const Turned now = turn_now(bob, from_a ? b : a, mo, f, from_a, 0);
+            for (int y = std::max(top, kPlayfieldLines * S - gap); y < std::min(top + bob.height * S, kLines * S); ++y)
+                for (int x = std::max(left, -border); x < std::min(left + bob.width * S, w_ + border); ++x)
+                    if (const uint8_t ink = now.ink(x, y, S, opt.grid); ink < 16)
+                        plot(bob, x, y, palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink]);
+            continue;
+        }
         for (int sy = 0; sy < bob.height; ++sy) {
             const int y0 = std::max(top + sy * S, kPlayfieldLines * S - gap),
                       y1 = std::min(top + (sy + 1) * S, kLines * S);
@@ -1684,21 +1775,32 @@ void Interpolator::draw_below(const Step& a, const Step& b, const PairMotion& mo
                     if (ink >= 16)
                         continue;
                     const uint32_t colour = palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink];
-                    for (int x = std::max(left + sx * S, -border); x < std::min(left + (sx + 1) * S, w_ + border);
-                         ++x) {
-                        if (behind_wall(bob.object, x, G + y, 0)) // inside the wall of its hole
-                            continue;
-                        if (y < kPlayfieldLines * S) {
-                            if (x >= 0 && x < w_ &&
-                                (canvas_[size_t(G + y) * size_t(w_) + size_t(x)] >> 4) < int(Layer::Stars))
-                                out[size_t(y) * stride + x] = colour;
-                        } else if ((x < 0 || x >= w_ || open[size_t((y / S - kPlayfieldLines) * kWidth + x / S)]) &&
-                                   (seen(y, column(x), 0) >> 4) != int(Layer::Cover)) // behind the wall of its hole
-                            out[size_t(y) * stride + x] = colour;
-                    }
+                    for (int x = std::max(left + sx * S, -border); x < std::min(left + (sx + 1) * S, w_ + border); ++x)
+                        plot(bob, x, y, colour);
                 }
         }
     }
+}
+
+// The same sprite in the other step, by the object's position: its frames do not share a hotspot.
+const EdgeBob* Interpolator::same_bob(const EdgeBob& bob, const Step& adjacent) {
+    const EdgeBob* other = nullptr;
+    double best = 1e9;
+    const auto search = [&](const std::vector<EdgeBob>& bobs) {
+        for (const EdgeBob& candidate : bobs) {
+            const double dx = std::abs(candidate.ax - bob.ax), dy = std::abs(candidate.ay - bob.ay);
+            if (candidate.object == bob.object && candidate.update == bob.update && dx <= 24 && dy <= 24 &&
+                dx + dy < best) {
+                best = dx + dy;
+                other = &candidate;
+            }
+        }
+    };
+    if (bob.turns)
+        search(adjacent.turned); // all of them, wherever they are
+    if (!other)
+        search(adjacent.edge_bobs);
+    return other;
 }
 
 std::array<double, 2> Interpolator::bob_place(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion,
@@ -1709,18 +1811,7 @@ std::array<double, 2> Interpolator::bob_place(const EdgeBob& bob, const Step& ad
         y += led_dy_;
     }
     if (motion.ok) {
-        // The same sprite in the other step, by the object's position: its frames do not share a hotspot.
-        const EdgeBob* other = nullptr;
-        double best = 1e9;
-        for (const EdgeBob& candidate : adjacent.edge_bobs) {
-            const double dx = std::abs(candidate.ax - bob.ax), dy = std::abs(candidate.ay - bob.ay);
-            if (candidate.object == bob.object && candidate.update == bob.update && dx <= 24 && dy <= 24 &&
-                dx + dy < best) {
-                best = dx + dy;
-                other = &candidate;
-            }
-        }
-        if (other) {
+        if (const EdgeBob* other = same_bob(bob, adjacent)) {
             const float f = from_a ? fraction : -fraction;
             x += f * (other->ax - bob.ax);
             y += f * (other->ay - bob.ay);
@@ -1784,7 +1875,25 @@ void Interpolator::draw_edge_bobs(const Step& step, const Step& adjacent, const 
         if (!bob.retired_at_side && !whole && left >= 0 && left + bob.width * scale <= w_)
             continue;
         bool drawn = false;
-        for (int sy = 0; sy < bob.height; ++sy) {
+        if (bob.turns) {
+            const Turned now = turn_now(bob, adjacent, motion, fraction, from_a, 0);
+            for (int y = std::max(0, top); y < std::min(top + bob.height * scale, kPlayfieldLines * scale); ++y) {
+                const uint8_t wall = bob.walled.empty() ? 0 : bob.walled[size_t((y - top) / scale)];
+                const int inner_left = wall & 1 ? 16 * scale : -border,
+                          inner_right = wall & 2 ? w_ - 16 * scale : w_ + border;
+                for (int x = std::max(left, inner_left); x < std::min(left + bob.width * scale, inner_right); ++x) {
+                    if (!whole && x >= 0 && x < w_)
+                        continue;
+                    const uint8_t ink = now.ink(x, y, scale, opt.grid);
+                    if (ink >= 16)
+                        continue;
+                    out[ptrdiff_t(size_t(y) * stride) + x] =
+                        palette[16 * int(bob.p2 ? Layer::Object2 : Layer::Object) + ink];
+                    drawn = true;
+                }
+            }
+        }
+        for (int sy = 0; !bob.turns && sy < bob.height; ++sy) {
             const int y = top + sy * scale;
             // Where it is in a wall nothing of it is drawn from the inner edge of the wall's tiles outwards.
             const uint8_t wall = bob.walled.empty() ? 0 : bob.walled[size_t(sy)];
@@ -1856,7 +1965,7 @@ void Interpolator::render(const Step& a, const Step& b, const PairMotion& mo, fl
     find_owned(s, *other_, mo, f, from_a);
     if (mo.ok)
         build(s, mo, f, from_a, ship);
-    else if (opt.wide > 0 || opt.bottom)
+    else if (opt.wide > 0 || opt.bottom || (opt.rotate && !s.turned.empty()))
         build(s, PairMotion{}, 0.0f, true);
     two_passes_ = std::any_of(cmds_.begin(), cmds_.end(), [](const Cmd& c) { return c.fx || c.fy; });
     weights_.resize(canvas_.size());

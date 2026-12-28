@@ -543,6 +543,7 @@ struct Session {
             p.scale = set.interp_scale;
             p.font_smooth = set.font_smooth;
             p.ships_on_top = set.ships_on_top;
+            p.rotate = set.smooth_turns;
             p.text_fade = set.text_fade;
             p.level_fade = set.level_fade;
             p.bottom = set.extend_bottom;
@@ -619,7 +620,8 @@ struct Session {
             apply_effects();
             if (before.extend != set.extend || before.interp != set.interp || before.interp_scale != set.interp_scale ||
                 before.zoom != set.zoom || before.font_smooth != set.font_smooth ||
-                before.ships_on_top != set.ships_on_top || before.text_fade != set.text_fade ||
+                before.ships_on_top != set.ships_on_top || before.smooth_turns != set.smooth_turns ||
+                before.text_fade != set.text_fade ||
                 before.level_fade != set.level_fade || before.extend_bottom != set.extend_bottom ||
                 before.bottom_shade != set.bottom_shade || before.starfield != set.starfield)
                 configure_picture();

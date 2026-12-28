@@ -11,14 +11,17 @@
 // capture attached produces the same frames as one without.
 #pragma once
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include "machine.h"
 #include "modern/layout.h"
+#include "modern/rotation.h"
 
 namespace x2 {
 class Machine;
@@ -111,6 +114,23 @@ struct EdgeBob {
     // covers it: it is in a wall there (the level 3 snake goes in and out of holes at the sides). Empty: nowhere.
     std::vector<uint8_t> walled;
     std::vector<uint8_t> pixels; // 0..15 palette indices, 0xFF transparent
+    // An enemy that turns smoothly (modern/rotation.h): x, y, width and height are the square that holds it at any angle
+    // and pixels the picture that is turned, picture_width x picture_height.
+    bool turns = false, mirrored = false;
+    float angle = 0;             // degrees, clockwise, from that picture
+    bool first_angle = false;    // its first real angle: the step before had none yet
+    int picture_width = 0, picture_height = 0;
+    float pivot_x = 0, pivot_y = 0;          // the centre of the turn in the picture
+    const TurnSet* turn_set = nullptr;       // null: an eye of the level 4 guardian, made of tiles
+    uint32_t sprite = 0, sprite_bytes = 0;   // the sprite the game draws: its blits read these bytes
+    // The colour index at a point given from the centre of the square, with the cosine and sine of the angle.
+    uint8_t ink_at(float u, float v, float cosine, float sine) const {
+        const float along = u * cosine + v * sine, across = v * cosine - u * sine;
+        const int sx = int(std::floor(along + pivot_x)), sy = int(std::floor((mirrored ? -across : across) + pivot_y));
+        return sx < 0 || sy < 0 || sx >= picture_width || sy >= picture_height
+                   ? uint8_t(0xFF)
+                   : pixels[size_t(sy) * size_t(picture_width) + size_t(sx)];
+    }
 };
 
 // Game variables sampled at the swap (memory-map.md, timing.md): the Var enum and the addresses are in modern/layout.h,
@@ -126,6 +146,7 @@ struct Step {
     std::vector<CpuWrite> writes;
     std::vector<ObjectSnap> objects;
     std::vector<EdgeBob> edge_bobs;
+    std::vector<EdgeBob> turned; // the enemies drawn turned (DrawCapture::rotate), in the order the game drew them
     std::vector<uint16_t> words; // blit A/B/C data (BlitCmd::data)
     uint16_t vars[kVarCount] = {};
     std::array<uint16_t, kStars * 3> stars{};
@@ -168,6 +189,7 @@ public:
     bool capture_data = false;
     int edge_width = 0; // original pixels of scenery extension on each side
     bool below = false; // sprites that reach under the playfield are captured too
+    bool rotate = false; // the enemies with a picture for every 45 degrees turn smoothly (modern/rotation.h)
     void capture_edge_bob(Machine& m, bool flash = false);
     void retire_edge_shot(Machine& m, bool player);
     // Also record CPU writes outside both screen buffers (default off: they are mostly game state).
@@ -198,6 +220,17 @@ private:
     void finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_line);
     void continue_edge_bobs(const Step& previous);
     EdgeBob* capture_edge_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object);
+    // The object as it is drawn turned, or turns = false when its sprite is not one of those.
+    EdgeBob turned_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object);
+    void capture_eyes(const Machine& m);
+    void turn(EdgeBob& bob, int kind, float target, float jump, float rate);
+    struct Turning {
+        int kind = 0;        // what it is: a new object in the same record starts again
+        uint32_t step = 0;   // the last step it was drawn in
+        Turner turner;
+        bool starts = false;
+    };
+    std::unordered_map<uint32_t, Turning> turning_; // by record
     void wait_entry(Machine& m);
     bool flashing_ = false;
     std::vector<std::pair<uint32_t, std::array<uint16_t, 16>>> flash_; // frame, COLOR00-15

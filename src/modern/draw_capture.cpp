@@ -7,6 +7,8 @@
 
 #include "cpu/m68k.h"
 
+#include <algorithm>
+
 namespace x2::modern {
 
 uint32_t DrawCapture::long_at(const Machine& m, uint32_t a) {
@@ -113,6 +115,7 @@ void DrawCapture::reset() {
     flash_.clear();
     early_done_ = false;
     steps_.clear();
+    turning_.clear();
     cur_ = Step{};
     cur_.partial = true;
     seq_ = 0;
@@ -310,7 +313,7 @@ void DrawCapture::cpu_write(Machine& m, uint32_t addr, uint32_t value, int size)
 }
 
 void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_line) {
-    cur_.index = next_index_++;
+    cur_.index = next_index_;
     cur_.swap_frame = swap_frame;
     cur_.swap_line = swap_line;
     cur_.chip_mask = m.chip_mask;
@@ -358,6 +361,8 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             o = long_at(m, o + 0x12) & m.chip_mask;
         }
     }
+    if (rotate && layout == &kDiskLayout)
+        capture_eyes(m);
     for (int i = 0; i < kVarCount; ++i)
         cur_.vars[i] = w16(layout->var_addr[size_t(i)]);
     if (edge_width && layout == &kDiskLayout) {
@@ -410,6 +415,7 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             steps_.erase(steps_.begin());
         steps_.push_back(std::move(cur_));
     }
+    ++next_index_;
     cur_ = Step{};
     cur_.first_frame = m.frame;
     seq_ = 0;
@@ -547,7 +553,7 @@ void DrawCapture::continue_edge_bobs(const Step& previous) {
 void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
     // At $129A the cookie-cut blitter has the complete sprite and anchor.
     // Capture before $107E has a chance to clip the sprite or reject it.
-    if (!edge_width && !below)
+    if (!edge_width && !below && !rotate)
         return;
     // The first four lists: the player's ship and what is mounted on it, then enemies and shots. While it draws, the
     // game can chain several lists into the fifth one (the ship's, its mountings' and others' records, the first
@@ -558,6 +564,17 @@ void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
         if (!object && (object = find_object(m, list)) != 0)
             found = list;
     if (!object)
+        return;
+    if (rotate)
+        if (EdgeBob bob = turned_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object);
+            bob.turns) {
+            if (flash)
+                for (auto& ink : bob.pixels)
+                    if (ink != 0xFF)
+                        ink = 7;
+            cur_.turned.push_back(std::move(bob));
+        }
+    if (!edge_width && !below)
         return;
     if (auto* bob = capture_edge_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object)) {
         bob->drawn_inside = found == 4;
@@ -596,14 +613,22 @@ EdgeBob* DrawCapture::capture_edge_bob(const Machine& m, uint32_t gfx, double an
     const int width = word(gfx + 4), height = word(gfx + 6) + 1;
     if (width <= 0 || width > 32 || height > 192)
         return nullptr;
-    const double x = anchor_x - int16_t(word(gfx));
-    const double y = anchor_y - int16_t(word(gfx + 2));
+    EdgeBob turned;
+    if (rotate)
+        turned = turned_bob(m, gfx, anchor_x, anchor_y, object);
+    const double x = turned.turns ? turned.x : anchor_x - int16_t(word(gfx));
+    const double y = turned.turns ? turned.y : anchor_y - int16_t(word(gfx + 2));
     constexpr int motion_margin = 24;
-    const bool at_bottom = below && y + height > kPlayfieldLines - motion_margin && y < kLines + motion_margin;
-    if (((x >= motion_margin && x + width <= kWidth - motion_margin) && !at_bottom) ||
-        x >= kWidth + edge_width + motion_margin || x + width <= -edge_width - motion_margin ||
-        (y >= kPlayfieldLines && !at_bottom) || y + height <= 0)
+    const int across = turned.turns ? turned.width : width, down = turned.turns ? turned.height : height;
+    const bool at_bottom = below && y + down > kPlayfieldLines - motion_margin && y < kLines + motion_margin;
+    if (((x >= motion_margin && x + across <= kWidth - motion_margin) && !at_bottom) ||
+        x >= kWidth + edge_width + motion_margin || x + across <= -edge_width - motion_margin ||
+        (y >= kPlayfieldLines && !at_bottom) || y + down <= 0)
         return nullptr;
+    if (turned.turns) {
+        cur_.edge_bobs.push_back(std::move(turned));
+        return &cur_.edge_bobs.back();
+    }
     // The header stores visible width. All five planes are padded to whole
     // Amiga words, including the 5-pixel shots and narrow enemy sprites.
     const int plane_bytes = ((width + 15) / 16) * 2, row_bytes = plane_bytes * 5;
@@ -637,6 +662,170 @@ EdgeBob* DrawCapture::capture_edge_bob(const Machine& m, uint32_t gfx, double an
     }
     cur_.edge_bobs.push_back(std::move(bob));
     return &cur_.edge_bobs.back();
+}
+
+void DrawCapture::turn(EdgeBob& bob, int kind, float target, float jump, float rate) {
+    Turning& t = turning_[bob.object];
+    const uint32_t step = next_index_;
+    if (t.kind != kind || t.step + 2 < step || t.step > step)
+        t.turner = {};
+    if (!t.turner.steps || t.step != step) // not when it is drawn twice in a step
+        t.starts = t.turner.follow(target, jump, rate);
+    t.kind = kind;
+    t.step = step;
+    bob.angle = t.turner.angle();
+    bob.first_angle = t.starts;
+}
+
+EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object) {
+    EdgeBob bob;
+    if (layout != &kDiskLayout)
+        return bob;
+    const TurnSprite sprite = turn_sprite(turn_level(long_at(m, kTurnHeader)), gfx);
+    if (!sprite.set)
+        return bob;
+    const TurnSet& set = *sprite.set;
+    auto word = [&](uint32_t p) { return uint16_t(m.chip[p & m.chip_mask] << 8 | m.chip[(p + 1) & m.chip_mask]); };
+    const uint32_t base = sprite.base;
+    const int width = word(base + 4), height = word(base + 6) + 1;
+    if (width <= 0 || width > 32 || height > 64)
+        return bob;
+
+    const float shown = 45.0f * float(sprite.orientation);
+    float target = shown, jump = 8.0f, rate = 0.8f; // degrees
+    const int ship_x = int16_t(word(0x3F03C)), ship_y = int16_t(word(0x3F040));
+    switch (set.source) {
+        case TurnSource::Heading:
+        case TurnSource::HeadingFloor: {
+            const float heading = float(word(object + 0x2C) & 255) * 360.0f / 256.0f;
+            float off = turn_between(shown + (set.source == TurnSource::HeadingFloor ? 22.5f : 0.0f), heading);
+            if (set.orientations == 4)
+                off = std::remainder(off, 180.0f);
+            if (std::fabs(off) < 50.0f) {
+                target = heading;
+                jump = 40.0f;
+                rate = 1.4f;
+            }
+            break;
+        }
+        case TurnSource::Aim:
+            if (ship_x != int(anchor_x) || ship_y != int(anchor_y)) {
+                const float to = float(std::atan2(ship_x - anchor_x, anchor_y - ship_y)) * 57.29578f;
+                target = shown + std::clamp(turn_between(shown, to), -22.5f, 22.5f);
+                jump = 12.0f;
+            }
+            break;
+        case TurnSource::Spin: {
+            // +$1A counts the refreshes left of this picture; its entry, before the next one's (+$1C), has them all.
+            const int all = int16_t(word((long_at(m, object + 0x1C) & 0xFFFFFF) - 2)), left = int16_t(word(object + 0x1A));
+            if (all > 0 && all < 32)
+                target = shown + 45.0f * std::clamp(float(all - left) / float(all), 0.0f, 1.0f);
+            jump = 91.0f;
+            break;
+        }
+        case TurnSource::Step:
+            break;
+    }
+
+    const int plane_bytes = ((width + 15) / 16) * 2, row_bytes = plane_bytes * 5;
+    bob.turns = true;
+    bob.object = object;
+    bob.seq = seq_;
+    bob.p2 = is_second_ship && is_second_ship(object);
+    bob.update = long_at(m, object + 2) & 0xFFFFFF;
+    bob.turn_set = &set;
+    bob.sprite = gfx;
+    bob.sprite_bytes = uint32_t(8 + ((word(gfx + 4) + 15) / 16) * 10 * (word(gfx + 6) + 1));
+    turn(bob, int(set.sprites[0][set.base]), target, jump, rate);
+    bob.angle -= 45.0f * float(set.base);
+    bob.mirrored = set.mirrored >> sprite.orientation & 1;
+    bob.picture_width = width;
+    bob.picture_height = height;
+    bob.pivot_x = float(int16_t(word(base))) + set.px;
+    bob.pivot_y = float(int16_t(word(base + 2))) + set.py;
+    bob.pixels.resize(size_t(width) * size_t(height), 0xFF);
+    float reach = 0;
+    for (int sy = 0; sy < height; ++sy)
+        for (int sx = 0; sx < width; ++sx) {
+            const uint32_t at = base + 8 + uint32_t(sy * row_bytes + sx / 8);
+            const int bit = 0x80 >> (sx & 7);
+            const auto plane = [&](int p) { return m.chip[(at + uint32_t(p * plane_bytes)) & m.chip_mask] & bit; };
+            if (!plane(4))
+                continue;
+            uint8_t ink = 0;
+            for (int p = 0; p < 4; ++p)
+                if (plane(p))
+                    ink |= uint8_t(1 << p);
+            bob.pixels[size_t(sy) * size_t(width) + size_t(sx)] = ink;
+            const float dx = std::fabs(float(sx) + 0.5f - bob.pivot_x) + 0.5f,
+                        dy = std::fabs(float(sy) + 0.5f - bob.pivot_y) + 0.5f;
+            reach = std::max(reach, dx * dx + dy * dy);
+        }
+    const int half = int(std::ceil(std::sqrt(reach)));
+    bob.width = bob.height = 2 * half;
+    bob.ax = anchor_x;
+    bob.ay = anchor_y;
+    bob.x = anchor_x + set.px - half;
+    bob.y = anchor_y + set.py - half;
+    return bob;
+}
+
+// The eyes of the level 4 guardian are not sprites: each is four tiles, which its draw routine takes from a table by the
+// direction it looks to. They are captured when the step is complete, at the place of its first blit.
+void DrawCapture::capture_eyes(const Machine& m) {
+    if (turn_level(long_at(m, kTurnHeader)) != 4 || long_at(m, kEyeDraw) != kEyeDrawLong)
+        return;
+    auto word = [&](uint32_t p) { return uint16_t(m.chip[p & m.chip_mask] << 8 | m.chip[(p + 1) & m.chip_mask]); };
+    const int ship_x = int16_t(word(0x3F03C)), ship_y = int16_t(word(0x3F040));
+    for (const ObjectSnap& o : cur_.objects) {
+        const int direction = int16_t(word(o.addr + 0x2A));
+        if (o.draw != kEyeDraw || direction < 0 || direction > 7) // closed, or destroyed: as the game draws it
+            continue;
+        const auto first = std::find_if(cur_.blits.begin(), cur_.blits.end(), [&](const BlitCmd& b) {
+            return b.obj == o.addr && b.buffer == 0 && !b.line_mode();
+        });
+        if (first == cur_.blits.end())
+            continue;
+        const size_t side = o.x < 0xA0 ? 0 : 1;
+        const uint32_t tiles = long_at(m, kEyeTables[side] + 4 * kEyeBase) & 0xFFFFFF;
+        const uint32_t graphics = long_at(m, 0x54E08) & 0xFFFFFF;
+        EdgeBob bob;
+        bob.pixels.resize(32 * 32, 0xFF);
+        const bool flash = !layout->tile_pc(first->pc); // hit: its shape in one colour
+        for (int sy = 0; sy < 32; ++sy)
+            for (int sx = 0; sx < 32; ++sx) {
+                const uint16_t id = word(tiles + uint32_t(2 * (sy / 16 * 2 + sx / 16)));
+                const uint32_t row = graphics + uint32_t(id & 0x7FFF) * 16 + uint32_t(sy % 16 * 10);
+                const int bit = 0x8000 >> (sx % 16);
+                if ((id & 0x8000) && !(word(row) & bit))
+                    continue;
+                uint8_t ink = 0;
+                for (int p = 0; p < 4; ++p)
+                    if (word(row + 2 + uint32_t(2 * p)) & bit)
+                        ink |= uint8_t(1 << p);
+                bob.pixels[size_t(sy) * 32 + size_t(sx)] = flash ? uint8_t(7) : ink;
+            }
+        const float shown = 45.0f * float(kEyeLooks[side][size_t(direction)]);
+        const float to = float(std::atan2(ship_x - o.x - 16, o.y + 16 - ship_y)) * 57.29578f;
+        const float target = shown + std::clamp(turn_between(shown, to), -22.5f, 22.5f);
+        bob.turns = true;
+        bob.object = o.addr;
+        bob.seq = first->seq;
+        bob.update = o.update;
+        turn(bob, 1, target, 12.0f, 0.8f);
+        bob.angle -= 45.0f * kEyeBase;
+        bob.picture_width = bob.picture_height = 32;
+        bob.pivot_x = bob.pivot_y = 16;
+        constexpr int kHalf = 23;
+        bob.width = bob.height = 2 * kHalf;
+        bob.ax = o.x;
+        bob.ay = o.y;
+        bob.x = o.x + 16 - kHalf;
+        bob.y = o.y + 16 - kHalf;
+        const auto after = std::find_if(cur_.turned.begin(), cur_.turned.end(),
+                                        [&](const EdgeBob& t) { return t.seq > bob.seq; });
+        cur_.turned.insert(after, std::move(bob));
+    }
 }
 
 void write_step_log(FILE* f, const Step& s) {

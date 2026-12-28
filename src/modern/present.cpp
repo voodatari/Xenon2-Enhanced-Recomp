@@ -955,7 +955,7 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
     wide_px_ = extend ? int(std::lround((kLines * 16.0 / 9 - kFrameWidth) / 2)) : 0;
     if (interpolating() || menu_extensions())
         attach_menu_stars(m);
-    if ((extend || (eff_.bottom && eff_.interp)) && !edge_bob_hook_ && layout_ == &kDiskLayout &&
+    if ((extend || ((eff_.bottom || eff_.rotate) && eff_.interp)) && !edge_bob_hook_ && layout_ == &kDiskLayout &&
         m.read32(0x129A) == 0x6100FDE2) {
         edge_bob_hook_ = true;
         m.add_trap(0x129A, [this](Machine& mm) {
@@ -999,6 +999,8 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
         ip_->interp.opt.bottom = eff_.bottom && eff_.interp && layout_ == &kDiskLayout;
         ip_->interp.opt.shade = eff_.bottom_shade;
         ip_->capture.below = ip_->interp.opt.bottom;
+        ip_->interp.opt.rotate = eff_.rotate && eff_.interp && layout_ == &kDiskLayout;
+        ip_->capture.rotate = ip_->interp.opt.rotate;
         ip_->interpolate = eff_.interp;
     }
 }

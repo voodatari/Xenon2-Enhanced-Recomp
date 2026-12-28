@@ -29,6 +29,7 @@
 #include "modern/draw_capture.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
@@ -47,6 +48,7 @@ struct InterpOptions {
     SceneryExtension extension = SceneryExtension::Off;
     bool bottom = false; // the scenery and the sprites go on behind the free parts of the status panel
     bool shade = true;   // and that scenery is darkened
+    bool rotate = false; // the enemies in Step::turned are drawn turned to their angle
 };
 
 // Which part of the picture a draw command belongs to (how it is moved).
@@ -140,6 +142,7 @@ private:
         const Step* from = nullptr; // a blit taken from the other step of the pair
         uint32_t behind = 0;        // an enemy's sprite that is not drawn inside the wall of its hole (walls_)
         int spark = -1;             // or a spark: index into Step::sparks / 4
+        int turned = -1;            // or an enemy drawn turned: index into turned_
     };
     const Step* other_ = nullptr; // the other step of the pair while building
     // The body of a wide beam, to fill between its interpolated ends. Canvas coordinates, one value per pass.
@@ -149,6 +152,23 @@ private:
         std::array<uint32_t, 5> masks;
     };
     std::vector<Body> bodies_;
+    // An enemy drawn turned at this moment: the centre of its square in canvas pixels, and its angle.
+    struct Turned {
+        const EdgeBob* bob;
+        float x, y, cosine, sine;
+        // The colour index at a canvas pixel, 0xFF outside. grid: 0, or the canvas pixels of an Amiga pixel to draw it in
+        // whole ones.
+        uint8_t ink(int px, int py, int scale, bool grid) const {
+            const float u = grid ? (float(std::floor(float(px) / float(scale))) + 0.5f) * float(scale) : float(px) + 0.5f;
+            const float v = grid ? (float(std::floor(float(py) / float(scale))) + 0.5f) * float(scale) : float(py) + 0.5f;
+            return bob->ink_at((u - x) / float(scale), (v - y) / float(scale), cosine, sine);
+        }
+    };
+    std::vector<Turned> turned_;
+    // bob's place now with respect to a picture whose first line is `top` canvas pixels down.
+    Turned turn_now(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion, float fraction, bool from_a,
+                    int top) const;
+    void draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const;
     // The tiles of the wall in front of an enemy that the game cut at the end of the playfield (BlitCmd::below), as
     // placed in the canvas: their rest hides the enemy behind the panel.
     struct CoverBelow {
@@ -190,6 +210,7 @@ private:
     // Objects whose sprite is at or over an original side: draw_edge_bobs draws the whole of it and the game's clipped
     // copy is not replayed, so there is one picture of it.
     std::vector<uint32_t> owned_;
+    static const EdgeBob* same_bob(const EdgeBob& bob, const Step& adjacent);
     std::array<double, 2> bob_place(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion, float fraction,
                                     bool from_a) const;
     void find_owned(const Step& step, const Step& adjacent, const PairMotion& motion, float fraction, bool from_a);

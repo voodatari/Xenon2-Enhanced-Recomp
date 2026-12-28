@@ -47,6 +47,7 @@ struct PresentOptions {
     bool grid = false;             // experimental: interpolated motion in whole Amiga pixels
     bool bottom = false;           // the scroll goes on behind the status panel (needs interp)
     bool bottom_shade = true;      // darkened there
+    bool rotate = false;           // the enemies that turn do it smoothly (modern/rotation.h; needs interp)
     bool text_fade = false;        // texts of the menu scenes fade in and out instead of popping
     bool level_fade = false;       // a level fades in when it comes on and out when it is left
     bool ships_on_top = false;     // the ships and their accessories are drawn above the enemies (TwoPlayer)
