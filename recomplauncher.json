@@ -154,6 +154,7 @@
         "reverb_highcut": "6500",
         "reverb_music": "0",
         "menu_opacity": "65",
+        "smooth_turns": "on",
         "text_fade": "on",
         "level_fade": "on",
         "extend_bottom": "on",
@@ -617,6 +618,32 @@
           "label": "Off",
           "set": {
             "starfield": "off"
+          }
+        }
+      ]
+    },
+    {
+      "id": "smooth_turns",
+      "label": "Smooth turning of the enemies",
+      "group": "Video",
+      "defaults": {
+        "smooth_turns": "on"
+      },
+      "help": "Heads, long enemies, claws, cannons and the eyes of the level 4 guardian turn to any angle instead of 45 degrees at a time.",
+      "when": {
+        "interp": "on"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "smooth_turns": "on"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "smooth_turns": "off"
           }
         }
       ]

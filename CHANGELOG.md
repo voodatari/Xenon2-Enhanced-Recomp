@@ -8,6 +8,9 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+- **Smooth turning of the enemies** (Video tab and RecompLauncher): heads, long enemies, claws, cannons and the eyes of
+  the level 4 guardian turn to any angle, from a single one of their pictures, instead of 45 degrees at a time.
+
 ## [1.0.4] - 2026-12-28
 
 - **The sparks of Super Nashwan Power are interpolated**: they moved once per game step.
