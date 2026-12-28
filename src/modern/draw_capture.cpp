@@ -392,6 +392,9 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
         continue_edge_bobs(steps_.back());
     for (int i = 0; i < kStars * 3; ++i)
         cur_.stars[size_t(i)] = w16(layout->star_table + 2 * uint32_t(i));
+    if (layout->spark_table)
+        for (int i = 0; i < kSparks * 4; ++i)
+            cur_.sparks[size_t(i)] = int16_t(w16(layout->spark_table + 2 * uint32_t(i)));
     for (int i = 0; i < 32; ++i)
         cur_.palette[i] = m.regs[(reg::COLOR00 >> 1) + i];
     if (capture_data) {

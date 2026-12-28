@@ -129,6 +129,7 @@ struct Step {
     std::vector<uint16_t> words; // blit A/B/C data (BlitCmd::data)
     uint16_t vars[kVarCount] = {};
     std::array<uint16_t, kStars * 3> stars{};
+    std::array<int16_t, kSparks * 4> sparks{}; // CaptureLayout::spark_table: x, y, dx, dy
     uint16_t palette[32] = {}; // COLOR00-31 as last written at the swap
     // The finished picture: lines -kGutterLines..kLines-1 of draw_buf (capture_data only).
     std::vector<uint8_t> image;

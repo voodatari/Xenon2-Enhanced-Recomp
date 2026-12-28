@@ -20,6 +20,7 @@ constexpr uint32_t kUnknownAddr = 0xFFFFFFFFu;
 // the tiles, the speed, the frame counter and two more used by the object passes.
 enum Var { kRing = 0, kScrollCD0, kMapRow, kFineScroll, kSpeed, kFrameCount, kVarCEA, kVarCE8, kVarCount };
 constexpr int kStars = 48; // star table entries: {line offset.w, pixel mask.w, sub-line accumulator.w}
+constexpr int kSparks = 80; // records of the table of sparks: {x.w, y.w, dx.w, dy.w}, free when x < 0
 
 struct CaptureLayout {
     const char* name;
@@ -48,6 +49,12 @@ struct CaptureLayout {
     // mapped.
     uint32_t enemy_beam_draw, enemy_beam_lo, enemy_beam_hi;
 
+    // The sparks that Super Nashwan Power and some shots throw off: a table of records (x, y, dx, dy; x < 0 = free),
+    // moved and drawn by $61E6 with CPU writes. [spark_lo, spark_hi) is the code that draws one; from spark_split on,
+    // the variant for a spark that spans two words. 0 = not mapped.
+    uint32_t spark_table, spark_lo, spark_split, spark_hi;
+
+    bool spark_pc(uint32_t pc) const { return pc >= spark_lo && pc < spark_hi; }
     bool beam_pc(uint32_t pc) const {
         return (pc >= beam_lo && pc < beam_hi) || (pc >= enemy_beam_lo && pc < enemy_beam_hi);
     }

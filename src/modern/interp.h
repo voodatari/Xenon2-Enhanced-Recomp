@@ -139,6 +139,7 @@ private:
         int body = -1;              // or a beam's body: index into bodies_
         const Step* from = nullptr; // a blit taken from the other step of the pair
         uint32_t behind = 0;        // an enemy's sprite that is not drawn inside the wall of its hole (walls_)
+        int spark = -1;             // or a spark: index into Step::sparks / 4
     };
     const Step* other_ = nullptr; // the other step of the pair while building
     // The body of a wide beam, to fill between its interpolated ends. Canvas coordinates, one value per pass.
@@ -170,6 +171,7 @@ private:
     std::vector<uint32_t> led_;
     float led_dx_ = 0, led_dy_ = 0;
     void draw_body(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const;
+    void draw_spark(const Step& s, const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const;
     void measure_beams(const Step& a, const Step& b, PairMotion& mo) const;
     struct SideStar {
         int x, y; // x: canvas pixels from the playfield edge outwards; y: canvas row

@@ -796,6 +796,33 @@ void Interpolator::draw_body(const Cmd& c, int pass, int y0, int y1, uint8_t* cv
     }
 }
 
+// One of the sparks of Super Nashwan Power, as $6236 draws it: three lines of three pixels, colour 7 with the corners
+// in 5 over what planes 1 and 3 have there. In the routine's variant for a spark across two words the part in the
+// second word has its last line one line too low, and full rows above it.
+void Interpolator::draw_spark(const Step& s, const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const {
+    const int S = opt.scale;
+    const int x = s.sparks[size_t(c.spark) * 4], y = s.sparks[size_t(c.spark) * 4 + 1];
+    const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0);
+    const bool split = (x & 15) > 12;
+    for (int i = 0; i < 3; ++i) {
+        const bool second = split && (x & 15) + i >= 16;
+        const int X0 = (x + i) * S + ox, xa = std::max(X0, 0), xb = std::min(X0 + S, w_);
+        for (int line = 0; line < (second ? 4 : 3); ++line) {
+            const bool end = line == 0 || line == (second ? 3 : 2);
+            const uint8_t set = end && i != 1 ? 5 : 7, clear = end && i != 1 ? 0 : 8;
+            const int Y0 = (kGutterLines + y + line) * S + oy;
+            const int ya = std::max({Y0, y0, kGutterLines * S}),
+                      yb = std::min({Y0 + S, y1, (kGutterLines + kPlayfieldLines) * S});
+            for (int Y = ya; Y < yb; ++Y)
+                for (int X = xa; X < xb; ++X) {
+                    const size_t at = size_t(Y) * size_t(w_) + size_t(X);
+                    cv[at] = uint8_t((((cv[at] & 15) | set) & ~clear) | c.layer);
+                    wp[at] = c.w;
+                }
+        }
+    }
+}
+
 void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from_a, ShipInput ship) {
     const int S = opt.scale;
     // Motion of the far layer at this t, relative to this step's own position.
@@ -954,6 +981,21 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
     for (const CpuWrite& w : s.writes)
         if (w.obj && w.buffer == 0 && std::find(written.begin(), written.end(), w.obj) == written.end())
             written.push_back(w.obj);
+    // The sparks are drawn in the order of their table: the next record of it that is where the write is.
+    int next_spark = 0;
+    const auto spark_of = [&](const CpuWrite& w) {
+        const uint32_t off = w.addr - s.draw_buf;
+        for (int i = next_spark; i < kSparks; ++i) {
+            const int x = s.sparks[size_t(i) * 4], y = s.sparks[size_t(i) * 4 + 1];
+            if (x >= 0 && y >= 0 && off == uint32_t(y) * kLineBytes + uint32_t(x / 16 * 2) &&
+                ((x & 15) > 12) == (w.pc >= s.layout->spark_split) &&
+                ((0xE000u >> (x & 15)) & ~w.value) == 0) {
+                next_spark = i + 1;
+                return i;
+            }
+        }
+        return -1;
+    };
     size_t bi = 0, wi = 0;
     uint32_t tiled = 0; // the object being replayed, once it has drawn a tile
     while (bi < s.blits.size() || wi < s.writes.size()) {
@@ -1029,6 +1071,19 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
                 ++wi;
                 fill_body(w.obj, beam, w.p2);
                 continue;
+            }
+            if ((w.pc == s.layout->spark_lo || w.pc == s.layout->spark_split) && w.pc && w.buffer == 0) {
+                if (const int spark = spark_of(w); spark >= 0) { // a whole spark, with its own movement
+                    Cmd c{false, false, uint8_t(int(Layer::Object) << 4), 0, 0, false, false, 0, uint32_t(wi)};
+                    c.spark = spark;
+                    place(c, f * float(s.sparks[size_t(spark) * 4 + 2]), f * float(s.sparks[size_t(spark) * 4 + 3]));
+                    cmds_.push_back(c);
+                    do
+                        ++wi;
+                    while (wi < s.writes.size() && s.layout->spark_pc(s.writes[wi].pc) &&
+                           s.writes[wi].pc != s.layout->spark_lo && s.writes[wi].pc != s.layout->spark_split);
+                    continue;
+                }
             }
             bool star = s.layout->star_pc(w.pc);
             if (star && w.buffer == 0) {
@@ -1168,6 +1223,8 @@ void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8
         }
         if (c.body >= 0)
             draw_body(c, pass, y0, y1, cv, wp);
+        else if (c.spark >= 0)
+            draw_spark(s, c, pass, y0, y1, cv, wp);
         else if (c.blit)
             draw_blit(c);
         else {
