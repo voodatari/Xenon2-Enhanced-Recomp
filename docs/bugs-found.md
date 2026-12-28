@@ -61,6 +61,25 @@ really a bug, but it shows once the zoom is smooth, so the smooth modes even it 
 - **Fix here.** The enemy in the hole and its tiles of wall are drawn before the other objects, so the wall hides only
   that enemy (`Interpolator::build`, commit `8c2deae`). With interpolation off it is as the original.
 
+### The flames of level 4 go over the enemies
+
+- **Symptom.** In the second half of level 4, the flames that come out of the walls are drawn over enemies, items and
+  the ship. Version 1.0.3 did the same, except when a flame had a scenery tile on the grid while scrolling.
+- **Cause.** The flames (types `$10C` and `$110`, drawn by `$56B8E`) are put in the last of the five object lists, whose
+  head is at `$C10`, through `$3480`. The game draws the lists in order, so nothing can be in front of that one.
+- **Fix here.** With interpolation on, the flames are drawn before the other objects (`Interpolator::build`).
+
+![Flames of level 4 on the Amiga, in 1.0.3 and now](images/fix-level4-flames.png)
+
+### Not a bug: the head of the level 4 guardian does move up and down
+
+The guardian with the long tongue moves its head on the Amiga, and here too. `$55C82` adds to its height the table at
+`$55C54` (2, 4, 6, 4, 2, 0, 0, 0 and the same downwards) once per game step: 18 pixels from end to end, about one
+second per cycle. The interpolated picture follows the same path without the steps. (The chart's capture shows the
+port's pictures a few frames after the game's.)
+
+![Height of the guardian's head in the game and in the port](images/level4-guardian-head.png)
+
 ### Not a bug: the last guardian scrolls the background at the top of its scene
 
 At the top of the last guardian's scene the foreground stops, but the background and the stars go on scrolling until
@@ -111,6 +130,15 @@ move with it: the big wall cannons slide their sprite out of the wall while the 
 those tiles slid with the sprite and jumped back at each step. **Fix:** match each piece with itself in the next step
 and move it as it really moved (`measure_parts`).
 
+### The sparks of Super Nashwan Power jump
+
+The small sparks that fly out of the ship are not sprites. `$61E6` keeps up to 80 of them in a table at `$42D5C`
+(position and speed) and draws each one with CPU writes (`$6260` to `$631C`), so, like the body of the beams, they were
+replayed in place and moved only once per game step. **Fix:** the table is captured with each step, and each spark is
+drawn whole at its position plus its speed for the time shown (`Interpolator::draw_spark`).
+
+![Paths of the sparks in 1.0.3 and now](images/fix-sparks.png)
+
 ## In the enhancements (not in the original game)
 
 The latest ones. None of them happens with interpolation and the smooth zoom off.
@@ -122,6 +150,16 @@ sprite, so the edge of the hole shook. Where the game cuts those pieces at the e
 size and routine at each step, so they were never paired at all. **Fix:** the pieces of wall are paired in both steps
 and stay with the scenery, on their own layer below the objects, which the view under the status panel remembers too
 (commits `b91985a`, `c6496ed`).
+
+### The snakes of level 3 go over the wall of the last arena
+
+While the arena of the level 3 guardian scrolls in, the snakes came out of the right-hand hole in front of its pillar
+instead of behind it; once the scroll stopped they were right. The arena's wall is an object of its own (`$56F60`), in
+the last list, so that the game draws it over the snakes. The fix for the holes of level 4 (`8c2deae`) took its tiles
+for the wall of an enemy in a hole and drew them before the other objects. **Fix:** tiles of the last list are never
+taken for that wall (`Interpolator::build`).
+
+![The snake at the pillar in 1.0.3 and now](images/fix-level3-wall.png)
 
 ### Sprites break or vanish at the status panel
 
@@ -160,3 +198,20 @@ movement (`Presenter::finish_menu_zooms`).
 The smooth zoom took its first and last sizes from the game's first and last steps, neither of which is zero: it sat at
 the first one for a few frames, and disappeared while still visible. **Fix:** the timeline starts and ends at size zero
 (`Presenter::zoom_track`).
+
+## Reported, not reproduced
+
+### Wrong colours for one picture when a zooming text is cut short
+
+Seen on an Intel Mac, on a build from source with another Vulkan version: when fire cuts short a text that is zooming,
+between the credits and the intro, the text shows for one picture in the wrong colours. It has not been reproduced on
+Windows with this version. What was tried:
+
+- Fire at every frame from 105 to 260 and every second one to 420 in the credits, in steps in the high scores, the SELECT
+  screen, the disk's intro and the credits after it. In each picture shown just after, every colour covering 27 pixels or
+  more was looked for among those of the same screens without the press. None was new, apart from streaks of the starfield.
+- The same with pictures taken earlier and later within the frame, and with two ships.
+- The real window, with the pictures read back from the GPU after the CRT shader, at five presses in the disk's intro and
+  the credits.
+
+The cause is still unknown. A recording of it, or whether it also happens with the shader off, would narrow it down.

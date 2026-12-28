@@ -8,6 +8,12 @@ This project contains no game data. See `README.md` for the legal position.
 
 ## [Unreleased]
 
+- **The sparks of Super Nashwan Power are interpolated**: they moved once per game step.
+- **Level 3**: the snakes no longer go over the pillar of the last arena while it scrolls in.
+- **Level 4**: enemies, items and ships are always in front of the flames. On the Amiga the flames go over them.
+- **A notice before the first game**: if the game drops frames, turn off *Keep the GPU clock up* (System tab). It is in
+  the README too.
+
 ## [1.0.3] - 2026-12-24
 
 - **No more flicker when a ship is lost**: for one frame GET READY's starfield could show before the level faded
