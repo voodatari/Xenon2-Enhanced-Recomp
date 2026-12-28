@@ -967,6 +967,11 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
                 if (ip_)
                     ip_->capture.capture_edge_bob(mm, true);
             });
+        if (m.read32(0x1444) == 0x6100FC16)
+            m.add_trap(0x1444, [this](Machine& mm) {
+                if (ip_)
+                    ip_->capture.capture_under_walls(mm);
+            });
         if (m.read32(0x5864) == 0x0C680138 && m.read32(0x587C) == 0x30BC0004)
             m.add_trap(0x587C, [this](Machine& mm) {
                 if (ip_)
@@ -1000,6 +1005,8 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
         ip_->interp.opt.shade = eff_.bottom_shade;
         ip_->capture.below = ip_->interp.opt.bottom;
         ip_->interp.opt.rotate = eff_.rotate && eff_.interp && layout_ == &kDiskLayout;
+        ip_->interp.opt.turn_grid = eff_.turn_grid;
+        ip_->interp.opt.turn_between = eff_.turn_between;
         ip_->capture.rotate = ip_->interp.opt.rotate;
         ip_->interpolate = eff_.interp;
     }

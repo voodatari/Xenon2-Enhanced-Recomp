@@ -8,6 +8,7 @@
 #include "cpu/m68k.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace x2::modern {
 
@@ -116,6 +117,8 @@ void DrawCapture::reset() {
     early_done_ = false;
     steps_.clear();
     turning_.clear();
+    arts_.clear();
+    turn_palette_known_ = false;
     cur_ = Step{};
     cur_.partial = true;
     seq_ = 0;
@@ -361,8 +364,18 @@ void DrawCapture::finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_lin
             o = long_at(m, o + 0x12) & m.chip_mask;
         }
     }
-    if (rotate && layout == &kDiskLayout)
+    if (rotate && layout == &kDiskLayout) {
+        if (!flashing_) {
+            for (size_t i = 0; i < turn_palette_.size(); ++i)
+                turn_palette_[i] = m.regs[(reg::COLOR00 >> 1) + i] & 0xFFF;
+            turn_palette_known_ = true;
+            for (auto& [key, art] : arts_)
+                if (art)
+                    art->palette(turn_palette_);
+        }
         capture_eyes(m);
+        capture_turrets(m);
+    }
     for (int i = 0; i < kVarCount; ++i)
         cur_.vars[i] = w16(layout->var_addr[size_t(i)]);
     if (edge_width && layout == &kDiskLayout) {
@@ -568,6 +581,7 @@ void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
     if (rotate)
         if (EdgeBob bob = turned_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object);
             bob.turns) {
+            bob.flash = flash;
             if (flash)
                 for (auto& ink : bob.pixels)
                     if (ink != 0xFF)
@@ -578,11 +592,23 @@ void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
         return;
     if (auto* bob = capture_edge_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object)) {
         bob->drawn_inside = found == 4;
+        bob->flash = flash;
         if (flash)
             for (auto& ink : bob->pixels)
                 if (ink != 0xFF)
                     ink = 7; // OR the mask into planes 0–2 and clear it in plane 3.
     }
+}
+
+void DrawCapture::capture_under_walls(Machine& m) {
+    const uint32_t object = rotate ? find_object(m) : 0;
+    if (!object)
+        return;
+    EdgeBob bob = turned_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object);
+    if (!bob.turns)
+        return;
+    bob.under = true;
+    cur_.turned.push_back(std::move(bob));
 }
 
 void DrawCapture::retire_edge_shot(Machine& m, bool player) {
@@ -664,13 +690,38 @@ EdgeBob* DrawCapture::capture_edge_bob(const Machine& m, uint32_t gfx, double an
     return &cur_.edge_bobs.back();
 }
 
-void DrawCapture::turn(EdgeBob& bob, int kind, float target, float jump, float rate) {
+// Steps until the enemy shoots where it looks, 0 in the step it does; large if it does not.
+int DrawCapture::steps_to_shot(const Machine& m, uint32_t object, uint32_t update, int& byte) const {
+    constexpr int kNever = 1000;
+    const TurnShot* shot = turn_shot(turn_level(long_at(m, kTurnHeader)), update);
+    if (!shot)
+        return kNever;
+    auto word = [&](uint32_t p) { return int(m.chip[p & m.chip_mask] << 8 | m.chip[(p + 1) & m.chip_mask]); };
+    // The ball shoots when it has come out, the turrets when they have turned once.
+    if ((update == 0x56278 && (word(object) != 0x100 || word(object + 0x54) < 11)) ||
+        (update == kTurretUpdate && word(object + 0x28) != 8))
+        return kNever;
+    if (shot->next)
+        object = long_at(m, object + 0x12) & m.chip_mask;
+    const int rate = m.chip[shot->rate & m.chip_mask], before = byte;
+    byte = m.chip[(object + 0x5E) & m.chip_mask];
+    return before > byte ? 0 : rate ? (256 - byte + rate - 1) / rate : kNever;
+}
+
+void DrawCapture::turn(const Machine& m, EdgeBob& bob, int kind, float shown, float target, float jump, float rate) {
     Turning& t = turning_[bob.object];
     const uint32_t step = next_index_;
     if (t.kind != kind || t.step + 2 < step || t.step > step)
-        t.turner = {};
-    if (!t.turner.steps || t.step != step) // not when it is drawn twice in a step
-        t.starts = t.turner.follow(target, jump, rate);
+        t = {};
+    if (!t.turner.steps || t.step != step) { // not when it is drawn twice in a step
+        const int left = steps_to_shot(m, bob.object, bob.update, t.shot);
+        t.held = left == 0 ? kHoldSteps : std::max(0, t.held - 1);
+        t.starts = false;
+        if (t.turner.steps > 1 && (left <= kAimSteps || t.held))
+            t.turner.arrive(shown, left <= kAimSteps ? left : 3); // there one step before the shot
+        else
+            t.starts = t.turner.follow(target, jump, rate);
+    }
     t.kind = kind;
     t.step = step;
     bob.angle = t.turner.angle();
@@ -695,6 +746,14 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
     float target = shown, jump = 8.0f, rate = 0.8f; // degrees
     const int ship_x = int16_t(word(0x3F03C)), ship_y = int16_t(word(0x3F040));
     switch (set.source) {
+        case TurnSource::Chain: {
+            const bool first = set.leads && (long_at(m, object + 2) & 0xFFFFFF) == set.leads;
+            const uint32_t link = first ? long_at(m, object + 0x12) & m.chip_mask : object;
+            target = float(word(link + 0x2C) & 255) * 360.0f / 256.0f;
+            jump = 40.0f;
+            rate = 1.4f;
+            break;
+        }
         case TurnSource::Heading:
         case TurnSource::HeadingFloor: {
             const float heading = float(word(object + 0x2C) & 255) * 360.0f / 256.0f;
@@ -736,15 +795,15 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
     bob.turn_set = &set;
     bob.sprite = gfx;
     bob.sprite_bytes = uint32_t(8 + ((word(gfx + 4) + 15) / 16) * 10 * (word(gfx + 6) + 1));
-    turn(bob, int(set.sprites[0][set.base]), target, jump, rate);
-    bob.angle -= 45.0f * float(set.base);
+    turn(m, bob, int(set.sprites[0][set.base]), shown, target, jump, rate);
+    bob.base_angle = 45.0f * float(set.base);
+    bob.angle -= bob.base_angle;
     bob.mirrored = set.mirrored >> sprite.orientation & 1;
     bob.picture_width = width;
     bob.picture_height = height;
     bob.pivot_x = float(int16_t(word(base))) + set.px;
     bob.pivot_y = float(int16_t(word(base + 2))) + set.py;
     bob.pixels.resize(size_t(width) * size_t(height), 0xFF);
-    float reach = 0;
     for (int sy = 0; sy < height; ++sy)
         for (int sx = 0; sx < width; ++sx) {
             const uint32_t at = base + 8 + uint32_t(sy * row_bytes + sx / 8);
@@ -757,17 +816,161 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
                 if (plane(p))
                     ink |= uint8_t(1 << p);
             bob.pixels[size_t(sy) * size_t(width) + size_t(sx)] = ink;
-            const float dx = std::fabs(float(sx) + 0.5f - bob.pivot_x) + 0.5f,
-                        dy = std::fabs(float(sy) + 0.5f - bob.pivot_y) + 0.5f;
-            reach = std::max(reach, dx * dx + dy * dy);
         }
-    const int half = int(std::ceil(std::sqrt(reach)));
+    std::shared_ptr<TurnArt>& art = art_at(m, base);
+    if (!art) {
+        std::array<TurnPicture, 8> pictures;
+        for (int k = 0; k < 8; ++k)
+            if (const uint32_t at = set.sprites[sprite.phase][k % set.orientations])
+                pictures[size_t(k)] = picture(m, at, set.px, set.py, 45.0f * float(k));
+        art = std::make_shared<TurnArt>(std::move(pictures), set.base, set.px - std::floor(set.px),
+                                        set.py - std::floor(set.py), set.lit);
+        art->palette(turn_palette_);
+    }
+    bob.art = art;
+    const int half = art->size() / 2;
     bob.width = bob.height = 2 * half;
     bob.ax = anchor_x;
     bob.ay = anchor_y;
     bob.x = anchor_x + set.px - half;
     bob.y = anchor_y + set.py - half;
     return bob;
+}
+
+std::shared_ptr<TurnArt>& DrawCapture::art_at(const Machine& m, uint32_t key) {
+    const int level = turn_level(long_at(m, kTurnHeader));
+    if (level != arts_level_) {
+        arts_.clear();
+        arts_level_ = level;
+    }
+    if (!turn_palette_known_)
+        for (size_t i = 0; i < turn_palette_.size(); ++i)
+            turn_palette_[i] = m.regs[(reg::COLOR00 >> 1) + i] & 0xFFF;
+    return arts_[key];
+}
+
+// A sprite: hotspot, width, rows - 1; per row four planes and a mask. px, py: the centre of the turn from the hotspot.
+TurnPicture DrawCapture::picture(const Machine& m, uint32_t gfx, float px, float py, float angle) const {
+    auto word = [&](uint32_t p) { return uint16_t(m.chip[p & m.chip_mask] << 8 | m.chip[(p + 1) & m.chip_mask]); };
+    TurnPicture p;
+    const int width = word(gfx + 4), height = word(gfx + 6) + 1;
+    if (width <= 0 || width > 32 || height > 64)
+        return p;
+    p.width = width;
+    p.height = height;
+    p.px = float(int16_t(word(gfx))) + px;
+    p.py = float(int16_t(word(gfx + 2))) + py;
+    p.angle = angle;
+    p.ink.resize(size_t(width) * size_t(height), kNoInk);
+    const int plane_bytes = ((width + 15) / 16) * 2;
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x) {
+            const uint32_t at = gfx + 8 + uint32_t(y * plane_bytes * 5 + x / 8);
+            const auto plane = [&](int k) {
+                return m.chip[(at + uint32_t(k * plane_bytes)) & m.chip_mask] & (0x80 >> (x & 7));
+            };
+            if (plane(4)) {
+                uint8_t ink = 0;
+                for (int k = 0; k < 4; ++k)
+                    if (plane(k))
+                        ink |= uint8_t(1 << k);
+                p.ink[size_t(y) * size_t(width) + size_t(x)] = ink;
+            }
+        }
+    return p;
+}
+
+// A tile's number is its place in units of 16 bytes: 16 rows of four planes, with a mask before them if bit 15 is set.
+std::vector<uint8_t> DrawCapture::tiles_ink(const Machine& m, uint32_t tiles) {
+    auto word = [&](uint32_t p) { return uint16_t(m.chip[p & m.chip_mask] << 8 | m.chip[(p + 1) & m.chip_mask]); };
+    const uint32_t graphics = long_at(m, 0x54E08) & 0xFFFFFF;
+    std::vector<uint8_t> out(32 * 32, kNoInk);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 32; ++x) {
+            const uint16_t id = word(tiles + uint32_t(2 * (y / 16 * 2 + x / 16)));
+            const uint32_t masked = id >> 15;
+            const uint32_t row = graphics + uint32_t(id & 0x7FFF) * 16 + uint32_t(y % 16) * (8 + 2 * masked);
+            const int bit = 0x8000 >> (x % 16);
+            if (masked && !(word(row) & bit))
+                continue;
+            uint8_t ink = 0;
+            for (uint32_t p = 0; p < 4; ++p)
+                if (word(row + 2 * (p + masked)) & bit)
+                    ink |= uint8_t(1 << p);
+            out[size_t(y) * 32 + size_t(x)] = ink;
+        }
+    return out;
+}
+
+// The turrets of level 5. Their four tiles were drawn with the rest of the map: theirs goes right after the last one.
+void DrawCapture::capture_turrets(const Machine& m) {
+    if (turn_level(long_at(m, kTurnHeader)) != 5 || long_at(m, kTurretUpdate) != kTurretUpdateLong)
+        return;
+    auto word = [&](uint32_t p) { return uint16_t(m.chip[p & m.chip_mask] << 8 | m.chip[(p + 1) & m.chip_mask]); };
+    const uint32_t graphics = long_at(m, 0x54E08) & 0xFFFFFF;
+    uint32_t after = 0;
+    for (const BlitCmd& b : cur_.blits)
+        if (!b.obj && layout->tile_pc(b.pc))
+            after = b.seq + 1;
+    if (!after)
+        return;
+    const int ship_x = int16_t(word(0x3F03C)), ship_y = int16_t(word(0x3F040));
+    std::vector<EdgeBob> found;
+    for (const ObjectSnap& o : cur_.objects) {
+        const int direction = int16_t(word(o.addr + 0x2A));
+        if (o.update != kTurretUpdate || direction < 0 || direction > 7)
+            continue;
+        const uint32_t map = long_at(m, o.addr + 0x46) & 0xFFFFFF, tiles = kTurretTable + 8 * uint32_t(direction);
+        if (long_at(m, map) != long_at(m, tiles) || long_at(m, map + 0x28) != long_at(m, tiles + 4))
+            continue; // destroyed
+        // Where any of its tiles was drawn.
+        int y = INT32_MIN;
+        for (const BlitCmd& b : cur_.blits) {
+            if (b.obj || !layout->tile_pc(b.pc))
+                continue;
+            const int64_t at = int64_t(b.dpt) - int64_t(cur_.draw_buf) + int64_t(kGutterLines) * kLineBytes;
+            const int x = int(at % kRowBytes) * 8;
+            if (at < 0 || at % kLineBytes >= kRowBytes || (x != o.x && x != o.x + 16))
+                continue;
+            for (uint32_t d = 0; d < 8 && y == INT32_MIN; ++d)
+                for (uint32_t row = 0; row < 2; ++row) {
+                    const uint16_t id = word(kTurretTable + 8 * d + 4 * row + (x == o.x ? 0 : 2));
+                    const uint32_t from = graphics + uint32_t(id & 0x7FFF) * 16, bytes = id & 0x8000 ? 160 : 128;
+                    for (const uint32_t source : {b.apt, b.bpt})
+                        if (source >= from && source < from + bytes)
+                            y = int(at / kLineBytes) - kGutterLines - int(16 * row);
+                }
+            if (y != INT32_MIN)
+                break;
+        }
+        if (y == INT32_MIN || std::abs(y - (int(o.y) - int(word(0xCD0)))) > 24)
+            y = int(o.y) - int(word(0xCD0));
+        if (y >= kLines || y <= -32)
+            continue;
+        std::shared_ptr<TurnArt>& art = art_at(m, 3);
+        if (!art) {
+            std::array<std::vector<uint8_t>, 8> pictures;
+            for (uint32_t k = 0; k < 8; ++k)
+                pictures[k] = tiles_ink(m, kTurretTable + 8 * k);
+            art = TurnArt::turret(pictures);
+            art->palette(turn_palette_);
+        }
+        EdgeBob bob;
+        bob.turns = bob.scenery = true;
+        bob.object = o.addr;
+        bob.seq = after;
+        bob.update = o.update;
+        const float shown = 45.0f * float(direction);
+        const float to = float(std::atan2(ship_x - o.x - 16, y + 16 - ship_y)) * 57.29578f;
+        turn(m, bob, 3, shown, shown + std::clamp(turn_between(shown, to), -22.5f, 22.5f), 12.0f, 0.8f);
+        bob.art = art;
+        bob.width = bob.height = 32;
+        bob.x = bob.ax = o.x;
+        bob.y = bob.ay = y;
+        found.push_back(std::move(bob));
+    }
+    const auto at = std::find_if(cur_.turned.begin(), cur_.turned.end(), [&](const EdgeBob& t) { return t.seq >= after; });
+    cur_.turned.insert(at, std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
 }
 
 // The eyes of the level 4 guardian are not sprites: each is four tiles, which its draw routine takes from a table by the
@@ -788,23 +991,25 @@ void DrawCapture::capture_eyes(const Machine& m) {
             continue;
         const size_t side = o.x < 0xA0 ? 0 : 1;
         const uint32_t tiles = long_at(m, kEyeTables[side] + 4 * kEyeBase) & 0xFFFFFF;
-        const uint32_t graphics = long_at(m, 0x54E08) & 0xFFFFFF;
         EdgeBob bob;
-        bob.pixels.resize(32 * 32, 0xFF);
-        const bool flash = !layout->tile_pc(first->pc); // hit: its shape in one colour
-        for (int sy = 0; sy < 32; ++sy)
-            for (int sx = 0; sx < 32; ++sx) {
-                const uint16_t id = word(tiles + uint32_t(2 * (sy / 16 * 2 + sx / 16)));
-                const uint32_t row = graphics + uint32_t(id & 0x7FFF) * 16 + uint32_t(sy % 16 * 10);
-                const int bit = 0x8000 >> (sx % 16);
-                if ((id & 0x8000) && !(word(row) & bit))
-                    continue;
-                uint8_t ink = 0;
-                for (int p = 0; p < 4; ++p)
-                    if (word(row + 2 + uint32_t(2 * p)) & bit)
-                        ink |= uint8_t(1 << p);
-                bob.pixels[size_t(sy) * 32 + size_t(sx)] = flash ? uint8_t(7) : ink;
-            }
+        bob.pixels = tiles_ink(m, tiles);
+        bob.flash = !layout->tile_pc(first->pc); // hit: its shape in one colour
+        if (bob.flash)
+            for (uint8_t& ink : bob.pixels)
+                if (ink != kNoInk)
+                    ink = 7;
+        std::shared_ptr<TurnArt>& art = art_at(m, uint32_t(1 + side));
+        if (!art) {
+            std::array<TurnPicture, 8> pictures;
+            for (uint32_t k = 0; k < 8; ++k)
+                if (TurnPicture& p = pictures[kEyeLooks[side][k]]; p.ink.empty())
+                    p = {32, 32, 16, 16, 45.0f * float(kEyeLooks[side][k]),
+                         tiles_ink(m, long_at(m, kEyeTables[side] + 4 * k) & 0xFFFFFF)};
+            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, false);
+            art->palette(turn_palette_);
+        }
+        bob.art = art;
+        bob.base_angle = 45.0f * kEyeBase;
         const float shown = 45.0f * float(kEyeLooks[side][size_t(direction)]);
         const float to = float(std::atan2(ship_x - o.x - 16, o.y + 16 - ship_y)) * 57.29578f;
         const float target = shown + std::clamp(turn_between(shown, to), -22.5f, 22.5f);
@@ -812,16 +1017,16 @@ void DrawCapture::capture_eyes(const Machine& m) {
         bob.object = o.addr;
         bob.seq = first->seq;
         bob.update = o.update;
-        turn(bob, 1, target, 12.0f, 0.8f);
-        bob.angle -= 45.0f * kEyeBase;
+        turn(m, bob, 1, shown, target, 12.0f, 0.8f);
+        bob.angle -= bob.base_angle;
         bob.picture_width = bob.picture_height = 32;
         bob.pivot_x = bob.pivot_y = 16;
-        constexpr int kHalf = 23;
-        bob.width = bob.height = 2 * kHalf;
+        const int half = art->size() / 2;
+        bob.width = bob.height = 2 * half;
         bob.ax = o.x;
         bob.ay = o.y;
-        bob.x = o.x + 16 - kHalf;
-        bob.y = o.y + 16 - kHalf;
+        bob.x = o.x + 16 - half;
+        bob.y = o.y + 16 - half;
         const auto after = std::find_if(cur_.turned.begin(), cur_.turned.end(),
                                         [&](const EdgeBob& t) { return t.seq > bob.seq; });
         cur_.turned.insert(after, std::move(bob));

@@ -16,6 +16,8 @@ const TurnSet kSets[] = {
     // Level 1, the ball with a mouth
     {1, TurnSource::Aim, 6, 0, 1.0f, 1.0f, 1, 8,
      {{0x5A184, 0x5A0D4, 0x5A024, 0x59F74, 0x59EC4, 0x5A394, 0x5A2E4, 0x5A234}}},
+    // Level 1, its tongue
+    {1, TurnSource::Chain, 2, 0, 0.5f, 0.5f, 1, 8, {{0, 0, 0x59E28}}},
     // Level 1, the long enemies
     {1, TurnSource::Heading, 0, 0, 0.5f, 0.5f, 1, 8,
      {{0x5AD20, 0x5AD80, 0x5AAA4, 0x5AB04, 0x5AB78, 0x5ABD8, 0x5AC4C, 0x5ACAC}}},
@@ -36,7 +38,8 @@ const TurnSet kSets[] = {
     // Level 2, the ladybirds
     {2, TurnSource::Step, 4, 0, 1.5f, 1.5f, 2, 8,
      {{0x5B5D6, 0x5BF4E, 0x5BDEE, 0x5BC8E, 0x5BB42, 0x5B9E2, 0x5B882, 0x5B722},
-      {0x5B67C, 0x5BFFE, 0x5BE9E, 0x5BD3E, 0x5BBE8, 0x5BA92, 0x5B932, 0x5B7D2}}},
+      {0x5B67C, 0x5BFFE, 0x5BE9E, 0x5BD3E, 0x5BBE8, 0x5BA92, 0x5B932, 0x5B7D2}},
+     true},
     // Level 3, the long enemies: head
     {3, TurnSource::Heading, 2, 0, 1.0f, 1.0f, 1, 8,
      {{0x5EB3C, 0x5EBEC, 0x5E71C, 0x5E7CC, 0x5E87C, 0x5E92C, 0x5E9DC, 0x5EA8C}}},
@@ -58,6 +61,8 @@ const TurnSet kSets[] = {
     {3, TurnSource::HeadingFloor, 2, 0, 0.5f, 0.5f, 2, 8,
      {{0x59534, 0x59950, 0x59D94, 0x5A214, 0x5835C, 0x58778, 0x58BBC, 0x5903C},
       {0x59760, 0x59B7C, 0x59FC0, 0x5A440, 0x58588, 0x589A4, 0x58DE8, 0x592B8}}},
+    // Level 3, the links of the claws' arms
+    {3, TurnSource::Chain, 2, 0, 0.5f, 0.5f, 1, 8, {{0, 0, 0x5EC9C}}, false, 0x55C52},
     // Level 4, the flies
     {4, TurnSource::Heading, 0, 0x3C, 0.5f, 0.5f, 4, 8,
      {{0x5DCE2, 0x5DE8A, 0x5E0DC, 0x5E34C, 0x5D4DA, 0x5D682, 0x5D87A, 0x5DAEA},
@@ -112,7 +117,7 @@ TurnSprite turn_sprite(int level, uint32_t gfx) {
             for (int p = 0; p < s.phases; ++p)
                 for (int k = 0; k < s.orientations; ++k)
                     if (s.sprites[p][k])
-                        m[uint32_t(s.level) << 24 | s.sprites[p][k]] = {&s, k, s.sprites[p][s.base]};
+                        m[uint32_t(s.level) << 24 | s.sprites[p][k]] = {&s, k, p, s.sprites[p][s.base]};
         return m;
     }();
     const auto it = index.find(uint32_t(level) << 24 | gfx);
@@ -121,6 +126,30 @@ TurnSprite turn_sprite(int level, uint32_t gfx) {
 
 float turn_between(float a, float b) {
     return std::remainder(b - a, 360.0f);
+}
+
+const TurnShot* turn_shot(int level, uint32_t update) {
+    static constexpr TurnShot kShots[] = {
+        {1, 0x56278, 0x5631B, false}, // the ball with a mouth
+        {4, 0x56586, 0x54E73, true},  // the flower: head
+        {4, 0x565FA, 0x54E73, false}, // its mouths
+        {4, 0x568F2, 0x54E5B, false}, // the long heads around it
+        {4, 0x55D3C, 0x54E55, false}, // the eyes of the guardian
+        {5, 0x565E2, 0x54E57, false}, // the cannons
+        {5, 0x5715E, 0x54E65, false}, // the turrets in the walls
+    };
+    for (const TurnShot& s : kShots)
+        if (s.level == level && s.update == update)
+            return &s;
+    return nullptr;
+}
+
+void Turner::arrive(float to, int in_steps) {
+    const float left = turn_between(to, angle());
+    target = to;
+    offset = in_steps > 1 && steps ? left * (1.0f - 1.0f / float(in_steps)) : 0.0f;
+    speed = 0;
+    ++steps;
 }
 
 bool Turner::follow(float to, float jump, float rate) {

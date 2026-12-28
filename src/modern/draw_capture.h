@@ -22,6 +22,7 @@
 #include "machine.h"
 #include "modern/layout.h"
 #include "modern/rotation.h"
+#include "modern/turn_art.h"
 
 namespace x2 {
 class Machine;
@@ -123,6 +124,11 @@ struct EdgeBob {
     float pivot_x = 0, pivot_y = 0;          // the centre of the turn in the picture
     const TurnSet* turn_set = nullptr;       // null: an eye of the level 4 guardian, made of tiles
     uint32_t sprite = 0, sprite_bytes = 0;   // the sprite the game draws: its blits read these bytes
+    std::shared_ptr<TurnArt> art;            // its picture at any angle, in the original's pixels
+    float base_angle = 0;                    // the angle of the picture that is turned: angle counts from it
+    bool flash = false;                      // hit: its shape in one colour
+    bool under = false;                      // the game draws it behind the tiles of the walls
+    bool scenery = false;                    // a turret, made of tiles: it moves with them
     // The colour index at a point given from the centre of the square, with the cosine and sine of the angle.
     uint8_t ink_at(float u, float v, float cosine, float sine) const {
         const float along = u * cosine + v * sine, across = v * cosine - u * sine;
@@ -191,6 +197,7 @@ public:
     bool below = false; // sprites that reach under the playfield are captured too
     bool rotate = false; // the enemies with a picture for every 45 degrees turn smoothly (modern/rotation.h)
     void capture_edge_bob(Machine& m, bool flash = false);
+    void capture_under_walls(Machine& m); // a sprite drawn by $1438, behind the walls
     void retire_edge_shot(Machine& m, bool player);
     // Also record CPU writes outside both screen buffers (default off: they are mostly game state).
     bool all_writes = false;
@@ -223,12 +230,23 @@ private:
     // The object as it is drawn turned, or turns = false when its sprite is not one of those.
     EdgeBob turned_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object);
     void capture_eyes(const Machine& m);
-    void turn(EdgeBob& bob, int kind, float target, float jump, float rate);
+    void capture_turrets(const Machine& m);
+    // The 32 x 32 picture of the four tiles whose numbers are at `tiles`.
+    static std::vector<uint8_t> tiles_ink(const Machine& m, uint32_t tiles);
+    TurnPicture picture(const Machine& m, uint32_t gfx, float px, float py, float angle) const;
+    std::unordered_map<uint32_t, std::shared_ptr<TurnArt>> arts_; // by the sprite that is turned, or 1 and 2: the eyes
+    int arts_level_ = 0;
+    TurnPalette turn_palette_{};
+    bool turn_palette_known_ = false;
+    std::shared_ptr<TurnArt>& art_at(const Machine& m, uint32_t key);
+    void turn(const Machine& m, EdgeBob& bob, int kind, float shown, float target, float jump, float rate);
+    int steps_to_shot(const Machine& m, uint32_t object, uint32_t update, int& byte) const;
     struct Turning {
         int kind = 0;        // what it is: a new object in the same record starts again
         uint32_t step = 0;   // the last step it was drawn in
         Turner turner;
         bool starts = false;
+        int shot = -1, held = 0; // the byte that says when it shoots, and the steps left looking there after a shot
     };
     std::unordered_map<uint32_t, Turning> turning_; // by record
     void wait_entry(Machine& m);

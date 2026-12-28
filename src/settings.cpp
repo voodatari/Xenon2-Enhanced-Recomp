@@ -46,6 +46,8 @@ void for_each_option(S& s, F&& f) {
     f("font_smooth", s.font_smooth);
     f("ships_on_top", s.ships_on_top);
     f("smooth_turns", s.smooth_turns);
+    f("turns_grid", s.turns_grid);
+    f("turns_between", s.turns_between);
     f("text_fade", s.text_fade);
     f("level_fade", s.level_fade);
     f("extend_bottom", s.extend_bottom);
@@ -228,12 +230,11 @@ void apply_preset(Settings& s, Profile p) {
     Settings preset; // the defaults are Amiga Enhanced
     if (p == Profile::Original) {
         preset.extend = "off";
-        preset.shader = ShaderEffect::Off;
         preset.interp = false;
         preset.zoom = "original";
         preset.font_smooth = false;
         preset.ships_on_top = false;
-        preset.smooth_turns = false;
+        preset.smooth_turns = preset.turns_grid = preset.turns_between = false;
         preset.text_fade = false;
         preset.level_fade = false;
         preset.extend_bottom = false;

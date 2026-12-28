@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the xenon2-recomp authors
 // Smooth rotation of the enemies that turn. The game has a picture of each of them for every 45 degrees (heads, bodies
-// of the long enemies, claws, cannons, the eyes of the level 4 guardian). Here one of those pictures, the one the enemy
-// comes on with, is turned to any angle:
+// of the long enemies, claws, cannons, the eyes of the level 4 guardian). Here they are drawn at any angle, from the one
+// they come on with or from all of them (modern/turn_art.h). The angle comes from:
 //   heading  the enemy follows a path: its heading is in its record (+$2C, 256 steps, 0 = right, clockwise)
 //   aim      it looks at the ship: the angle to it, inside the 45 degrees of the picture the game chose
 //   step     the game turns it 45 degrees at a time and keeps no finer angle: it turns there with some inertia
+//   chain    a link of a tongue or of an arm: only one picture, turned with its own heading
 //   spin     it turns on itself: the pictures of its animation, and the time left of the current one
 // Animation frames (jaws, wings) are kept: each has its own picture at the same orientation.
 #pragma once
@@ -14,7 +15,7 @@
 
 namespace x2::modern {
 
-enum class TurnSource : uint8_t { Heading, HeadingFloor, Aim, Step, Spin };
+enum class TurnSource : uint8_t { Heading, HeadingFloor, Aim, Step, Spin, Chain };
 
 struct TurnSet {
     uint8_t level;
@@ -25,11 +26,13 @@ struct TurnSet {
     uint8_t phases;          // animation frames
     uint8_t orientations;    // 8, or 4 where the opposite one looks the same
     uint32_t sprites[4][8];  // by orientation, clockwise, 45 degrees apart; 0 = none
+    bool lit = false;        // drawn with its light and its shadow: they do not turn with it (modern/turn_art.h)
+    uint32_t leads = 0;      // the update routine of the first link, whose heading is the next record's
 };
 
 struct TurnSprite {
     const TurnSet* set = nullptr;
-    int orientation = 0;
+    int orientation = 0, phase = 0;
     uint32_t base = 0; // the sprite that is turned
 };
 
@@ -44,6 +47,8 @@ TurnSprite turn_sprite(int level, uint32_t gfx);
 struct Turner {
     float target = 0, offset = 0, speed = 0;
     int steps = 0;
+    // The same, to be there in this many steps.
+    void arrive(float to, int in_steps);
     // jump: a larger change than this is taken as a turn; rate: how fast it is, per step. An enemy starts with its
     // record not filled in yet: a jump in its second step is its real angle, taken at once (true is returned).
     bool follow(float to, float jump, float rate);
@@ -59,5 +64,19 @@ constexpr int kEyeBase = 4;                                      // down, as the
 constexpr std::array<uint32_t, 2> kEyeTables{0x55BA0, 0x55BC4};  // left, right: 8 directions and closed
 // The direction each picture of an eye looks to, for the game's direction 0 to 7.
 constexpr std::array<std::array<uint8_t, 8>, 2> kEyeLooks{{{6, 3, 3, 3, 4, 5, 6, 6}, {2, 2, 2, 3, 4, 5, 5, 5}}};
+
+// The turrets in the walls of level 5 are scenery: each writes the four tiles of the direction it looks to in the map.
+constexpr uint32_t kTurretUpdate = 0x5715E, kTurretUpdateLong = 0x30380CEA; // its update routine and its first long
+constexpr uint32_t kTurretTable = 0x5711E;                                  // 8 directions, 4 tiles each
+
+// The enemies that shoot where they look add a number to a byte of their record (+$5E) in every step and shoot when it
+// passes 255. The turn is over by then: they shoot in one of the 8 directions, so that is where they have to look.
+struct TurnShot {
+    uint8_t level;
+    uint32_t update, rate; // their update routine, and where that number is
+    bool next;             // the byte is that of the next record: a mouth, for its head
+};
+const TurnShot* turn_shot(int level, uint32_t update);
+constexpr int kAimSteps = 6, kHoldSteps = 3; // steps to look there before the shot, and after it
 
 } // namespace x2::modern

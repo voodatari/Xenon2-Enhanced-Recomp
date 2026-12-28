@@ -53,6 +53,8 @@ struct Settings {
     bool extend_bottom = true;    // the scroll goes on behind the status panel
     bool bottom_shade = false;    // semi-transparent there: the scroll is darkened
     bool smooth_turns = true;     // the enemies that turn do it smoothly instead of 45 degrees at a time
+    bool turns_grid = true;       // ... in the original's own pixels
+    bool turns_between = true;    // ... with pictures made between the game's own ones
     bool text_fade = true;        // the menu scenes' texts fade in and out
     bool level_fade = true;       // a level fades in when it starts and out when it is left
     bool font_smooth = true;      // the menu font's gradient in steps of one pixel

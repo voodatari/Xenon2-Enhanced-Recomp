@@ -49,6 +49,8 @@ struct InterpOptions {
     bool bottom = false; // the scenery and the sprites go on behind the free parts of the status panel
     bool shade = true;   // and that scenery is darkened
     bool rotate = false; // the enemies in Step::turned are drawn turned to their angle
+    bool turn_grid = false;    // ... in the original's own pixels (TurnArt)
+    bool turn_between = false; // ... with pictures made between the game's own ones (TurnArt; in its pixels too)
 };
 
 // Which part of the picture a draw command belongs to (how it is moved).
@@ -156,9 +158,18 @@ private:
     struct Turned {
         const EdgeBob* bob;
         float x, y, cosine, sine;
+        std::shared_ptr<const TurnFrame> frame; // the picture for its angle in the original's pixels, or null
+        int left = 0, top = 0;                  // and the canvas pixel of its corner
         // The colour index at a canvas pixel, 0xFF outside. grid: 0, or the canvas pixels of an Amiga pixel to draw it in
         // whole ones.
         uint8_t ink(int px, int py, int scale, bool grid) const {
+            if (frame) {
+                const int fx = px - left, fy = py - top, size = frame->size * scale;
+                if (fx < 0 || fy < 0 || fx >= size || fy >= size)
+                    return kNoInk;
+                const uint8_t i = frame->ink[size_t(fy / scale) * size_t(frame->size) + size_t(fx / scale)];
+                return i != kNoInk && bob->flash ? uint8_t(7) : i;
+            }
             const float u = grid ? (float(std::floor(float(px) / float(scale))) + 0.5f) * float(scale) : float(px) + 0.5f;
             const float v = grid ? (float(std::floor(float(py) / float(scale))) + 0.5f) * float(scale) : float(py) + 0.5f;
             return bob->ink_at((u - x) / float(scale), (v - y) / float(scale), cosine, sine);

@@ -28,6 +28,8 @@
   <s id="font_smooth">Smooth font gradient</s>
   <s id="ships_on_top">Ship always on top</s>
   <s id="smooth_turns">Smooth turning of the enemies</s>
+  <s id="turns_between">Turning: in-between pictures</s>
+  <s id="turns_grid">Turning: original pixels</s>
   <s id="text_fade">Fade texts</s>
   <s id="level_fade">Fade levels in and out</s>
   <s id="extend_bottom">Scroll behind the status panel</s>
@@ -36,7 +38,9 @@
   <s id="smooth">Smooth</s>
   <s id="native">Smooth, low-res</s>
   <s id="help_ships_on_top">The ship and its accessories are drawn above the enemies. In the original a big enemy hides them when they fly over it.</s>
-  <s id="help_smooth_turns">Heads, long enemies, claws, cannons and the eyes of the level 4 guardian turn to any angle, from one of their pictures. In the original they have a picture for every 45 degrees.</s>
+  <s id="help_smooth_turns">Heads, long enemies, claws, cannons and the eyes of the level 4 guardian turn to any angle. In the original they have a picture for every 45 degrees.</s>
+  <s id="help_turns_between">On: every picture of the game is kept, and new ones are made between each two. Off: only one of the pictures is turned.</s>
+  <s id="help_turns_grid">The turned pictures keep the pixels of the original's resolution. Off: they turn at the resolution of the picture quality.</s>
   <s id="help_text_fade">The texts of the menus and the credits fade in and out quickly instead of appearing and disappearing at once. Needs interpolation or a zoom other than Original.</s>
   <s id="help_level_fade">A level fades in when it starts (also back from the shop or after a lost ship) and fades out when it is left for the shop or the loading screen, instead of cutting at once. Needs Smooth motion or Extend to 16:9.</s>
   <s id="help_bottom_shade">The scroll behind the status panel is darkened, as if seen through it. Untick it to see it at full brightness.</s>

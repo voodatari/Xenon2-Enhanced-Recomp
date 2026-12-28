@@ -861,7 +861,8 @@ void Interpolator::draw_spark(const Step& s, const Cmd& c, int pass, int y0, int
 
 Interpolator::Turned Interpolator::turn_now(const EdgeBob& bob, const Step& adjacent, const PairMotion& motion,
                                             float fraction, bool from_a, int top) const {
-    const auto [x, y] = bob_place(bob, adjacent, motion, fraction, from_a);
+    const auto [x, y] =
+        bob.scenery ? std::array<double, 2>{bob.x, bob.y} : bob_place(bob, adjacent, motion, fraction, from_a);
     float angle = bob.angle;
     if (motion.ok)
         if (const EdgeBob* other = same_bob(bob, adjacent); other && other->turns) {
@@ -870,27 +871,40 @@ Interpolator::Turned Interpolator::turn_now(const EdgeBob& bob, const Step& adja
             else
                 angle += (from_a ? fraction : -fraction) * turn_between(bob.angle, other->angle);
         }
-    angle *= 3.14159265f / 180.0f;
-    const float S = float(opt.scale);
-    return {&bob, float(x + bob.width / 2) * S, float(y + bob.height / 2) * S + float(top), std::cos(angle),
-            std::sin(angle)};
+    const float S = float(opt.scale), radians = angle * 3.14159265f / 180.0f;
+    Turned t{&bob,
+             float(x + bob.width / 2) * S,
+             float(y + bob.height / 2) * S + float(top),
+             std::cos(radians),
+             std::sin(radians),
+             nullptr};
+    if (bob.art && (opt.turn_grid || opt.turn_between || bob.art->always())) {
+        t.frame = bob.art->frame(bob.base_angle + angle, opt.turn_between, bob.mirrored);
+        // Whole pixels of the original in the picture; it moves by canvas pixels, as any other sprite.
+        t.left = int(std::lround((x + (bob.width - bob.art->size()) / 2) * opt.scale));
+        t.top = int(std::lround((y + (bob.height - bob.art->size()) / 2) * opt.scale)) + top;
+    }
+    return t;
 }
 
 void Interpolator::draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) const {
     const int S = opt.scale;
     const Turned& t = turned_[size_t(c.turned)];
-    const int half = t.bob->width * S / 2 + 1;
-    const int xa = std::max(int(t.x) - half, 0), xb = std::min(int(t.x) + half + 1, w_);
-    const int ya = std::max({int(t.y) - half, y0, kGutterLines * S}),
-              yb = std::min({int(t.y) + half + 1, y1, (kGutterLines + kPlayfieldLines) * S});
+    const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0); // a turret: with its tiles
+    const int half = t.bob->width * S / 2 + 1 + S;
+    const int xa = std::max(int(t.x) + ox - half, 0), xb = std::min(int(t.x) + ox + half + 1, w_);
+    const int ya = std::max({int(t.y) + oy - half, y0, kGutterLines * S}),
+              yb = std::min({int(t.y) + oy + half + 1, y1, (kGutterLines + kPlayfieldLines) * S});
     for (int y = ya; y < yb; ++y)
         for (int x = xa; x < xb; ++x) {
-            const uint8_t ink = t.ink(x, y, S, opt.grid);
+            const uint8_t ink = t.ink(x - ox, y - oy, S, opt.grid);
             if (ink >= 16 || (c.behind && behind_wall(c.behind, x, y, pass)))
                 continue;
             const size_t at = size_t(y) * size_t(w_) + size_t(x);
+            if (t.bob->under && (cv[at] >> 4 == int(Layer::Tiles) || cv[at] >> 4 == int(Layer::Cover)))
+                continue;
             cv[at] = uint8_t(ink | c.layer);
-            wp[at] = 0;
+            wp[at] = c.w;
         }
 }
 
@@ -1077,7 +1091,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
     const std::vector<EdgeBob>& turning = opt.rotate ? s.turned : none;
     const auto replaced = [&](const BlitCmd& b) {
         return b.obj && std::any_of(turning.begin(), turning.end(), [&](const EdgeBob& t) {
-            return t.object == b.obj &&
+            return t.object == b.obj && !t.scenery &&
                    (!t.turn_set || (b.bpt >= t.sprite && b.bpt < t.sprite + t.sprite_bytes) ||
                     (b.apt >= t.sprite && b.apt < t.sprite + t.sprite_bytes));
         });
@@ -1091,7 +1105,10 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             const EdgeBob& t = turning[ti++];
             if (std::find(owned_.begin(), owned_.end(), t.object) != owned_.end())
                 continue;
-            Cmd c{false, false, uint8_t(int(t.p2 ? Layer::Object2 : Layer::Object) << 4), 0, 0, false, false, 0, 0};
+            const Layer layer = t.scenery ? Layer::Tiles : t.p2 ? Layer::Object2 : Layer::Object;
+            Cmd c{false, false, uint8_t(int(layer) << 4), 0, 0, false, false, 0, 0};
+            if (t.scenery)
+                place(c, 0.0f, f * float(mo.fg_dy));
             c.turned = int(turned_.size());
             turned_.push_back(turn_now(t, other_ ? *other_ : s, mo, f, from_a, kGutterLines * S));
             cmds_.push_back(c);
@@ -1307,7 +1324,7 @@ void Interpolator::base(const Step& s) {
 void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8_t* wp, uint8_t* snap, int pass) {
     const size_t first = size_t(y0) * size_t(w_), count = size_t(y1 - y0) * size_t(w_);
     auto scenery = [](const Cmd& c) {
-        return c.blit && (c.layer >> 4 == int(Layer::Far) || c.layer >> 4 == int(Layer::Tiles));
+        return (c.blit || c.turned >= 0) && (c.layer >> 4 == int(Layer::Far) || c.layer >> 4 == int(Layer::Tiles));
     };
     auto draw_blit = [&](const Cmd& c) {
         const int ox = c.ox + (pass && c.fx ? 1 : 0), oy = c.oy + (pass && c.fy ? 1 : 0);
@@ -1320,7 +1337,11 @@ void Interpolator::band_replay(const Step& s, int y0, int y1, uint8_t* cv, uint8
         // Start from an empty background so those pixels cannot expose a sprite from the finished frame.
         std::fill_n(cv + first, count, uint8_t(0));
         for (const Cmd& c : cmds_)
-            if (scenery(c))
+            if (!scenery(c))
+                continue;
+            else if (c.turned >= 0)
+                draw_turned(c, pass, y0, y1, cv, wp);
+            else
                 draw_blit(c);
         snapshot(y0, y1, cv, snap);
     }
