@@ -13,16 +13,11 @@
 #include <array>
 #include <cstdint>
 
+#include "modern/turn_art.h"
+
 namespace x2::modern {
 
 enum class TurnSource : uint8_t { Heading, HeadingFloor, Aim, Step, Spin, Chain };
-
-// How the game made its pictures for each angle.
-enum class TurnDrawing : uint8_t {
-    Turned,  // the same one turned, by hand or by a program: only the one it comes on with is used
-    Redrawn, // each one is a drawing, with the light where it is: they are all used (modern/turn_art.h)
-    Lit,     // the same, and its light and its shadow can be taken out of one of them
-};
 
 struct TurnSet {
     uint8_t level;
@@ -35,6 +30,9 @@ struct TurnSet {
     uint32_t sprites[4][8];  // by orientation, clockwise, 45 degrees apart; 0 = none
     TurnDrawing drawing = TurnDrawing::Turned;
     uint32_t leads = 0;      // the update routine of the first link, whose heading is the next record's
+    uint8_t over = 0;        // bit k: picture k is as in a mirror, and it is not shown so: the light would change sides
+    uint32_t part_of = 0;    // a sprite of the set this one is a piece of: both turn as one
+    float rate = 0.8f;       // how fast it turns after a change of direction, per step
 };
 
 struct TurnSprite {

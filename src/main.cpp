@@ -545,7 +545,9 @@ struct Session {
             p.ships_on_top = set.ships_on_top;
             p.rotate = set.smooth_turns;
             p.turn_grid = set.turns_grid;
-            p.turn_between = set.turns_between;
+            p.turn_way = set.turns_type == "single"    ? x2::modern::TurnWay::Single
+                         : set.turns_type == "between" ? x2::modern::TurnWay::Between
+                                                       : x2::modern::TurnWay::Enemy;
             p.text_fade = set.text_fade;
             p.level_fade = set.level_fade;
             p.bottom = set.extend_bottom;
@@ -623,7 +625,7 @@ struct Session {
             if (before.extend != set.extend || before.interp != set.interp || before.interp_scale != set.interp_scale ||
                 before.zoom != set.zoom || before.font_smooth != set.font_smooth ||
                 before.ships_on_top != set.ships_on_top || before.smooth_turns != set.smooth_turns ||
-                before.turns_grid != set.turns_grid || before.turns_between != set.turns_between ||
+                before.turns_grid != set.turns_grid || before.turns_type != set.turns_type ||
                 before.text_fade != set.text_fade ||
                 before.level_fade != set.level_fade || before.extend_bottom != set.extend_bottom ||
                 before.bottom_shade != set.bottom_shade || before.starfield != set.starfield)
@@ -1653,6 +1655,7 @@ int main(int argc, char** argv) {
     // ---- the saved options ----
     x2::Settings set;
     const bool window = !opt.headless;
+    x2::modern::TurnArt::wait = opt.headless; // the same frames in every run
     const bool first_start = window && !data.empty() && !fs::exists(data + "options.json");
     if (window && !data.empty()) {
         std::error_code ec;

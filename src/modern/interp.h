@@ -49,8 +49,8 @@ struct InterpOptions {
     bool bottom = false; // the scenery and the sprites go on behind the free parts of the status panel
     bool shade = true;   // and that scenery is darkened
     bool rotate = false; // the enemies in Step::turned are drawn turned to their angle
-    bool turn_grid = false;    // ... in the original's own pixels (TurnArt)
-    bool turn_between = false; // ... with pictures made between the game's own ones (TurnArt; in its pixels too)
+    bool turn_grid = false; // ... in the original's own pixels (TurnArt)
+    TurnWay turn_way = TurnWay::Enemy; // ... from one of the game's pictures or from all of them
 };
 
 // Which part of the picture a draw command belongs to (how it is moved).
@@ -157,8 +157,9 @@ private:
     // An enemy drawn turned at this moment: the centre of its square in canvas pixels, and its angle.
     struct Turned {
         const EdgeBob* bob;
-        float x, y, cosine, sine;
-        std::shared_ptr<const TurnFrame> frame; // the picture for its angle in the original's pixels, or null
+        float x, y;
+        TurnPose pose;                          // what is where at its angle, or
+        std::shared_ptr<const TurnFrame> frame; // the picture for its angle in the original's pixels
         int left = 0, top = 0;                  // and the canvas pixel of its corner
         // The colour index at a canvas pixel, 0xFF outside. grid: 0, or the canvas pixels of an Amiga pixel to draw it in
         // whole ones.
@@ -172,7 +173,8 @@ private:
             }
             const float u = grid ? (float(std::floor(float(px) / float(scale))) + 0.5f) * float(scale) : float(px) + 0.5f;
             const float v = grid ? (float(std::floor(float(py) / float(scale))) + 0.5f) * float(scale) : float(py) + 0.5f;
-            return bob->ink_at((u - x) / float(scale), (v - y) / float(scale), cosine, sine);
+            const uint8_t i = pose.at((u - x) / float(scale), (v - y) / float(scale));
+            return i != kNoInk && bob->flash ? uint8_t(7) : i;
         }
     };
     std::vector<Turned> turned_;

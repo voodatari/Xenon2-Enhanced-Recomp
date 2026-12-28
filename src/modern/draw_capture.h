@@ -116,27 +116,17 @@ struct EdgeBob {
     std::vector<uint8_t> walled;
     std::vector<uint8_t> pixels; // 0..15 palette indices, 0xFF transparent
     // An enemy that turns smoothly (modern/rotation.h): x, y, width and height are the square that holds it at any angle
-    // and pixels the picture that is turned, picture_width x picture_height.
+    // and art its picture.
     bool turns = false, mirrored = false;
     float angle = 0;             // degrees, clockwise, from that picture
     bool first_angle = false;    // its first real angle: the step before had none yet
-    int picture_width = 0, picture_height = 0;
-    float pivot_x = 0, pivot_y = 0;          // the centre of the turn in the picture
     const TurnSet* turn_set = nullptr;       // null: an eye of the level 4 guardian, made of tiles
     uint32_t sprite = 0, sprite_bytes = 0;   // the sprite the game draws: its blits read these bytes
-    std::shared_ptr<TurnArt> art;            // its picture at any angle, in the original's pixels
+    std::shared_ptr<TurnArt> art;            // its picture at any angle
     float base_angle = 0;                    // the angle of the picture that is turned: angle counts from it
     bool flash = false;                      // hit: its shape in one colour
     bool under = false;                      // the game draws it behind the tiles of the walls
     bool scenery = false;                    // a turret, made of tiles: it moves with them
-    // The colour index at a point given from the centre of the square, with the cosine and sine of the angle.
-    uint8_t ink_at(float u, float v, float cosine, float sine) const {
-        const float along = u * cosine + v * sine, across = v * cosine - u * sine;
-        const int sx = int(std::floor(along + pivot_x)), sy = int(std::floor((mirrored ? -across : across) + pivot_y));
-        return sx < 0 || sy < 0 || sx >= picture_width || sy >= picture_height
-                   ? uint8_t(0xFF)
-                   : pixels[size_t(sy) * size_t(picture_width) + size_t(sx)];
-    }
 };
 
 // Game variables sampled at the swap (memory-map.md, timing.md): the Var enum and the addresses are in modern/layout.h,

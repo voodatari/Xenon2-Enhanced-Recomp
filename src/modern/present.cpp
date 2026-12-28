@@ -1006,7 +1006,7 @@ void Presenter::configure(Machine& m, const PresentOptions& o, int lines_per_fra
         ip_->capture.below = ip_->interp.opt.bottom;
         ip_->interp.opt.rotate = eff_.rotate && eff_.interp && layout_ == &kDiskLayout;
         ip_->interp.opt.turn_grid = eff_.turn_grid;
-        ip_->interp.opt.turn_between = eff_.turn_between;
+        ip_->interp.opt.turn_way = eff_.turn_way;
         ip_->capture.rotate = ip_->interp.opt.rotate;
         ip_->interpolate = eff_.interp;
     }

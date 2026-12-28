@@ -47,7 +47,7 @@ void for_each_option(S& s, F&& f) {
     f("ships_on_top", s.ships_on_top);
     f("smooth_turns", s.smooth_turns);
     f("turns_grid", s.turns_grid);
-    f("turns_between", s.turns_between);
+    f.choice("turns_type", s.turns_type, {"enemy", "single", "between"});
     f("text_fade", s.text_fade);
     f("level_fade", s.level_fade);
     f("extend_bottom", s.extend_bottom);
@@ -234,7 +234,7 @@ void apply_preset(Settings& s, Profile p) {
         preset.zoom = "original";
         preset.font_smooth = false;
         preset.ships_on_top = false;
-        preset.smooth_turns = preset.turns_grid = preset.turns_between = false;
+        preset.smooth_turns = false;
         preset.text_fade = false;
         preset.level_fade = false;
         preset.extend_bottom = false;

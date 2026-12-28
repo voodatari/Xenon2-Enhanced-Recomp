@@ -871,15 +871,12 @@ Interpolator::Turned Interpolator::turn_now(const EdgeBob& bob, const Step& adja
             else
                 angle += (from_a ? fraction : -fraction) * turn_between(bob.angle, other->angle);
         }
-    const float S = float(opt.scale), radians = angle * 3.14159265f / 180.0f;
-    Turned t{&bob,
-             float(x + bob.width / 2) * S,
-             float(y + bob.height / 2) * S + float(top),
-             std::cos(radians),
-             std::sin(radians),
-             nullptr};
-    if (bob.art && (opt.turn_grid || opt.turn_between || bob.art->always())) {
-        t.frame = bob.art->frame(bob.base_angle + angle, opt.turn_between, bob.mirrored);
+    const float S = float(opt.scale);
+    Turned t{&bob, float(x) * S + bob.art->centre_x() * S, float(y) * S + bob.art->centre_y() * S + float(top), {}, nullptr};
+    if (!opt.turn_grid)
+        t.pose = bob.art->pose(bob.base_angle + angle, opt.turn_way, bob.mirrored);
+    if (!t.pose.picture) {
+        t.frame = bob.art->frame(bob.base_angle + angle, opt.turn_way, bob.mirrored);
         // Whole pixels of the original in the picture; it moves by canvas pixels, as any other sprite.
         t.left = int(std::lround((x + (bob.width - bob.art->size()) / 2) * opt.scale));
         t.top = int(std::lround((y + (bob.height - bob.art->size()) / 2) * opt.scale)) + top;

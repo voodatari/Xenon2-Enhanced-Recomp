@@ -199,8 +199,10 @@ bool parse_modern(const std::string& spec, Options& o) {
             o.present.rotate = true;
         else if (item == "turngrid")
             o.present.turn_grid = true;
+        else if (item == "turnsingle")
+            o.present.turn_way = x2::modern::TurnWay::Single;
         else if (item == "turnbetween")
-            o.present.turn_between = true;
+            o.present.turn_way = x2::modern::TurnWay::Between;
         else if (item == "grid")
             o.present.grid = true;
         else if (item == "extend=edge")

@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the xenon2-recomp authors
-// The pictures of an enemy that turns, at any angle, in the original's own pixels and colours. Two ways:
-//   single   one of its pictures is turned. Where its light and its shadow are drawn in it (lit), they are taken out
-//            and drawn again for each angle: the light always comes from the same side.
-//   between  for the enemies the game has drawn again for each direction, with their light where it is: every picture is
-//            kept at its own angle, and the ones in between are made from the two next to it (BetweenArt). No colours
-//            are mixed: each pixel is copied from the nearer picture, from where that part of the drawing was.
-// They are made once for each angle, from the pictures in the player's own game.
+// The pictures of an enemy that turns, at any angle, in the original's own pixels and colours. No colours are mixed. They
+// are made once for each angle, from the pictures in the player's own game:
+//   from one of its pictures, turned (FittedArt). Where its light and its shadow are drawn in it (Lit), they are taken
+//   out and drawn again for each angle: the light always comes from the same side.
+//   from all of them, each kept at its own angle, with others made between each two: FittedArt where they are the same
+//   drawing made for each angle, BetweenArt where they are different drawings, with the light where it is.
 #pragma once
 #include <array>
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <unordered_map>
 #include <vector>
 
 namespace x2::modern {
@@ -39,45 +37,82 @@ struct TurnFrame {
     std::vector<uint8_t> ink;
 };
 
-class BetweenArt;
+// How the game made its pictures for each angle.
+enum class TurnDrawing : uint8_t {
+    Turned,  // the same one turned
+    Cleaned, // the same one turned, and then gone over by hand: lines, outline and glints
+    Redrawn, // each one is a drawing, with the light where it is
+    Lit,     // the same, and its light and its shadow can be taken out of one of them
+};
+// What is drawn at the angles the game has no picture for.
+enum class TurnWay : uint8_t {
+    Enemy,   // what suits each enemy: single for Turned, between for the others
+    Single,  // one of its pictures, turned
+    Between, // all of them, and others made between each two
+};
+
+// A picture at an angle without going through the original's pixels: where in it each place of the screen is.
+struct TurnPose {
+    std::shared_ptr<const TurnPicture> picture; // null: there is only the frame
+    const TurnPicture* under = nullptr;         // what does not turn with it
+    float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
+    uint8_t at(float u, float v) const { // from the centre of the turn, in the original's pixels
+        const uint8_t ink = picture->at(a * u + b * v + x, c * u + d * v + y);
+        return ink == kNoInk && under ? under->at(u, v) : ink;
+    }
+};
+
+class MadeArt;
 
 class TurnArt {
 public:
     // Eight pictures 45 degrees apart from orientation 0 (an empty one: the game has none), or just one, at `base`.
-    // fx, fy: where in a pixel the centre of the turn is.
-    // redrawn: each picture is a drawing of its own, not the same one turned.
-    TurnArt(std::array<TurnPicture, 8> pictures, int base, float fx, float fy, bool redrawn, bool lit);
+    // fx, fy: where in a pixel the centre of the turn is. over: bit k, picture k is turned over: the game has it as in a
+    // mirror.
+    // whole: the pictures of what it is a part of, turned about the same place, to turn together with it.
+    TurnArt(std::array<TurnPicture, 8> pictures, int base, float fx, float fy, TurnDrawing drawing, uint8_t over,
+            std::array<TurnPicture, 8> whole = {});
     // A turret of the walls of level 5: its eight 32 x 32 pictures hold the plate it stands on and its shadow too.
     static std::shared_ptr<TurnArt> turret(const std::array<std::vector<uint8_t>, 8>& pictures);
+
+    // The pictures are made in the background, with the closest one that is ready in their place meanwhile. true: every
+    // one is waited for, for the runs whose frames are compared.
+    static inline bool wait = false;
 
     int size() const { return size_; }
     float centre_x() const { return float(size_ / 2) + fx_; }
     float centre_y() const { return float(size_ / 2) + fy_; }
-    bool always() const { return lit_ || turret_; } // never drawn by just turning its picture
 
     // The colours it is drawn with, to tell its details apart. Darker ones than those it has (a fade) change nothing.
     void palette(const TurnPalette& p);
-    std::shared_ptr<const TurnFrame> frame(float degrees, bool between, bool mirrored) const;
+    // Its picture in the original's pixels. mirrored: as in a mirror, along the way it looks to.
+    std::shared_ptr<const TurnFrame> frame(float degrees, TurnWay way, bool mirrored) const;
+    TurnPose pose(float degrees, TurnWay way, bool mirrored) const;
 
 private:
-    TurnArt() = default;
-    void finish();
-    std::vector<uint8_t> turned(const TurnPicture& p, float degrees, bool mirrored) const;
+    bool single(TurnWay way) const;
+    bool part() const { return !whole_[size_t(base_)].ink.empty(); }
+    enum class Kind { Single, Fitted, Between };
+    std::shared_ptr<MadeArt> made(Kind kind, bool mirrored) const;
+    std::vector<uint8_t> turned(const TurnPicture& p, float degrees) const;
     std::vector<uint8_t> relit(float degrees) const;
     void take_light_out();
 
-    std::array<TurnPicture, 8> pictures_;
-    TurnPicture large_; // the base one, eight times larger with its edges smoothed
+    std::array<TurnPicture, 8> pictures_, whole_;
     int count_ = 0, base_ = 0, size_ = 0;
     float fx_ = 0, fy_ = 0;
-    bool redrawn_ = false, lit_ = false, turret_ = false;
+    TurnDrawing drawing_ = TurnDrawing::Turned;
+    TurnPicture under_;                     // of a turret: its plate
     std::vector<uint8_t> unlit_;            // the base picture without its shadow, size x size
-    TurnPicture large_unlit_;
+    TurnPicture large_unlit_;               // eight times larger with its edges smoothed
     std::vector<float> light_, relief_;     // how light each place of the screen is, and the base picture over that
     mutable std::mutex mutex_;
     TurnPalette palette_{};
-    mutable std::shared_ptr<BetweenArt> between_;
-    mutable std::unordered_map<int, std::shared_ptr<const TurnFrame>> frames_;
+    struct Slot {
+        std::shared_ptr<MadeArt> now, before; // before: with the last palette
+    };
+    mutable std::array<Slot, 6> slots_; // each kind, as it is and mirrored
+    mutable std::array<std::shared_ptr<const TurnFrame>, kTurnSteps> lit_frames_;
 };
 
 } // namespace x2::modern

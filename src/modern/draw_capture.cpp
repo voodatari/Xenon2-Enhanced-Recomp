@@ -582,10 +582,6 @@ void DrawCapture::capture_edge_bob(Machine& m, bool flash) {
         if (EdgeBob bob = turned_bob(m, m.areg(0) & m.chip_mask, int16_t(m.dreg(0)), int16_t(m.dreg(1)), object);
             bob.turns) {
             bob.flash = flash;
-            if (flash)
-                for (auto& ink : bob.pixels)
-                    if (ink != 0xFF)
-                        ink = 7;
             cur_.turned.push_back(std::move(bob));
         }
     if (!edge_width && !below)
@@ -743,7 +739,7 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
         return bob;
 
     const float shown = 45.0f * float(sprite.orientation);
-    float target = shown, jump = 8.0f, rate = 0.8f; // degrees
+    float target = shown, jump = 8.0f, rate = set.rate; // degrees
     const int ship_x = int16_t(word(0x3F03C)), ship_y = int16_t(word(0x3F040));
     switch (set.source) {
         case TurnSource::Chain: {
@@ -786,7 +782,6 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
             break;
     }
 
-    const int plane_bytes = ((width + 15) / 16) * 2, row_bytes = plane_bytes * 5;
     bob.turns = true;
     bob.object = object;
     bob.seq = seq_;
@@ -799,33 +794,19 @@ EdgeBob DrawCapture::turned_bob(const Machine& m, uint32_t gfx, double anchor_x,
     bob.base_angle = 45.0f * float(set.base);
     bob.angle -= bob.base_angle;
     bob.mirrored = set.mirrored >> sprite.orientation & 1;
-    bob.picture_width = width;
-    bob.picture_height = height;
-    bob.pivot_x = float(int16_t(word(base))) + set.px;
-    bob.pivot_y = float(int16_t(word(base + 2))) + set.py;
-    bob.pixels.resize(size_t(width) * size_t(height), 0xFF);
-    for (int sy = 0; sy < height; ++sy)
-        for (int sx = 0; sx < width; ++sx) {
-            const uint32_t at = base + 8 + uint32_t(sy * row_bytes + sx / 8);
-            const int bit = 0x80 >> (sx & 7);
-            const auto plane = [&](int p) { return m.chip[(at + uint32_t(p * plane_bytes)) & m.chip_mask] & bit; };
-            if (!plane(4))
-                continue;
-            uint8_t ink = 0;
-            for (int p = 0; p < 4; ++p)
-                if (plane(p))
-                    ink |= uint8_t(1 << p);
-            bob.pixels[size_t(sy) * size_t(width) + size_t(sx)] = ink;
-        }
     std::shared_ptr<TurnArt>& art = art_at(m, base);
     if (!art) {
-        std::array<TurnPicture, 8> pictures;
-        for (int k = 0; k < 8; ++k)
+        std::array<TurnPicture, 8> pictures, whole;
+        const TurnSet* all = set.part_of ? turn_sprite(set.level, set.part_of).set : nullptr;
+        for (int k = 0; k < 8; ++k) {
             if (const uint32_t at = set.sprites[sprite.phase][k % set.orientations])
                 pictures[size_t(k)] = picture(m, at, set.px, set.py, 45.0f * float(k));
+            if (all)
+                whole[size_t(k)] = picture(m, all->sprites[0][k % all->orientations], all->px, all->py, 45.0f * float(k));
+        }
         art = std::make_shared<TurnArt>(std::move(pictures), set.base, set.px - std::floor(set.px),
-                                        set.py - std::floor(set.py), set.drawing != TurnDrawing::Turned,
-                                        set.drawing == TurnDrawing::Lit);
+                                        set.py - std::floor(set.py), set.drawing, uint8_t(set.mirrored | set.over),
+                                        std::move(whole));
         art->palette(turn_palette_);
     }
     bob.art = art;
@@ -995,14 +976,8 @@ void DrawCapture::capture_eyes(const Machine& m) {
         if (first == cur_.blits.end())
             continue;
         const size_t side = o.x < 0xA0 ? 0 : 1;
-        const uint32_t tiles = long_at(m, kEyeTables[side] + 4 * kEyeBase) & 0xFFFFFF;
         EdgeBob bob;
-        bob.pixels = tiles_ink(m, tiles);
         bob.flash = !layout->tile_pc(first->pc); // hit: its shape in one colour
-        if (bob.flash)
-            for (uint8_t& ink : bob.pixels)
-                if (ink != kNoInk)
-                    ink = 7;
         std::shared_ptr<TurnArt>& art = art_at(m, uint32_t(1 + side));
         if (!art) {
             std::array<TurnPicture, 8> pictures;
@@ -1010,7 +985,7 @@ void DrawCapture::capture_eyes(const Machine& m) {
                 if (TurnPicture& p = pictures[kEyeLooks[side][k]]; p.ink.empty())
                     p = {32, 32, 16, 16, 45.0f * float(kEyeLooks[side][k]),
                          tiles_ink(m, long_at(m, kEyeTables[side] + 4 * k) & 0xFFFFFF)};
-            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, true, false);
+            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, TurnDrawing::Cleaned, uint8_t(0));
             art->palette(turn_palette_);
         }
         bob.art = art;
@@ -1024,8 +999,6 @@ void DrawCapture::capture_eyes(const Machine& m) {
         bob.update = o.update;
         turn(m, bob, 1, shown, target, 12.0f, 0.8f);
         bob.angle -= bob.base_angle;
-        bob.picture_width = bob.picture_height = 32;
-        bob.pivot_x = bob.pivot_y = 16;
         const int half = art->size() / 2;
         bob.width = bob.height = 2 * half;
         bob.ax = o.x;
