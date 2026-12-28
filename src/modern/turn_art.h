@@ -52,6 +52,7 @@ enum class TurnDrawing : uint8_t {
     Cleaned, // the same one turned, and then gone over by hand: lines, outline and glints
     Redrawn, // each one is a drawing, with the light where it is
     Lit,     // the same, and its light and its shadow can be taken out of one of them
+    Marked,  // the same ball in all of them, with marks in other colours: only the marks turn
 };
 // What is drawn at the angles the game has no picture for.
 enum class TurnWay : uint8_t {
@@ -67,13 +68,12 @@ struct TurnPose {
     struct Place {
         float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
         uint8_t in(const TurnPicture& p, float u, float v) const { return p.at(a * u + b * v + x, c * u + d * v + y); }
-    } place, next_place;
-    const TurnPicture* next = nullptr; // the picture it goes to, and how much of it there is already
-    float share = 0;
+    } place;
+    const TurnPicture* paint = nullptr; // the colours of what turns, which stay where they are
     bool soft = false; // with smooth edges
     uint8_t at(float u, float v) const { // from the centre of the turn, in the original's pixels
-        const uint8_t ink = place.in(*picture, u, v);
-        return ink == kNoInk && under ? under->at(u, v) : ink;
+        const uint8_t ink = place.in(*picture, u, v), painted = ink != kNoInk && paint ? paint->at(u, v) : ink;
+        return painted == kNoInk && under ? under->at(u, v) : painted;
     }
 };
 
@@ -112,7 +112,7 @@ public:
 
 private:
     bool single(TurnWay way) const;
-    enum class Kind { Single, Fitted, Between };
+    enum class Kind { Single, Fitted, Between, Marked };
     std::shared_ptr<MadeArt> made(Kind kind, bool mirrored) const;
     std::vector<uint8_t> turned(const TurnPicture& p, float degrees) const;
     std::vector<uint8_t> relit(float degrees) const;
@@ -133,7 +133,7 @@ private:
     struct Slot {
         std::shared_ptr<MadeArt> now, before; // before: with the last palette
     };
-    mutable std::array<Slot, 6> slots_; // each kind, as it is and mirrored
+    mutable std::array<Slot, 8> slots_; // each kind, as it is and mirrored
     mutable std::array<std::shared_ptr<const TurnFrame>, kTurnSteps> lit_frames_;
 };
 

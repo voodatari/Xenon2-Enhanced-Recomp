@@ -919,36 +919,23 @@ uint8_t Interpolator::Turned::draw(int px, int py, int scale, bool grid, const u
         const uint8_t ink = pose.at((u - x) / s, (v - y) / s);
         return ink == kNoInk ? kNoInk : over(colours[ink], ink, 255);
     }
-    // Sixteen places of the canvas pixel, of the picture and of the one it goes to.
-    float red = 0, green = 0, blue = 0, all = 0, most = 0;
+    // Sixteen places of the canvas pixel.
+    uint32_t red = 0, green = 0, blue = 0, all = 0;
     uint8_t ink = kNoInk;
-    const auto add = [&](const TurnPicture& p, const TurnPose::Place& place, float share) {
-        for (int i = 0; i < 16; ++i) {
-            const float a = (u + (float(i % 4) - 1.5f) / 4 - x) / s, b = (v + (float(i / 4) - 1.5f) / 4 - y) / s;
-            uint8_t own = place.in(p, a, b);
-            if (own == kNoInk && pose.under)
-                own = pose.under->at(a, b);
-            if (own == kNoInk)
-                continue;
-            const uint32_t c = colours[own & 15];
-            red += share * float(c & 255);
-            green += share * float(c >> 8 & 255);
-            blue += share * float(c >> 16 & 255);
-            all += share;
-            if (share > most) {
-                most = share;
-                ink = own;
-            }
-        }
-    };
-    add(*pose.picture, pose.place, (1 - pose.share) / 16);
-    if (pose.next)
-        add(*pose.next, pose.next_place, pose.share / 16);
-    const float cover = pose.next ? std::clamp((all - 0.5f) * (1 + 4 * pose.share) + 0.5f, 0.0f, 1.0f) : all;
-    if (cover <= 0)
+    for (int i = 0; i < 16; ++i) {
+        const uint8_t own = pose.at((u + (float(i % 4) - 1.5f) / 4 - x) / s, (v + (float(i / 4) - 1.5f) / 4 - y) / s);
+        if (own == kNoInk)
+            continue;
+        const uint32_t c = colours[ink = own & 15];
+        red += c & 255;
+        green += c >> 8 & 255;
+        blue += c >> 16 & 255;
+        ++all;
+    }
+    if (!all)
         return kNoInk;
-    const auto byte = [&](float c) { return uint32_t(std::lround(std::min(c / all, 255.0f))); };
-    return over(byte(red) | byte(green) << 8 | byte(blue) << 16 | 0xFF000000u, ink, int(std::lround(cover * 255)));
+    const auto byte = [&](uint32_t sum) { return (sum + all / 2) / all; };
+    return over(byte(red) | byte(green) << 8 | byte(blue) << 16 | 0xFF000000u, ink, int(all * 255 / 16));
 }
 
 void Interpolator::draw_turned(const Cmd& c, int pass, int y0, int y1, uint8_t* cv, uint8_t* wp) {

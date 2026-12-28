@@ -51,7 +51,7 @@ const TurnSet kSets[] = {
     // Level 3, body
     {3, TurnSource::Heading, 3, 0, 1.0f, 1.0f, 1, 4,
      {{0x5E096, 0x5DFE6, 0x5DF36, 0x5DE86}},
-     TurnDrawing::Redrawn, 0, 0, true},
+     TurnDrawing::Marked, 0, 0, true},
     // Level 3, tail
     {3, TurnSource::Heading, 2, 0, 1.0f, 0.5f, 1, 8,
      {{0x5E53E, 0x5E5EE, 0x5E146, 0x5E1E2, 0x5E292, 0x5E342, 0x5E3F2, 0x5E48E}},

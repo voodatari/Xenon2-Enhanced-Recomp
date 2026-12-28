@@ -1051,7 +1051,7 @@ void DrawCapture::capture_eyes(const Machine& m) {
                 if (TurnPicture& p = pictures[kEyeLooks[side][k]]; p.ink.empty())
                     p = {32, 32, 16, 16, 45.0f * float(kEyeLooks[side][k]),
                          tiles_ink(m, long_at(m, kEyeTables[side] + 4 * k) & 0xFFFFFF)};
-            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, TurnDrawing::Cleaned, uint8_t(0),
+            art = std::make_shared<TurnArt>(std::move(pictures), kEyeBase, 0.0f, 0.0f, TurnDrawing::Turned, uint8_t(0),
                                             true);
             art->palette(turn_palette_);
         }
