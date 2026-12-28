@@ -15,8 +15,10 @@ This project contains no game data. See `README.md` for the legal position.
   each enemy; *Turning: precision*, between the original's pixels and the resolution of the picture quality. The new
   pictures have edges as smooth as the drawn ones, with colours between the sixteen of the palette where needed.
 - **Level 1**: no more line under the first boss when it goes down while the scroll is pulled back.
-- **Level 2**: the heads of the snakes no longer shake as they go back into their hole.
-- **Level 4**: the flies come out from inside the balls on the walls; their wings showed behind them.
+- **Level 2**: the snakes come out of their holes and go into them little by little, also without smooth turning, and
+  their heads no longer shake as they go back in.
+- **Level 4**: the flies come out from inside the balls on the walls; their wings showed behind them. The
+  explosion of a ball goes on down with its wall; in the original it stays where it was.
 - The **Amiga Original** profile no longer turns the CRT shader off.
 
 ## [1.0.4] - 2026-12-28
