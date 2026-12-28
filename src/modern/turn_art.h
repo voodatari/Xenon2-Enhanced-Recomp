@@ -52,7 +52,8 @@ enum class TurnDrawing : uint8_t {
     Cleaned, // the same one turned, and then gone over by hand: lines, outline and glints
     Redrawn, // each one is a drawing, with the light where it is
     Lit,     // the same, and its light and its shadow can be taken out of one of them
-    Marked,  // the same ball in all of them, with marks in other colours: only the marks turn
+    Shaded,  // each one is a drawing: one of them is turned, with the light that the others have at that angle
+    Slotted, // the same ball in all of them, light and all, with a dark slot on the side it looks to: only that turns
 };
 // What is drawn at the angles the game has no picture for.
 enum class TurnWay : uint8_t {
@@ -69,11 +70,10 @@ struct TurnPose {
         float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
         uint8_t in(const TurnPicture& p, float u, float v) const { return p.at(a * u + b * v + x, c * u + d * v + y); }
     } place;
-    const TurnPicture* paint = nullptr; // the colours of what turns, which stay where they are
     bool soft = false; // with smooth edges
     uint8_t at(float u, float v) const { // from the centre of the turn, in the original's pixels
-        const uint8_t ink = place.in(*picture, u, v), painted = ink != kNoInk && paint ? paint->at(u, v) : ink;
-        return painted == kNoInk && under ? under->at(u, v) : painted;
+        const uint8_t ink = place.in(*picture, u, v);
+        return ink == kNoInk && under ? under->at(u, v) : ink;
     }
 };
 
@@ -112,7 +112,8 @@ public:
 
 private:
     bool single(TurnWay way) const;
-    enum class Kind { Single, Fitted, Between, Marked };
+    enum class Kind { Single, Fitted, Between, Shaded, Slotted };
+    Kind own_kind(TurnWay way) const;
     std::shared_ptr<MadeArt> made(Kind kind, bool mirrored) const;
     std::vector<uint8_t> turned(const TurnPicture& p, float degrees) const;
     std::vector<uint8_t> relit(float degrees) const;
@@ -124,6 +125,7 @@ private:
     float fx_ = 0, fy_ = 0;
     TurnDrawing drawing_ = TurnDrawing::Turned;
     bool soft_ = false;
+    bool fine_ = false;                     // one picture turned, from a larger one with smooth lines
     TurnPicture under_;                     // of a turret: its plate
     std::vector<uint8_t> unlit_;            // the base picture without its shadow, size x size
     TurnPicture large_unlit_;               // eight times larger with its edges smoothed
@@ -133,7 +135,7 @@ private:
     struct Slot {
         std::shared_ptr<MadeArt> now, before; // before: with the last palette
     };
-    mutable std::array<Slot, 8> slots_; // each kind, as it is and mirrored
+    mutable std::array<Slot, 10> slots_; // each kind, as it is and mirrored
     mutable std::array<std::shared_ptr<const TurnFrame>, kTurnSteps> lit_frames_;
 };
 

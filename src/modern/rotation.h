@@ -34,6 +34,7 @@ struct TurnSet {
     bool soft = false;       // the pictures that are made have tones between the inks and smooth edges
     std::array<uint32_t, 2> pieces{}; // sprites of the sets it is made of, in the order they are drawn: they turn as one
     float rate = 0.8f;       // how fast it turns after a change of direction, per step
+    bool any_picture = false; // the heading is right even where the game's picture is of another one
 };
 
 struct TurnSprite {
@@ -74,6 +75,10 @@ constexpr std::array<std::array<uint8_t, 8>, 2> kEyeLooks{{{6, 3, 3, 3, 4, 5, 6,
 // The turrets in the walls of level 5 are scenery: each writes the four tiles of the direction it looks to in the map.
 constexpr uint32_t kTurretUpdate = 0x5715E, kTurretUpdateLong = 0x30380CEA; // its update routine and its first long
 constexpr uint32_t kTurretTable = 0x5711E;                                  // 8 directions, 4 tiles each
+
+// The pieces of the long enemies of level 2, which come out of holes in the walls and go into others: their update
+// routine and its first long.
+constexpr uint32_t kHoleEnemy = 0x566CE, kHoleEnemyLong = 0x0C688000;
 
 // The enemies that shoot where they look add a number to a byte of their record (+$5E) in every step and shoot when it
 // passes 255. The turn is over by then: they shoot in one of the 8 directions, so that is where they have to look.

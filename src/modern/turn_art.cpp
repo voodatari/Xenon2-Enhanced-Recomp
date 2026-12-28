@@ -743,6 +743,12 @@ public:
         return sum;
     }
 
+    // That of an ink, all of the pixel.
+    Tint of(uint8_t ink) const {
+        const auto& t = tints_[ink & 15];
+        return {t[0], t[1], t[2], 1};
+    }
+
     // The nearer picture on its way to the other one, away of it, 0 to a half: only the light goes over to that one's
     // little by little. The lines are those of one picture: where they do not match, two at once look like none.
     static void towards(std::vector<Tint>& now, const std::vector<Tint>& other, int size, float away) {
@@ -763,7 +769,6 @@ public:
         return out;
     }
 
-private:
     static std::vector<Tint> blurred(const std::vector<Tint>& from, int size) {
         constexpr int kReach = 5;
         float weights[2 * kReach + 1], sum = 0;
@@ -784,6 +789,8 @@ private:
         }
         return now;
     }
+
+private:
     // Two of the picture's inks and how much of each, the closest to a colour: it follows the palette then.
     TurnTone tone_of(const Tint& t) const {
         const float r = t[0] / t[3], g = t[1] / t[3], b = t[2] / t[3];
@@ -1145,92 +1152,186 @@ private:
     std::array<Fit, 8> fits_;
 };
 
-// A ball that is the same in all its pictures, light and all, with marks in the warm colours that are another drawing in
-// each one. The ball stays, and so does how light the marks are at each place; the shape of the marks of one of the
-// pictures turns.
-class MarkedArt : public MadeArt {
+// Only one of its pictures, turned: nothing is mixed and nothing jumps from one drawing to another. Its edges and its
+// lines, which have the steps of their own angle, are made smooth in a larger one first, and each pixel takes what there
+// is of that in it. shaded: as light as the game's pictures are at each side for that angle, for the light stays.
+// under: a turret, on this plate.
+class OneArt : public MadeArt {
 public:
-    MarkedArt(const std::array<TurnPicture, 8>& pictures, size_t base, int size, float cx, float cy)
-        : MadeArt(pictures, size, cx, cy), base_(base) {
-        const auto marks = [](uint8_t ink) { return ink != kNoInk && ink != kGlint && ramp_of(ink) >= 0; };
-        shape_ = ball_ = paint_ = own_[base];
-        const int w = ball_.width, h = ball_.height;
-        std::vector<int> bare, unpainted;
-        std::vector<float> shade(ball_.ink.size(), -1.0f);
-        for (size_t i = 0; i < ball_.ink.size(); ++i) {
-            if (!marks(shape_.ink[i]))
-                shape_.ink[i] = kNoInk;
-            if (ball_.ink[i] == kNoInk)
-                continue;
-            std::array<int, 16> seen{};
-            float sum = 0;
-            int count = 0;
-            for (const TurnPicture& p : own_) {
-                const uint8_t ink = p.width == w && p.height == h ? p.ink[i] : kNoInk;
-                if (marks(ink)) {
-                    sum += float(ramp_of(ink));
-                    ++count;
-                } else if (ink != kNoInk) {
-                    ++seen[ink & 15];
+    OneArt(const std::array<TurnPicture, 8>& pictures, size_t base, int size, float cx, float cy, bool shaded,
+           const TurnPicture& under, const TurnPalette& palette)
+        : MadeArt(pictures, size, cx, cy), base_(base), shaded_(shaded), under_{under}, toner_(palette, {&pictures, &under_}) {}
+
+    TurnPose pose(float degrees, const std::shared_ptr<MadeArt>& self) const {
+        const Turn turn(degrees - own_[base_].angle);
+        TurnPose pose;
+        pose.picture = std::shared_ptr<const TurnPicture>(self, &own_[base_]);
+        const Vec x = turn(1, 0), y = turn(0, 1);
+        pose.place = {x.x, y.x, x.y, y.y, 0, 0};
+        pose.soft = true;
+        return pose;
+    }
+
+protected:
+    void prepare() override {
+        large_ = smoothed(own_[base_]);
+        if (!under_[0].ink.empty())
+            draw_arrow();
+        if (!shaded_)
+            return;
+        for (size_t k = 0; k < 8; ++k) {
+            const TurnFrame f = as_it_is(own_[k]);
+            std::vector<Tint> t(f.ink.size(), Tint{});
+            for (size_t i = 0; i < t.size(); ++i)
+                if (f.ink[i] != kNoInk)
+                    t[i] = toner_.of(f.ink[i]);
+            light_[k] = light(Toner::blurred(t, size_));
+        }
+    }
+    TurnFrame made(float degrees) override {
+        const Turn turn(degrees - own_[base_].angle);
+        std::vector<Tint> now(size_t(size_) * size_t(size_));
+        for (size_t i = 0; i < now.size(); ++i) {
+            const float u = float(int(i) % size_) + 0.5f - cx_, v = float(int(i) / size_) + 0.5f - cy_;
+            Tint sum{};
+            float all = 0, under = 0;
+            for (int j = 0; j < kSide * kSide; ++j) {
+                const float x = (float(j % kSide) + 0.5f) / kSide * 2 - 1, y = (float(j / kSide) + 0.5f) / kSide * 2 - 1;
+                const float weight = std::exp(-(x * x + y * y) / (2 * kWide * kWide));
+                const Vec q = turn(u + x, v + y);
+                const uint8_t ink = large_.at(q.x * kSmooth, q.y * kSmooth);
+                all += weight;
+                if (ink == kNoInk) {
+                    under += weight;
+                    continue;
                 }
+                const Tint t = toner_.of(ink);
+                for (size_t c = 0; c < 4; ++c)
+                    sum[c] += weight * t[c];
             }
+            if (const uint8_t ink = under_[0].at(u, v); ink != kNoInk && under < 0.97f * all) {
+                const Tint t = toner_.of(ink);
+                for (size_t c = 0; c < 4; ++c)
+                    sum[c] += under * t[c];
+            }
+            for (size_t c = 0; c < 4; ++c)
+                now[i][c] = sum[c] / all;
+        }
+        if (shaded_) {
+            const float at = std::fmod(degrees + 360.0f, 360.0f) / 45;
+            const size_t k = size_t(at) % 8;
+            const float past = at - std::floor(at);
+            const std::vector<float> own = light(Toner::blurred(now, size_));
+            const std::vector<float>&a = light_[k], &b = light_[(k + 1) % 8];
+            for (size_t i = 0; i < now.size(); ++i) {
+                if (own[i] <= 0 || a[i] <= 0 || b[i] <= 0)
+                    continue;
+                const float more = std::clamp((a[i] + past * (b[i] - a[i])) / own[i], 0.6f, 1.6f);
+                for (size_t c = 0; c < 3; ++c)
+                    now[i][c] = std::min(more * now[i][c], now[i][3]);
+            }
+        }
+        return toner_.frame(now, size_);
+    }
+
+private:
+    static constexpr int kSide = 10;       // places of a pixel, and of its half neighbours, on each side
+    static constexpr float kWide = 0.36f;  // of a pixel
+
+    // The arrow in the middle of a turret has rows of 5, 3 and 1 pixels: a triangle of 6 x 3 is as large. Its sides are
+    // the only thing in it that shows how much it has turned.
+    void draw_arrow() {
+        const TurnPicture& p = own_[base_];
+        const Turn back(p.angle);
+        const uint8_t arrow = p.at(0, 0);
+        const Vec beside = Turn(-p.angle)(0, 2.5f); // behind it
+        const uint8_t around = p.at(beside.x, beside.y);
+        for (int y = 0; y < large_.height; ++y)
+            for (int x = 0; x < large_.width; ++x) {
+                const float u = (float(x) + 0.5f - large_.px) / kSmooth, v = (float(y) + 0.5f - large_.py) / kSmooth;
+                const Vec q = back(u, v); // looking up
+                uint8_t& ink = large_.ink[size_t(y * large_.width + x)];
+                if (q.y < 1.5f && std::fabs(q.x) < q.y + 1.5f)
+                    ink = arrow;
+                else if (ink == arrow && std::hypot(u, v) < 4)
+                    ink = around;
+            }
+    }
+
+    static std::vector<float> light(const std::vector<Tint>& from) {
+        std::vector<float> out(from.size());
+        for (size_t i = 0; i < out.size(); ++i)
+            if (const Tint& t = from[i]; t[3] > 0.02f)
+                out[i] = (0.3f * t[0] + 0.59f * t[1] + 0.11f * t[2]) / t[3];
+        return out;
+    }
+
+    size_t base_;
+    bool shaded_;
+    std::array<TurnPicture, 8> under_; // only the first one
+    Toner toner_;
+    TurnPicture large_;
+    std::array<std::vector<float>, 8> light_;
+};
+
+// A ball that is the same in all its pictures, light and all, with a dark slot from its middle to the side it looks to.
+// The slot has a light line on the side that looks down, and at its end where that does. The ball stays, the slot turns,
+// and the line is always there: it goes over to the other side when that is the one below.
+class SlotArt : public MadeArt {
+public:
+    SlotArt(const std::array<TurnPicture, 8>& pictures, size_t base, int size, float cx, float cy, const TurnPalette& palette)
+        : MadeArt(pictures, size, cx, cy), base_(base) {
+        ball_ = slot_ = own_[base];
+        std::array<int, 16> count{};
+        for (size_t i = 0; i < ball_.ink.size(); ++i) {
+            std::array<int, 16> seen{};
+            for (const TurnPicture& p : own_)
+                if (p.ink.size() == ball_.ink.size() && p.ink[i] != kNoInk)
+                    ++seen[p.ink[i] & 15];
             const auto most = std::max_element(seen.begin(), seen.end());
             ball_.ink[i] = *most ? uint8_t(most - seen.begin()) : kNoInk;
-            if (!*most)
-                bare.push_back(int(i));
-            if (count)
-                shade[i] = sum / float(count);
-            else
-                unpainted.push_back(int(i));
+            count[size_t(most - seen.begin())] += *most > 0;
         }
-        // What no picture shows is as what is around it.
-        const auto around = [&](int i, auto&& each) {
-            for (int j = 0; j < 9; ++j)
-                if (const int x = i % w + j % 3 - 1, y = i / w + j / 3 - 1; j != 4 && x >= 0 && y >= 0 && x < w && y < h)
-                    each(size_t(y * w + x), j % 2 ? 2 : 1);
-        };
-        for (int pass = 0; pass < w && !bare.empty(); ++pass)
-            std::erase_if(bare, [&](int i) {
-                std::array<int, 16> seen{};
-                around(i, [&](size_t at, int share) {
-                    if (ball_.ink[at] != kNoInk)
-                        seen[ball_.ink[at] & 15] += share;
-                });
-                const auto most = std::max_element(seen.begin(), seen.end());
-                if (*most)
-                    ball_.ink[size_t(i)] = uint8_t(most - seen.begin());
-                return *most != 0;
-            });
-        while (!unpainted.empty()) {
-            std::vector<std::pair<int, float>> found;
-            for (const int i : unpainted) {
-                float sum = 0, all = 0;
-                around(i, [&](size_t at, int share) {
-                    if (shade[at] >= 0) {
-                        sum += float(share) * shade[at];
-                        all += float(share);
-                    }
-                });
-                if (all > 0)
-                    found.push_back({i, sum / all});
+        std::vector<uint8_t> inks; // from dark to light
+        for (uint8_t i = 0; i < 16; ++i)
+            if (count[i])
+                inks.push_back(i);
+        std::sort(inks.begin(), inks.end(), [&](uint8_t a, uint8_t b) { return light_of(palette[a]) < light_of(palette[b]); });
+        if (inks.empty())
+            return;
+        dark_ = inks.front();
+        lit_ = inks[inks.size() - std::min(inks.size(), size_t(2))];
+        // How large it is: dark in three of the four pictures that are the same one turned by quarters.
+        left_ = 99;
+        right_ = end_ = -99;
+        for (int y = 0; y < slot_.height; ++y)
+            for (int x = 0; x < slot_.width; ++x) {
+                const float u = float(x) + 0.5f - slot_.px, v = float(y) + 0.5f - slot_.py; // looking up
+                int dark = 0;
+                for (int q = 0; q < 4; ++q) {
+                    const Vec at = Turn(-90.0f * float(q))(u, v);
+                    dark += own_[size_t(2 * q)].at(at.x + 0.001f, at.y + 0.001f) == dark_;
+                }
+                if (dark < 3 || v > 0)
+                    continue;
+                left_ = std::min(left_, u - 0.5f);
+                right_ = std::max(right_, u + 0.5f);
+                end_ = std::max(end_, v + 0.5f);
             }
-            if (found.empty())
-                break;
-            for (const auto& [i, value] : found)
-                shade[size_t(i)] = value;
-            std::erase_if(unpainted, [&](int i) { return shade[size_t(i)] >= 0; });
-        }
-        for (size_t i = 0; i < paint_.ink.size(); ++i)
-            if (paint_.ink[i] != kNoInk)
-                paint_.ink[i] = kRamp[size_t(std::lround(std::max(shade[i], 0.0f)))];
+        const Turn up(own_[base].angle);
+        for (int y = 0; y < slot_.height; ++y)
+            for (int x = 0; x < slot_.width; ++x) {
+                const Vec q = up(float(x) + 0.5f - slot_.px, float(y) + 0.5f - slot_.py);
+                const bool in = q.x > left_ && q.x < right_ && q.y < end_, near = q.x > left_ - 1 && q.x < right_ && q.y < end_;
+                slot_.ink[size_t(y * slot_.width + x)] = in ? dark_ : near ? lit_ : kNoInk;
+            }
     }
 
     TurnPose pose(float degrees, const std::shared_ptr<MadeArt>& self) const {
         const Turn turn(degrees - own_[base_].angle);
         TurnPose pose;
-        pose.picture = std::shared_ptr<const TurnPicture>(self, &shape_);
+        pose.picture = std::shared_ptr<const TurnPicture>(self, &slot_);
         pose.under = &ball_;
-        pose.paint = &paint_;
         const Vec x = turn(1, 0), y = turn(0, 1);
         pose.place = {x.x, y.x, x.y, y.y, 0, 0};
         pose.soft = true;
@@ -1240,45 +1341,40 @@ public:
 protected:
     void prepare() override {}
     TurnFrame made(float degrees) override {
-        if (std::fabs(std::remainder(degrees - own_[base_].angle, 360.0f)) < 0.01f)
-            return as_it_is(own_[base_]);
+        constexpr float kDownX = 0.38f, kDownY = 0.92f, kLine = 0.95f; // which way is down, and how wide the line is
+        const Turn turn(degrees);
+        const float side = turn.c * kDownX + turn.s * kDownY, back = turn.c * kDownY - turn.s * kDownX;
+        const float on_right = std::clamp(0.5f + 5 * side, 0.0f, 1.0f), on_end = std::clamp(3 * back, 0.0f, 1.0f);
+        const auto within = [](float x, float from, float to) { // with an edge a bit sharper than a pixel
+            return std::clamp(1.4f * std::min(x - from, to - x) + 0.5f, 0.0f, 1.0f);
+        };
         TurnFrame out = as_it_is(ball_);
-        const TurnFrame paint = as_it_is(paint_);
         out.tone.resize(out.ink.size());
-        const Turn turn(degrees - own_[base_].angle);
-        const float reach = float(ball_.width) / 2 - 0.6f;
         for (size_t i = 0; i < out.ink.size(); ++i) {
             if (out.ink[i] == kNoInk)
                 continue;
-            float u = float(int(i) % size_) + 0.5f - cx_, v = float(int(i) / size_) + 0.5f - cy_;
-            if (const float r = std::hypot(u, v); r > reach) // the marks go on to the very edge
-                u *= reach / r, v *= reach / r;
-            const Vec q = turn(u, v);
-            const float much = std::clamp(0.5f + 1.3f * (mark(q.x + shape_.px, q.y + shape_.py) - 0.5f), 0.0f, 1.0f);
-            out.tone[i] = {out.ink[i], paint.ink[i], uint8_t(std::lround(much * 255)), 255};
-            if (much >= 0.5f)
-                out.ink[i] = paint.ink[i];
+            const Vec q = turn(float(int(i) % size_) + 0.5f - cx_, float(int(i) / size_) + 0.5f - cy_);
+            const float along = within(q.y, -99, end_), slot = within(q.x, left_, right_) * along;
+            const float line = std::max({on_right * within(q.x, right_, right_ + kLine) * along,
+                                         (1 - on_right) * within(q.x, left_ - kLine, left_) * along,
+                                         on_end * within(q.y, end_, end_ + kLine) *
+                                             within(q.x, left_ - kLine * (1 - on_right), right_ + kLine * on_right)});
+            TurnTone& t = out.tone[i];
+            const float rest = 1 - std::min(1.0f, slot + line);
+            if (slot >= line) // the pixel has two inks
+                t = {line > rest ? lit_ : out.ink[i], dark_, uint8_t(std::lround(slot * 255)), 255};
+            else
+                t = {slot > rest ? dark_ : out.ink[i], lit_, uint8_t(std::lround(line * 255)), 255};
+            out.ink[i] = t.mix < 128 ? t.a : t.b;
         }
         return out;
     }
 
 private:
-    static constexpr uint8_t kGlint = 7; // the lightest one is of the ball
-
-    // How much of a mark there is at a place of the picture, from its corner.
-    float mark(float x, float y) const {
-        float across[4], down[4], sum = 0;
-        const int left = int(std::floor(x - 0.5f)), top = int(std::floor(y - 0.5f));
-        catmull_rom(x - 0.5f - float(left), across);
-        catmull_rom(y - 0.5f - float(top), down);
-        for (int j = 0; j < 16; ++j)
-            if (ink_at(shape_, left + j % 4 - 1, top + j / 4 - 1) != kNoInk)
-                sum += across[j % 4] * down[j / 4];
-        return sum;
-    }
-
     size_t base_;
-    TurnPicture ball_, shape_, paint_;
+    uint8_t dark_ = 0, lit_ = 0;
+    float left_ = 0, right_ = 0, end_ = 0; // the slot, looking up
+    TurnPicture ball_, slot_;
 };
 
 // The pictures between the game's own ones, as whoever drew them would have made them: the shapes turn, the light on
@@ -1707,6 +1803,7 @@ std::shared_ptr<TurnArt> TurnArt::turret(const std::array<std::vector<uint8_t>, 
     auto art = std::make_shared<TurnArt>(std::move(domes), 4, kDomeX - 16, kDomeY - 16, TurnDrawing::Turned, uint8_t(0),
                                          true);
     art->size_ = 32;
+    art->fine_ = true;
     art->under_ = std::move(plate);
     return art;
 }
@@ -1733,6 +1830,17 @@ bool TurnArt::single(TurnWay way) const {
     return count_ < 2 || way == TurnWay::Single || (way == TurnWay::Enemy && drawing_ == TurnDrawing::Turned);
 }
 
+// How the enemies are drawn that have a way of their own, or Single.
+TurnArt::Kind TurnArt::own_kind(TurnWay way) const {
+    if (fine_ && way != TurnWay::Between)
+        return Kind::Shaded;
+    if (way != TurnWay::Enemy)
+        return Kind::Single;
+    return drawing_ == TurnDrawing::Shaded    ? Kind::Shaded
+           : drawing_ == TurnDrawing::Slotted ? Kind::Slotted
+                                              : Kind::Single;
+}
+
 std::shared_ptr<MadeArt> TurnArt::made(Kind kind, bool mirrored) const {
     Slot& slot = slots_[size_t(kind) * 2 + mirrored];
     if (!slot.now) {
@@ -1751,8 +1859,10 @@ std::shared_ptr<MadeArt> TurnArt::made(Kind kind, bool mirrored) const {
             for (auto* pictures : {&from, &join.whole, &join.rest})
                 for (TurnPicture& p : *pictures)
                     p = turned_over(p);
-        if (kind == Kind::Marked)
-            slot.now = std::make_shared<MarkedArt>(from, size_t(base_), size_, centre_x(), centre_y());
+        if (kind == Kind::Slotted)
+            slot.now = std::make_shared<SlotArt>(from, size_t(base_), size_, centre_x(), centre_y(), palette_);
+        else if (kind == Kind::Shaded)
+            slot.now = std::make_shared<OneArt>(from, size_t(base_), size_, centre_x(), centre_y(), !fine_, under_, palette_);
         else if (kind == Kind::Between)
             slot.now = std::make_shared<BetweenArt>(from, size_, centre_x(), centre_y(), soft_, palette_);
         else
@@ -1780,11 +1890,8 @@ std::shared_ptr<const TurnFrame> TurnArt::frame(float degrees, TurnWay way, bool
             return known;
         }
         const bool cleaned = drawing_ == TurnDrawing::Turned || drawing_ == TurnDrawing::Cleaned;
-        art = made(drawing_ == TurnDrawing::Marked && way == TurnWay::Enemy ? Kind::Marked
-                   : single(way)                                            ? Kind::Single
-                   : cleaned                                                ? Kind::Fitted
-                                                                            : Kind::Between,
-                   mirrored);
+        const Kind own = own_kind(way);
+        art = made(own != Kind::Single ? own : single(way) ? Kind::Single : cleaned ? Kind::Fitted : Kind::Between, mirrored);
     }
     std::shared_ptr<const TurnFrame> f = art->frame(degrees, wait);
     if (under_.ink.empty())
@@ -1808,18 +1915,24 @@ TurnPose TurnArt::pose(float degrees, TurnWay way, bool mirrored) const {
     TurnPose pose;
     if (drawing_ == TurnDrawing::Lit && way == TurnWay::Single)
         return pose;
-    const bool marks = drawing_ == TurnDrawing::Marked && way == TurnWay::Enemy;
     Kind kind;
     std::shared_ptr<MadeArt> art;
     {
         const std::lock_guard lock(mutex_);
-        kind = marks ? Kind::Marked : single(way) ? Kind::Single : Kind::Fitted;
+        kind = own_kind(way);
+        if (kind == Kind::Single && !single(way))
+            kind = Kind::Fitted;
         art = made(kind, mirrored);
     }
     if (wait)
         art->frame(degrees, wait);
-    if (kind == Kind::Marked)
-        return std::static_pointer_cast<MarkedArt>(art)->pose(degrees, art);
+    if (kind == Kind::Slotted)
+        return std::static_pointer_cast<SlotArt>(art)->pose(degrees, art);
+    if (kind == Kind::Shaded) {
+        pose = std::static_pointer_cast<OneArt>(art)->pose(degrees, art);
+        pose.under = under_.ink.empty() ? nullptr : &under_;
+        return pose;
+    }
     const FittedArt::Place p = static_cast<FittedArt&>(*art).place(degrees);
     pose.picture = std::shared_ptr<const TurnPicture>(art, p.picture);
     pose.under = under_.ink.empty() ? nullptr : &under_;

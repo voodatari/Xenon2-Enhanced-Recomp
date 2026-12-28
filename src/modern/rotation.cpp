@@ -21,7 +21,7 @@ const TurnSet kSets[] = {
     // Level 1, the long enemies
     {1, TurnSource::Heading, 0, 0, 0.5f, 0.5f, 1, 8,
      {{0x5AD20, 0x5AD80, 0x5AAA4, 0x5AB04, 0x5AB78, 0x5ABD8, 0x5AC4C, 0x5ACAC}},
-     TurnDrawing::Redrawn},
+     TurnDrawing::Shaded, 0, 0, true},
     // Level 2, the long enemies: head
     {2, TurnSource::Heading, 1, 0, 1.0f, 1.0f, 1, 8,
      {{0x5A500, 0x5A450, 0x5A3A0, 0x5A870, 0x5A7C0, 0x5A710, 0x5A660, 0x5A5B0}}},
@@ -48,10 +48,10 @@ const TurnSet kSets[] = {
     {3, TurnSource::Heading, 2, 0, 1.0f, 1.0f, 1, 8,
      {{0x5EB3C, 0x5EBEC, 0x5E71C, 0x5E7CC, 0x5E87C, 0x5E92C, 0x5E9DC, 0x5EA8C}},
      TurnDrawing::Turned, 0, 0, true},
-    // Level 3, body
+    // Level 3, body. In the arena the game shows its pictures as in a mirror: only its heading tells where it goes
     {3, TurnSource::Heading, 3, 0, 1.0f, 1.0f, 1, 4,
      {{0x5E096, 0x5DFE6, 0x5DF36, 0x5DE86}},
-     TurnDrawing::Marked, 0, 0, true},
+     TurnDrawing::Shaded, 0, 0, true, {}, 0.8f, true},
     // Level 3, tail
     {3, TurnSource::Heading, 2, 0, 1.0f, 0.5f, 1, 8,
      {{0x5E53E, 0x5E5EE, 0x5E146, 0x5E1E2, 0x5E292, 0x5E342, 0x5E3F2, 0x5E48E}},
@@ -91,7 +91,7 @@ const TurnSet kSets[] = {
     {4, TurnSource::Aim, 4, 0, 0.5f, 0.5f, 2, 8,
      {{0x66456, 0x6694E, 0x66DE2, 0x6714A, 0x652A6, 0x6579E, 0x65C5A, 0x65FC2},
       {0x666BE, 0x66B8E, 0x66F96, 0x6738A, 0x6550E, 0x659F2, 0x65E0E, 0x66202}},
-     TurnDrawing::Cleaned, 0, 0, true},
+     TurnDrawing::Turned, 0, 0, true},
     // Level 4, its mouths
     {4, TurnSource::Aim, 4, 0, 1.0f, 1.0f, 3, 8,
      {{0x64036, 0x6421E, 0x6442E, 0x6463E, 0x6381E, 0x63A06, 0x63C16, 0x63E26},
@@ -111,7 +111,7 @@ const TurnSet kSets[] = {
     // Level 5, the cannons
     {5, TurnSource::Aim, 4, 0, 8.0f, 8.0f, 1, 8,
      {{0x5DA16, 0x5DAC6, 0x5DB76, 0x5DC26, 0x5DCD6, 0x5DD86, 0x5DE36, 0x5DEE6}},
-     TurnDrawing::Redrawn, 0, 0, true},
+     TurnDrawing::Slotted, 0, 0, true},
     // Level 5, the dishes
     {5, TurnSource::Spin, 0, 0, 1.0f, 1.0f, 1, 8,
      {{0x5ACC2, 0x5AD72, 0x5AE18, 0x5AEC8, 0x5AF6E, 0x5B01E, 0x5B0C4, 0x5B174}},
