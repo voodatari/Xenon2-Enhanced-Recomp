@@ -1,0 +1,83 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Xenon 2 Megablast",
+  "wikidata": "Q1738113",
+  "system": "Amiga",
+  "type": "recomp",
+  "project": "Xenon 2 Megablast: Enhanced Recomp",
+  "status": "released",
+  "targets": ["Windows", "Linux", "macOS"],
+  "approach": "Static recompile of the Amiga code, translated and compiled on the player's PC from their own disks; Vulkan, Metal on macOS.",
+  "started": "2026-12-15",
+  "original": [
+    {
+      "region": "Europe",
+      "revision": "Two-disk release, first pressing (SPS 0297)",
+      "files": [
+        { "name": "Disk 1 (IPF)", "sha1": "72cf591760e014b53e946bf9603ae71b3d21d0d8" },
+        { "name": "Disk 2 (IPF)", "sha1": "571b9c323dc251d9c00ee5dbf5b6a2603e4de683" },
+        { "name": "Disk.1 (WHDLoad install)", "sha1": "22a419836de21a06ab947102111e11a11020281f" },
+        { "name": "Disk.2 (WHDLoad install, also the .adf of disk 2)", "sha1": "a748afc7a142335a40cc46fb7785dea820770241" }
+      ]
+    },
+    {
+      "region": "Europe",
+      "revision": "Two-disk release, second pressing (SPS 2874)",
+      "files": [
+        { "name": "Disk 1 (IPF)", "sha1": "11e95a503a80f32a7b3f0fda9ae532ae61552d86" },
+        { "name": "Disk 2 (IPF)", "sha1": "5032c1bc0680000c67393bbca6ee01adeeaf34c3" },
+        { "name": "Disk 1 as an .adf image", "sha1": "894a73e212a845cd3918c9b8b379fd8de8c7421d" },
+        { "name": "Disk 2 as an .adf image", "sha1": "a748afc7a142335a40cc46fb7785dea820770241" }
+      ]
+    },
+    {
+      "revision": "The Power Pack compilation, one disk (SPS 2234)",
+      "files": [
+        { "name": "Disk (IPF)", "sha1": "c06f8a4206b839663457192c7564f9306f8980e1" }
+      ]
+    },
+    {
+      "revision": "Bombuzal + Xenon 2 compilation, two disks (SPS 1762)",
+      "files": [
+        { "name": "Disk 1 (IPF)" },
+        { "name": "Disk 2 as an .adf image", "sha1": "c294d6644f9d5b20056b46f004cd8ec891b01440" }
+      ]
+    },
+    {
+      "revision": "Xenon 2 & 4 Others compilation",
+      "files": [
+        { "name": "Disk 1 (.adf)", "sha1": "1b6f1fd89478a11831971026a716ef13c46bd52c" },
+        { "name": "Disk 1 [a] (.adf)", "sha1": "85a06ac4d45ca53ebd8e6932bc73678db65cacc8" },
+        { "name": "Disk 2 (.adf)", "sha1": "5e5d7865508da11ccc41d79edf0c7da1b51277d6" }
+      ]
+    }
+  ],
+  "x-also-accepted": [
+    {
+      "what": "Cracked copies of disk 1, used with the standard disk 2 (a748afc7...) unless they are one-disk builds. Those marked trainer change the gameplay.",
+      "files": [
+        { "name": "BS1 [t+3] disk 1", "sha1": "45e66f9cd7cb68f1b759c9ff8dd0f4427ca942a6" },
+        { "name": "BS1 [t+3] disk 1 [a]", "sha1": "268e8b529ae4e357d1d624c7fe4d565a2689f225" },
+        { "name": "BS1 [t+3] Deejay99 hack, disk 1", "sha1": "d6e1a7ba5cdd196f6aecffd4044b4c23b694092a" },
+        { "name": "BS1 Deejay99 hack, disk 2", "sha1": "13eb35605c6af1968a64096434d3ca93b91bb324" },
+        { "name": "BS1 [h Timecircle] disk 1", "sha1": "cb366028a1d0904601b16da745f2557ff08debfb" },
+        { "name": "PNA crack, disk 1", "sha1": "2028f31af2fb760da405618a42f9e69e15882825" },
+        { "name": "PNA [a] crack, disk 1 (trainer)", "sha1": "12b7bd53288d3764af062a71923c9ec8189e61f2" },
+        { "name": "Quartex crack, disk 1", "sha1": "2b98cbbac1a89901fcfe634ef805b66612d3b2de" },
+        { "name": "Flashtro +16 crack, disk 1 (trainer)", "sha1": "a3574a216c51948ac64dd308c7449740c71a84b7" },
+        { "name": "Black Monks crack, disk 1 (trainer)", "sha1": "0df9822509837bce3999806e3ae2e218cea4ddd9" },
+        { "name": "Vision Factory one-disk crunch", "sha1": "8f50b895f344400787c34929bb29ef3e123b0a4e" },
+        { "name": "Vision Factory [a] one-disk crunch", "sha1": "83e19d34e7202cde05e8151067d3669e22447182" },
+        { "name": "Black Monks [h][t +36] one-disk build (trainer)", "sha1": "1181e872781906466335349b2bfa6c72337b3096" }
+      ]
+    }
+  ],
+  "launchers": [{ "path": "recomplauncher.json" }],
+  "maintainers": [{ "name": "voodatari", "link": "https://github.com/voodatari" }],
+  "help": ["Testing the Linux and macOS builds"],
+  "links": [
+    { "label": "itch.io", "url": "https://voodatari.itch.io/xenon-2-megablast-enhanced-recomp" },
+    { "label": "Based on", "url": "https://github.com/RetroRejuvenation/xenon2-recomp" }
+  ],
+  "notes": "The releases are recognised by their content, so ADF, IPF, DMS, ZIP, LHA and flux images (SCP, KryoFlux, HFE) of them all work. The demo disks are recognised and refused."
+}
