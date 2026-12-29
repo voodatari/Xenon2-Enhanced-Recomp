@@ -97,7 +97,8 @@ public:
     TurnArt(std::array<TurnPicture, 8> pictures, int base, float fx, float fy, TurnDrawing drawing, uint8_t over, bool soft,
             TurnJoin join = {});
     // A turret of the walls of level 5: its eight 32 x 32 pictures hold the plate it stands on and its shadow too.
-    static std::shared_ptr<TurnArt> turret(const std::array<std::vector<uint8_t>, 8>& pictures);
+    // base: the one that is turned.
+    static std::shared_ptr<TurnArt> turret(const std::array<std::vector<uint8_t>, 8>& pictures, int base);
 
     // The pictures are made in the background, with the closest one that is ready in their place meanwhile. true: every
     // one is waited for, for the runs whose frames are compared.

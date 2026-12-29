@@ -1045,22 +1045,27 @@ void DrawCapture::capture_turrets(const Machine& m) {
         }
         if (y >= kLines || y <= -32)
             continue;
-        std::shared_ptr<TurnArt>& art = art_at(m, 3);
+        const float shown = 45.0f * float(direction);
+        const float to = float(std::atan2(ship_x - o.x - 16, y + 16 - ship_y)) * 57.29578f;
+        EdgeBob bob;
+        bob.object = o.addr;
+        bob.update = o.update;
+        turn(m, bob, 3, shown, shown + std::clamp(turn_between(shown, to), -22.5f, 22.5f), 12.0f, 0.8f);
+        int first = 4; // turned from the picture the level has it with: down, up or to a side
+        for (uint32_t k = 0; k < 8; k += 2)
+            if (const uint32_t own = map - kLevelMap, of = kTurretTable + 8 * k;
+                long_at(m, own) == long_at(m, of) && long_at(m, own + 0x28) == long_at(m, of + 4))
+                first = int(k);
+        std::shared_ptr<TurnArt>& art = art_at(m, 3 + uint32_t(first));
         if (!art) {
             std::array<std::vector<uint8_t>, 8> pictures;
             for (uint32_t k = 0; k < 8; ++k)
                 pictures[k] = tiles_ink(m, kTurretTable + 8 * k);
-            art = TurnArt::turret(pictures);
+            art = TurnArt::turret(pictures, first);
             art->palette(turn_palette_);
         }
-        EdgeBob bob;
         bob.turns = bob.scenery = true;
-        bob.object = o.addr;
         bob.seq = after;
-        bob.update = o.update;
-        const float shown = 45.0f * float(direction);
-        const float to = float(std::atan2(ship_x - o.x - 16, y + 16 - ship_y)) * 57.29578f;
-        turn(m, bob, 3, shown, shown + std::clamp(turn_between(shown, to), -22.5f, 22.5f), 12.0f, 0.8f);
         bob.art = art;
         bob.width = bob.height = 32;
         bob.x = bob.ax = o.x;

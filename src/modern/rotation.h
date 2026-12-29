@@ -76,6 +76,7 @@ constexpr std::array<std::array<uint8_t, 8>, 2> kEyeLooks{{{6, 3, 3, 3, 4, 5, 6,
 // The turrets in the walls of level 5 are scenery: each writes the four tiles of the direction it looks to in the map.
 constexpr uint32_t kTurretUpdate = 0x5715E, kTurretUpdateLong = 0x30380CEA; // its update routine and its first long
 constexpr uint32_t kTurretTable = 0x5711E;                                  // 8 directions, 4 tiles each
+constexpr uint32_t kLevelMap = 0x41474; // how far before the map in use the one of the level is, as it was loaded
 
 // The pieces of the long enemies of level 2, which come out of holes in the walls and go into others: their update
 // routine and its first long.
