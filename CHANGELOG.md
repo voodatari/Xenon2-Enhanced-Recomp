@@ -24,6 +24,8 @@ This project contains no game data. See `README.md` for the legal position.
   explosion backwards instead of all at once. The eyes of the guardian no longer jerk while it comes in from the top.
 - **Level 5**: the spinning shots keep turning past the sides of the original picture.
 - The **Amiga Original** profile no longer turns the CRT shader off.
+- **Gamepads work the first time the game is started**: the screens before the game took the notice that one was
+  connected, and it did nothing until the game was started again.
 
 ## [1.0.4] - 2026-12-28
 
