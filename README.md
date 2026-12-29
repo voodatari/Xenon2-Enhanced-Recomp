@@ -224,7 +224,7 @@ became fixed. Two settings remain:
   the clock until a picture misses its refresh (NVIDIA cards lower it until they are about half busy). It uses a little
   more power, and backs off by itself on a GPU that has no time to spare. On a slow computer that may not be enough: if
   the game drops frames, turn it off.
-- **Audio buffer** (Sound tab, 45 ms): at 20 ms the ship answers in 35 to 56 ms, but the sound drops out.
+- **Audio buffer** (Audio tab, 45 ms): at 20 ms the ship answers in 35 to 56 ms, but the sound drops out.
 
 ### Music
 
@@ -242,7 +242,7 @@ recognises them by their names:
 | `07-Level5.mp3` | Level 5 (included, made with Suno) |
 
 All of them are optional, and only *Megablast* has to come from you. A level plays its own file if it is there, *Megablast* if not, and the Amiga music if there
-is neither. With **Level music** set to *Megablast all through* (Sound tab), every level plays *Megablast* even where it
+is neither. With **Level music** set to *Megablast all through* (Audio tab), every level plays *Megablast* even where it
 has a file of its own. The names used up to 0.4.0 (`ost.mp3`, `ost2.mp3`) still work.
 
 **Loop points and volume** are in `music/ost.txt`, a text file with one line per screen:
@@ -276,7 +276,9 @@ Choosing *Amiga* keeps the Amiga music for good.
   draws the accessories first, so they slide underneath a boss; untick it to have that back.
 - **Frosted glass menu**: the game behind the options menu is blurred (System tab).
 - **Sound**: 16 effect voices, positional sound, room reverb, "protect music" (the tune keeps its voices), Amiga output
-  filters, separate volumes; the MP3 music can go on while the menu is open.
+  filters; the MP3 music can go on while the menu is open.
+- **Separate volumes for music and effects**: *Music volume* and *Effects volume*, each from 0 to 100 %, plus a
+  *Master volume* for everything (Audio tab, under *Mix*).
 - **Turbo fire** on its own button: A fires as on the Amiga, B fires at the rate set in the Gameplay tab (X on the
   keyboard).
 - **Gameplay options**: original ship inertia, a god mode, **infinite money** and a choice of **starting level** (cheats,

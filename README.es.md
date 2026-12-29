@@ -283,7 +283,9 @@ La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la
   El Amiga dibuja antes los accesorios, así que se meten por debajo de un jefe; desmárcalo para tenerlo así.
 - **Menú de cristal esmerilado**: el juego se ve desenfocado por detrás del menú de opciones (pestaña Sistema).
 - **Sonido**: 16 voces de efectos, sonido posicional, reverberación de sala, «proteger la música» (la melodía conserva
-  sus voces), filtros de salida del Amiga y volúmenes separados; la música MP3 puede seguir sonando con el menú abierto.
+  sus voces) y filtros de salida del Amiga; la música MP3 puede seguir sonando con el menú abierto.
+- **Volumen separado para música y efectos**: *Volumen de música* y *Volumen de efectos*, cada uno de 0 a 100 %, además
+  de un *Volumen general* para todo (pestaña Sonido, en *Mezcla*).
 - **Disparo turbo** en su propio botón: A dispara como en el Amiga y B dispara a la cadencia elegida en la pestaña de
   juego (X en el teclado).
 - **Opciones de juego**: inercia original de la nave, modo dios, **dinero infinito** y elección del **nivel de
