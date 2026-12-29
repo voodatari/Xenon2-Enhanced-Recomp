@@ -47,9 +47,9 @@ de la tienda.
 Los enemigos que giran tienen un dibujo cada 45 grados, así que en el Amiga saltan de uno al siguiente. Con **Giro suave
 de los enemigos** tienen dibujos para todos los ángulos intermedios, con los píxeles del propio juego: cabezas, enemigos
 largos, lenguas, pinzas, cañones, torretas y los ojos de un guardián. Los que disparan hacia donde miran ya han terminado
-de girar cuando lo hacen. En el clip, las serpientes del nivel 3 a media velocidad.
+de girar cuando lo hacen. En el clip, las serpientes del nivel 3.
 
-<p align="center"><img src="docs/images/compare-turning.webp" alt="Dos serpientes del nivel 3, ampliadas y a media velocidad: a la izquierda sus anillos, cabezas y colas cambian de posición de 45 en 45 grados, a la derecha giran poco a poco siguiendo la curva"></p>
+<p align="center"><img src="docs/images/compare-turning.webp" alt="Serpientes del nivel 3, ampliadas: a la izquierda sus anillos, cabezas y colas cambian de posición de 45 en 45 grados, a la derecha giran poco a poco siguiendo la curva"></p>
 
 ### 16:9, sin nada cortado
 

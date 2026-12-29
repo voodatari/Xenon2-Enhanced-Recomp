@@ -45,9 +45,9 @@ Interpolated, everything moves at every refresh of a 60 Hz screen. So do the doo
 The enemies that turn have one drawing for every 45 degrees, so on the Amiga they snap from one to the next. With
 **Smooth turning of the enemies** they have drawings for every angle in between, in the game's own pixels: heads, long
 enemies, tongues, claws, cannons, turrets and the eyes of a guardian. The ones that shoot where they look have finished
-turning when they fire. In the clip, the snakes of level 3 at half speed.
+turning when they fire. In the clip, the snakes of level 3.
 
-<p align="center"><img src="docs/images/compare-turning.webp" alt="Two snakes of level 3, enlarged and at half speed: on the left their rings, heads and tails change position 45 degrees at a time, on the right they turn little by little along the curve"></p>
+<p align="center"><img src="docs/images/compare-turning.webp" alt="Snakes of level 3, enlarged: on the left their rings, heads and tails change position 45 degrees at a time, on the right they turn little by little along the curve"></p>
 
 ### 16:9, with nothing cut off
 
