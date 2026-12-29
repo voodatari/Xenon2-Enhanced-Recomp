@@ -112,6 +112,8 @@ struct EdgeBob {
     unsigned continuation = 0;
     bool projectile = false, retired_at_side = false;
     bool p2 = false;             // the second player's (drawn tinted)
+    uint32_t next_frame = 0;     // its animation: the entry of the picture after this one, and the time left of this
+    int frame_left = 0;
     bool cut = false;            // the game drew it clipped at a side, or not at all: its part inside is drawn here too
     bool drawn_inside = false;   // the game draws its part inside itself, clipped at the side (the chained fifth list)
     bool leaving_bottom = false; // gone from the game at the panel: it goes on down until it is out of the picture
@@ -234,7 +236,10 @@ private:
     void blit(Machine& m);
     void cpu_write(Machine& m, uint32_t addr, uint32_t value, int size);
     void finish_step(Machine& m, uint32_t swap_frame, uint16_t swap_line);
-    void continue_edge_bobs(const Step& previous);
+    void continue_edge_bobs(const Machine& m, const Step& previous);
+    void animate(const Machine& m, EdgeBob& bob); // a step more of the animation of one that the game does not have now
+    static void note_next(const Machine& m, uint32_t gfx, EdgeBob& bob);
+    static bool read_sprite(const Machine& m, uint32_t gfx, EdgeBob& bob);
     EdgeBob* capture_edge_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object);
     // The object as it is drawn turned, or turns = false when its sprite is not one of those.
     EdgeBob turned_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object);
@@ -272,12 +277,14 @@ private:
     void capture_nests(const Machine& m);
     void capture_holes(const Machine& m);
     static bool hole_waits(const Machine& m, uint32_t object);
+    static double hole_rise(const Machine& m, uint32_t object);
     EdgeBob hole_bob(const Machine& m, uint32_t gfx, double anchor_x, double anchor_y, uint32_t object);
     struct Leaving {
         EdgeBob bob;        // as it was last drawn
         double dx = 0, dy = 0;
         int steps = 0;      // since then
         uint32_t index = 0; // the last step it was seen in
+        double past = 0;    // pixels past the end of its path
     };
     std::vector<Leaving> leaving_; // the pieces near a hole of level 2, and those that have gone into it
     // The balls on the walls of level 4 and their explosions in the last step, by record.
@@ -290,6 +297,7 @@ private:
     const Burst* burst(const Machine& m, uint32_t object) const; // what an explosion was in the step before, or null
     int burst_drift(const Machine& m, uint32_t object) const;
     void capture_bursts(const Machine& m);
+    EdgeBob arriving_ball(const Machine& m, uint32_t gfx, int x, int y, uint32_t object) const;
 
     Step cur_;
     std::vector<uint32_t> flies_;                     // the ones of the last step

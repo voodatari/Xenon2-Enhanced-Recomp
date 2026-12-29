@@ -8,6 +8,7 @@
 //   step     the game turns it 45 degrees at a time and keeps no finer angle: it turns there with some inertia
 //   chain    a link of a tongue or of an arm: only one picture, turned with its own heading
 //   spin     it turns on itself: the pictures of its animation, and the time left of the current one
+//   frames   the same, with another picture in every step
 // Animation frames (jaws, wings) are kept: each has its own picture at the same orientation.
 #pragma once
 #include <array>
@@ -17,7 +18,7 @@
 
 namespace x2::modern {
 
-enum class TurnSource : uint8_t { Heading, HeadingFloor, Aim, Step, Spin, Chain };
+enum class TurnSource : uint8_t { Heading, HeadingFloor, Aim, Step, Spin, Chain, Frames };
 
 struct TurnSet {
     uint8_t level;
@@ -33,7 +34,7 @@ struct TurnSet {
     uint8_t over = 0;        // bit k: picture k is as in a mirror, and it is not shown so: the light would change sides
     bool soft = false;       // the pictures that are made have tones between the inks and smooth edges
     std::array<uint32_t, 2> pieces{}; // sprites of the sets it is made of, in the order they are drawn: they turn as one
-    float rate = 0.8f;       // how fast it turns after a change of direction, per step
+    float rate = 0;          // how fast it turns after a change of direction, per step; 0: as its source does
     bool any_picture = false; // the heading is right even where the game's picture is of another one
 };
 

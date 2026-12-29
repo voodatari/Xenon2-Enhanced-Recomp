@@ -54,6 +54,9 @@ enum class TurnDrawing : uint8_t {
     Lit,     // the same, and its light and its shadow can be taken out of one of them
     Shaded,  // each one is a drawing: one of them is turned, with the light that the others have at that angle
     Slotted, // the same ball in all of them, light and all, with a dark slot on the side it looks to: only that turns
+    Starred, // a star that turns, too small for smooth edges: only the original's inks, and its thin rays as whole lines
+    Tumbled, // a ball with a band and a bar on a post, end over end towards the player
+    Mounted, // a turret of the walls (TurnArt::turret): the light stays, its arms, gun and arrow turn
 };
 // What is drawn at the angles the game has no picture for.
 enum class TurnWay : uint8_t {
@@ -112,7 +115,7 @@ public:
 
 private:
     bool single(TurnWay way) const;
-    enum class Kind { Single, Fitted, Between, Shaded, Slotted };
+    enum class Kind { Single, Fitted, Between, Shaded, Slotted, Starred, Tumbled, Mounted };
     Kind own_kind(TurnWay way) const;
     std::shared_ptr<MadeArt> made(Kind kind, bool mirrored) const;
     std::vector<uint8_t> turned(const TurnPicture& p, float degrees) const;
@@ -125,7 +128,6 @@ private:
     float fx_ = 0, fy_ = 0;
     TurnDrawing drawing_ = TurnDrawing::Turned;
     bool soft_ = false;
-    bool fine_ = false;                     // one picture turned, from a larger one with smooth lines
     TurnPicture under_;                     // of a turret: its plate
     std::vector<uint8_t> unlit_;            // the base picture without its shadow, size x size
     TurnPicture large_unlit_;               // eight times larger with its edges smoothed
@@ -135,7 +137,7 @@ private:
     struct Slot {
         std::shared_ptr<MadeArt> now, before; // before: with the last palette
     };
-    mutable std::array<Slot, 10> slots_; // each kind, as it is and mirrored
+    mutable std::array<Slot, 16> slots_; // each kind, as it is and mirrored
     mutable std::array<std::shared_ptr<const TurnFrame>, kTurnSteps> lit_frames_;
 };
 

@@ -15,12 +15,17 @@ namespace {
 const TurnSet kSets[] = {
     // Level 1, the ball with a mouth
     {1, TurnSource::Aim, 6, 0, 1.0f, 1.0f, 1, 8,
-     {{0x5A184, 0x5A0D4, 0x5A024, 0x59F74, 0x59EC4, 0x5A394, 0x5A2E4, 0x5A234}}},
+     {{0x5A184, 0x5A0D4, 0x5A024, 0x59F74, 0x59EC4, 0x5A394, 0x5A2E4, 0x5A234}},
+     TurnDrawing::Turned, 0, 0, true},
     // Level 1, its tongue
-    {1, TurnSource::Chain, 2, 0, 0.5f, 0.5f, 1, 8, {{0, 0, 0x59E28}}},
-    // Level 1, the long enemies
+    {1, TurnSource::Chain, 2, 0, 0.5f, 0.5f, 1, 8, {{0, 0, 0x59E28}}, TurnDrawing::Turned, 0, 0, true},
+    // Level 1, the long enemies: head
     {1, TurnSource::Heading, 0, 0, 0.5f, 0.5f, 1, 8,
      {{0x5AD20, 0x5AD80, 0x5AAA4, 0x5AB04, 0x5AB78, 0x5ABD8, 0x5AC4C, 0x5ACAC}},
+     TurnDrawing::Shaded, 0, 0, true},
+    // Level 1, body
+    {1, TurnSource::Heading, 0, 0, 0.5f, 0.5f, 1, 4,
+     {{0x5A9E4, 0x5AA44, 0x5A924, 0x5A984}},
      TurnDrawing::Shaded, 0, 0, true},
     // Level 2, the long enemies: head
     {2, TurnSource::Heading, 1, 0, 1.0f, 1.0f, 1, 8,
@@ -51,7 +56,7 @@ const TurnSet kSets[] = {
     // Level 3, body. In the arena the game shows its pictures as in a mirror: only its heading tells where it goes
     {3, TurnSource::Heading, 3, 0, 1.0f, 1.0f, 1, 4,
      {{0x5E096, 0x5DFE6, 0x5DF36, 0x5DE86}},
-     TurnDrawing::Shaded, 0, 0, true, {}, 0.8f, true},
+     TurnDrawing::Shaded, 0, 0, true, {}, 0, true},
     // Level 3, tail
     {3, TurnSource::Heading, 2, 0, 1.0f, 0.5f, 1, 8,
      {{0x5E53E, 0x5E5EE, 0x5E146, 0x5E1E2, 0x5E292, 0x5E342, 0x5E3F2, 0x5E48E}},
@@ -73,6 +78,10 @@ const TurnSet kSets[] = {
      TurnDrawing::Cleaned, 0, 0xE3, true},
     // Level 3, the links of the claws' arms
     {3, TurnSource::Chain, 2, 0, 0.5f, 0.5f, 1, 8, {{0, 0, 0x5EC9C}}, TurnDrawing::Turned, 0x55C52, 0, true},
+    // Level 3, the shots of the guardian with the claws
+    {3, TurnSource::Frames, 0, 0, 0.5f, 0.5f, 1, 4,
+     {{0x6609E, 0x6622C, 0x661E0, 0x6614E}},
+     TurnDrawing::Turned, 0, 0, true},
     // Level 4, the flies
     {4, TurnSource::Heading, 0, 0x3C, 0.5f, 0.5f, 4, 8,
      {{0x5DCE2, 0x5DE8A, 0x5E0DC, 0x5E34C, 0x5D4DA, 0x5D682, 0x5D87A, 0x5DAEA},
@@ -102,12 +111,20 @@ const TurnSet kSets[] = {
     {5, TurnSource::Heading, 6, 0, 1.0f, 1.0f, 2, 8,
      {{0x5C4AA, 0x5C60A, 0x5C76A, 0x5C8CA, 0x5CA2A, 0x5CB8A, 0x5C1EA, 0x5C34A},
       {0x5C55A, 0x5C6BA, 0x5C81A, 0x5C97A, 0x5CADA, 0x5CC3A, 0x5C29A, 0x5C3FA}},
-     TurnDrawing::Cleaned, 0, 0, true},
+     TurnDrawing::Shaded, 0, 0, true, {}, 0.7f}, // its way has corners of 45 degrees
     // Level 5, the balls with a jet
     {5, TurnSource::Step, 2, 0, 0.5f, 0.5f, 2, 8,
      {{0x5F382, 0x5F4D8, 0x5F5FC, 0x5F6E4, 0x5F808, 0x5F95E, 0x5FA82, 0x5FB6A},
       {0x5F432, 0x5F574, 0x5F670, 0x5F780, 0x5F8B8, 0x5F9FA, 0x5FAF6, 0x5FC06}},
-     TurnDrawing::Redrawn},
+     TurnDrawing::Shaded, 0, 0, true, {}, 0.5f},
+    // Level 5, the stars
+    {5, TurnSource::Frames, 0, 0, 0.5f, 0.5f, 1, 4,
+     {{0x5D7CE, 0x5D874, 0x5D906, 0x5D984}},
+     TurnDrawing::Starred},
+    // Level 5, the balls with a bar
+    {5, TurnSource::Frames, 0, 0, 0.5f, 0.5f, 1, 8,
+     {{0x62132, 0x621E2, 0x6226A, 0x622DE, 0x62366, 0x62416, 0x6249E, 0x62512}},
+     TurnDrawing::Tumbled},
     // Level 5, the cannons
     {5, TurnSource::Aim, 4, 0, 8.0f, 8.0f, 1, 8,
      {{0x5DA16, 0x5DAC6, 0x5DB76, 0x5DC26, 0x5DCD6, 0x5DD86, 0x5DE36, 0x5DEE6}},
