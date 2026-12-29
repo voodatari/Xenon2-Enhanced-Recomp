@@ -14,11 +14,15 @@ This project contains no game data. See `README.md` for the legal position.
   *Turning: pictures* chooses between one picture turned, new ones made between the game's own eight, or what suits
   each enemy; *Turning: precision*, between the original's pixels and the resolution of the picture quality. The new
   pictures have edges as smooth as the drawn ones, with colours between the sixteen of the palette where needed.
+  The stars, the balls with a bar and the bars of the claws' guardian, which spin, have pictures in between too.
 - **Level 1**: no more line under the first boss when it goes down while the scroll is pulled back.
 - **Level 2**: the snakes come out of their holes and go into them little by little, also without smooth turning, and
-  their heads no longer shake as they go back in.
+  their heads no longer shake as they go back in. The red worms of the guardian go through the middle of their tubes;
+  in the original they show under the lower edge.
 - **Level 4**: the flies come out from inside the balls on the walls; their wings showed behind them. The
-  explosion of a ball goes on down with its wall; in the original it stays where it was.
+  explosion of a ball goes on down with its wall; in the original it stays where it was. A new ball appears with that
+  explosion backwards instead of all at once. The eyes of the guardian no longer jerk while it comes in from the top.
+- **Level 5**: the spinning shots keep turning past the sides of the original picture.
 - The **Amiga Original** profile no longer turns the CRT shader off.
 
 ## [1.0.4] - 2026-12-28
