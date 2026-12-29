@@ -754,6 +754,7 @@ int run(Session& s) {
         if (!cfg.error.empty())
             std::fprintf(stderr, "%s: %s", cfg.path.c_str(), cfg.error.c_str());
         s.input = std::make_unique<x2::input::InputManager>(cfg.bindings);
+        s.input->open_connected();
         s.open_audio();
         s.music = std::make_unique<x2::cdtv::CdtvMusic>();
         s.music->player().configure(s.paula.output_rate, 0);

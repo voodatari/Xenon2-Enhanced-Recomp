@@ -773,6 +773,24 @@ InputManager::~InputManager() {
         SDL_CloseGamepad(p);
 }
 
+void InputManager::open_connected() {
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count; ++i)
+        open_pad(ids[i]);
+    SDL_free(ids);
+}
+
+void InputManager::open_pad(SDL_JoystickID id) {
+    for (SDL_Gamepad* p : pads_)
+        if (SDL_GetGamepadID(p) == id)
+            return;
+    if (SDL_Gamepad* p = SDL_OpenGamepad(id)) {
+        pads_.push_back(p);
+        std::printf("gamepad connected: %s (drives port %d)\n", SDL_GetGamepadName(p), pads_.size() == 1 ? 2 : 1);
+    }
+}
+
 void InputManager::set_bindings(Bindings b) {
     forget_held("bindings changed", true);
     bindings_ = std::move(b);
@@ -890,11 +908,7 @@ HostCommand InputManager::handle_event(const SDL_Event& e) {
             return HostCommand::None;
         }
         case SDL_EVENT_GAMEPAD_ADDED:
-            if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) {
-                pads_.push_back(p);
-                std::printf("gamepad connected: %s (drives port %d)\n", SDL_GetGamepadName(p),
-                            pads_.size() == 1 ? 2 : 1);
-            }
+            open_pad(e.gdevice.which);
             return HostCommand::None;
         case SDL_EVENT_GAMEPAD_REMOVED:
             for (size_t i = 0; i < pads_.size(); ++i) {

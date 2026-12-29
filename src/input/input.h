@@ -239,6 +239,9 @@ class InputManager {
 public:
     explicit InputManager(Bindings b) : bindings_(std::move(b)) {}
     ~InputManager();
+    // Opens the gamepads that are already there. The screens before the game (disks, compiling, notices) take their
+    // "added" events, which come only once.
+    void open_connected();
     // Feed every SDL event. Returns a host command triggered by this event, if any.
     HostCommand handle_event(const SDL_Event& e);
     // Joystick state from keys and gamepads, and pending Amiga key events, applied to the machine. Call once
@@ -290,6 +293,7 @@ private:
     std::deque<std::pair<uint8_t, bool>> keys_;        // Amiga raw code, released
     std::deque<char> typed_;                           // the name entry's characters (take_typed())
     bool text_entry_ = false;
+    void open_pad(SDL_JoystickID id); // unless it is open
     std::vector<SDL_Gamepad*> pads_;
     std::array<AutofirePolicy, 2> autofire_; // [0] = port 2, [1] = port 1
     uint16_t last_joy_ = 0;                  // --input-debug: both ports as bits, to log only the frames that change
