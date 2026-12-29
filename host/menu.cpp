@@ -228,10 +228,6 @@ void Menu::refresh() {
             if (s.interp) {
                 number("quality", s.interp_scale, 1, 4, 1, "x");
                 toggle("smooth_turns", s.smooth_turns);
-                if (s.smooth_turns) {
-                    select("turns_type", s.turns_type, {"enemy", "single", "between"});
-                    add("turns_grid", tr(s.turns_grid ? "original" : "high"), [this](int) { s.turns_grid = !s.turns_grid; });
-                }
             }
             select("zoom", s.zoom, {"original", "smooth", "native"});
             toggle("font_smooth", s.font_smooth);

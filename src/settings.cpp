@@ -46,8 +46,6 @@ void for_each_option(S& s, F&& f) {
     f("font_smooth", s.font_smooth);
     f("ships_on_top", s.ships_on_top);
     f("smooth_turns", s.smooth_turns);
-    f("turns_grid", s.turns_grid);
-    f.choice("turns_type", s.turns_type, {"enemy", "single", "between"});
     f("text_fade", s.text_fade);
     f("level_fade", s.level_fade);
     f("extend_bottom", s.extend_bottom);

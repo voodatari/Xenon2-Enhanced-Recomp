@@ -364,7 +364,7 @@ struct Session {
             // God mode, the part energy cannot cover: return at once from the death routine ($5D00, also reached by
             // the push-back that costs no energy).
             m.add_trap(build.death_pc, [this](x2::Machine& mm) {
-                if (!set.god_mode)
+                if (!set.god_mode && !spot_god)
                     return;
                 mm.write16(assets.build->var_energy, kEnergyFull);
                 mm.write16(assets.build->var_pushback, 0);
@@ -535,6 +535,8 @@ struct Session {
         });
     }
 
+    bool spot_god = false; // loaded by load_spot: the ship does not die
+
     void configure_picture() {
         x2::modern::PresentOptions p;
         if (window()) {
@@ -544,10 +546,7 @@ struct Session {
             p.font_smooth = set.font_smooth;
             p.ships_on_top = set.ships_on_top;
             p.rotate = set.smooth_turns;
-            p.turn_grid = set.turns_grid;
-            p.turn_way = set.turns_type == "single"    ? x2::modern::TurnWay::Single
-                         : set.turns_type == "between" ? x2::modern::TurnWay::Between
-                                                       : x2::modern::TurnWay::Enemy;
+            p.turn_grid = true; // in the original's own pixels
             p.text_fade = set.text_fade;
             p.level_fade = set.level_fade;
             p.bottom = set.extend_bottom;
@@ -625,7 +624,6 @@ struct Session {
             if (before.extend != set.extend || before.interp != set.interp || before.interp_scale != set.interp_scale ||
                 before.zoom != set.zoom || before.font_smooth != set.font_smooth ||
                 before.ships_on_top != set.ships_on_top || before.smooth_turns != set.smooth_turns ||
-                before.turns_grid != set.turns_grid || before.turns_type != set.turns_type ||
                 before.text_fade != set.text_fade ||
                 before.level_fade != set.level_fade || before.extend_bottom != set.extend_bottom ||
                 before.bottom_shade != set.bottom_shade || before.starfield != set.starfield)
@@ -656,7 +654,7 @@ struct Session {
         const uint16_t ships = m.read16(build.var_ships);
         const bool playing = ships != 0;
         last_ships = ships;
-        if (window() && set.god_mode && playing && m.read16(build.var_energy) < kEnergyFull)
+        if (window() && (set.god_mode || spot_god) && playing && m.read16(build.var_energy) < kEnergyFull)
             m.write16(build.var_energy, kEnergyFull);
         if (window() && set.infinite_money && playing && build.canonical_layout) { // cheat: the shop never runs short
             constexpr uint32_t kMoneyFull = 99999, kMoney = 0xC9A; // the money, a long, in the canonical disk build
@@ -971,6 +969,26 @@ int run(Session& s) {
         menu = std::make_unique<x2::startup::Menu>(std::move(hooks), s.data);
         s.display->set_overlay([&menu](SDL_Renderer* r, int w, int h) { menu->draw(r, w, h); });
     }
+    // For debugging, only with X2_SPOT_KEYS set: keys 1-9 (with Shift, more) load the states of <data dir>/spots.
+    const bool spot_keys = SDL_getenv("X2_SPOT_KEYS") != nullptr;
+    std::string spot;
+    auto load_spot = [&]() {
+        std::string msg;
+        if (!x2::Snapshot::transfer(m, s.video, s.image_hash, spot, false, msg)) {
+            std::fprintf(stderr, "%s: %s\n", spot.c_str(), msg.c_str());
+        } else {
+            s.spot_god = true;
+            s.last_ships = m.read16(build.var_ships);
+            s.presenter.reset();
+            s.effects.reset();
+            s.audio_out.flush();
+            if (s.music)
+                s.music->state_loaded(m, m.read16(build.var_ships) != 0);
+            frames_due = 0;
+            restart_clocks();
+        }
+        spot.clear();
+    };
     auto open_menu = [&]() {
         int w = 0, h = 0;
         SDL_GetRenderOutputSize(s.display->renderer(), &w, &h);
@@ -1089,11 +1107,11 @@ int run(Session& s) {
         if (window) {
             // A fire press skips the intro (a button already held when it started does not).
             const bool held = m.fire_held();
-            if (s.in_intro && !s.intro_waiting && held && !intro_fire_held) {
+            if (s.in_intro && !s.intro_waiting && ((held && !intro_fire_held) || !spot.empty())) {
                 std::printf("intro: skipped at frame %u\n", m.frame - intro_frame0);
                 end_intro();
                 s.input->release_all("intro skipped");
-                skip_press = true;
+                skip_press = held;
             }
             intro_fire_held = held;
         }
@@ -1278,6 +1296,8 @@ int run(Session& s) {
         if (window) {
             // Wait until the next emulated frame is due, handling host events and presenting meanwhile.
             while (!quit && frames_due == 0) {
+                if (!spot.empty() && s.hooked && !s.in_intro)
+                    load_spot();
                 const bool low_latency = s.presenter.interpolating() && s.display->vsync();
                 if (!slot_pending && !paused && !menu_open && low_latency) {
                     if (const uint64_t ns = delay.wait(1, present_grid.period(), SDL_GetTicksNS()))
@@ -1301,6 +1321,12 @@ int run(Session& s) {
                                 break;
                         }
                         menu->handle(e);
+                    } else if (spot_keys && e.type == SDL_EVENT_KEY_DOWN && e.key.scancode >= SDL_SCANCODE_1 &&
+                               e.key.scancode <= SDL_SCANCODE_9 && !s.two.active()) {
+                        const std::string path = s.data + "spots/" + (e.key.mod & SDL_KMOD_SHIFT ? "shift" : "") +
+                                                 std::to_string(e.key.scancode - SDL_SCANCODE_1 + 1) + ".sav";
+                        if (!e.key.repeat && std::filesystem::exists(path))
+                            spot = path;
                     } else if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_ESCAPE) {
                         cmd = x2::input::HostCommand::Menu;
                     } else {
