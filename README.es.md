@@ -4,7 +4,7 @@
 
 <p align="center"><img src="docs/images/hero.es.webp" alt="Dos jugadores a la vez en los niveles 3 y 4, a 60 fps, en 16:9 con los enemigos enteros al cruzar el antiguo borde de la pantalla, y el escenario siguiendo por detrás del marcador"></p>
 
-<p align="center"><a href="https://youtu.be/8cjW5l_r5UU"><img src="docs/images/trailer.webp" width="640" alt="Ver el tráiler en YouTube"></a><br><a href="https://youtu.be/8cjW5l_r5UU">Ver el tráiler en YouTube (2:29)</a></p>
+<p align="center"><a href="https://youtu.be/p3F1fLeca7Y"><img src="docs/images/trailer.webp" width="640" alt="Ver el tráiler en YouTube"></a><br><a href="https://youtu.be/p3F1fLeca7Y">Ver el tráiler en YouTube (2:29)</a></p>
 
 Versión nativa para Windows del juego de Amiga **Xenon 2 Megablast** (The Bitmap Brothers, 1989), hecha por
 recompilación estática, con **dos jugadores reales a la vez**, muy poco retardo de control, un menú nuevo y la banda
