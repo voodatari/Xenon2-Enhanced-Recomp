@@ -288,6 +288,15 @@ bool read_settings(const std::string& path, Settings& s, std::string& error) {
     for_each_option(s, r);
     if (s.music == "mp3")
         s.music = "auto"; // the earlier name of the automatic choice
+    if (!root.get("smooth_turns") && s.shader == ShaderEffect::Off) {
+        // up to 1.0.4 Amiga Original turned the shader off, and there was no smooth turning
+        Settings original = s;
+        apply_preset(original, Profile::Original);
+        original.shader = ShaderEffect::Off;
+        original.smooth_turns = s.smooth_turns;
+        if (to_json(original, true) == to_json(s, true))
+            apply_preset(s, Profile::Original);
+    }
     return true;
 }
 
