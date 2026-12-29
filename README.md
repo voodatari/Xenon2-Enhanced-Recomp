@@ -40,6 +40,15 @@ Interpolated, everything moves at every refresh of a 60 Hz screen. So do the doo
 
 <p align="center"><img src="docs/images/compare-motion.webp" alt="Level 2 side by side: on the left the scroll and the enemies move in jumps, on the right they move at 60 fps"></p>
 
+### Enemies that turn smoothly
+
+The enemies that turn have one drawing for every 45 degrees, so on the Amiga they snap from one to the next. With
+**Smooth turning of the enemies** they have drawings for every angle in between, in the game's own pixels: heads, long
+enemies, tongues, claws, cannons, turrets and the eyes of a guardian. The ones that shoot where they look have finished
+turning when they fire. In the clip, the snakes of level 3 at half speed.
+
+<p align="center"><img src="docs/images/compare-turning.webp" alt="Two snakes of level 3, enlarged and at half speed: on the left their rings, heads and tails change position 45 degrees at a time, on the right they turn little by little along the curve"></p>
+
 ### 16:9, with nothing cut off
 
 On a 16:9 screen the original leaves a black bar on each side. Here the scenery fills them, and the enemies fly across
@@ -256,8 +265,9 @@ Choosing *Amiga* keeps the Amiga music for good.
 
 ### And also
 
-- **Profiles**: *Amiga Enhanced* (two players, interpolation, 16:9, font gradient, smooth low-res zoom, soundtrack, richer
-  effects), *Amiga Original* (as the Amiga did it) and *Custom*. The profile you leave is the one that opens next time.
+- **Profiles**: *Amiga Enhanced* (two players, interpolation, smooth turning, 16:9, font gradient, smooth low-res zoom,
+  soundtrack, richer effects), *Amiga Original* (as the Amiga did it) and *Custom*. The first two have the CRT shader on.
+  The profile you leave is the one that opens next time.
 - **Video**: always square pixels, the only shape that keeps the game's circles round (the picture is never stretched
   to fit the screen); fullscreen **resolution selector** (16:9 modes at 60 Hz); eight output shaders (scanlines, CRT
   variants); the 16:9 sides by mirroring the edges; the logo zoom original, smooth, or smooth in low

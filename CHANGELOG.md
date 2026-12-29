@@ -6,15 +6,13 @@ All notable changes to this project are recorded here. The format follows
 
 This project contains no game data. See `README.md` for the legal position.
 
-## [Unreleased]
+## [1.0.5] - 2026-12-29
 
 - **Smooth turning of the enemies** (Video tab and RecompLauncher): heads, long enemies, tongues, claws and their arms,
   cannons, the turrets in the walls of level 5 and the eyes of the level 4 guardian turn to any angle instead of 45
   degrees at a time, in the original's own pixels. The ones that shoot where they look have finished turning by then.
-  *Turning: pictures* chooses between one picture turned, new ones made between the game's own eight, or what suits
-  each enemy; *Turning: precision*, between the original's pixels and the resolution of the picture quality. The new
-  pictures have edges as smooth as the drawn ones, with colours between the sixteen of the palette where needed.
-  The stars, the balls with a bar and the bars of the claws' guardian, which spin, have pictures in between too.
+  Each enemy turns the way that suits its drawing. The stars, the balls with a bar and the bars of the claws' guardian,
+  which spin, have pictures in between too. On in **Amiga Enhanced**, off in **Amiga Original**.
 - **Level 1**: no more line under the first boss when it goes down while the scroll is pulled back.
 - **Level 2**: the snakes come out of their holes and go into them little by little, also without smooth turning, and
   their heads no longer shake as they go back in. The red worms of the guardian go through the middle of their tubes;

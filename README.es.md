@@ -42,6 +42,15 @@ de la tienda.
 
 <p align="center"><img src="docs/images/compare-motion.webp" alt="Nivel 2 lado a lado: a la izquierda el scroll y los enemigos se mueven a saltos, a la derecha a 60 fps"></p>
 
+### Enemigos que giran con suavidad
+
+Los enemigos que giran tienen un dibujo cada 45 grados, así que en el Amiga saltan de uno al siguiente. Con **Giro suave
+de los enemigos** tienen dibujos para todos los ángulos intermedios, con los píxeles del propio juego: cabezas, enemigos
+largos, lenguas, pinzas, cañones, torretas y los ojos de un guardián. Los que disparan hacia donde miran ya han terminado
+de girar cuando lo hacen. En el clip, las serpientes del nivel 3 a media velocidad.
+
+<p align="center"><img src="docs/images/compare-turning.webp" alt="Dos serpientes del nivel 3, ampliadas y a media velocidad: a la izquierda sus anillos, cabezas y colas cambian de posición de 45 en 45 grados, a la derecha giran poco a poco siguiendo la curva"></p>
+
 ### 16:9, sin nada cortado
 
 En una pantalla 16:9 el original deja una barra negra a cada lado. Aquí el escenario las rellena, y los enemigos las
@@ -263,9 +272,9 @@ La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la
 
 ### Y además
 
-- **Perfiles**: *Amiga Enhanced* (dos jugadores, interpolación, 16:9, degradado de letra, zoom suave en baja resolución,
-  banda sonora, efectos más ricos), *Amiga Original* (como lo hacía el Amiga) y *Personalizado*. El perfil con el que
-  sales es el que se abre la vez siguiente.
+- **Perfiles**: *Amiga Enhanced* (dos jugadores, interpolación, giro suave, 16:9, degradado de letra, zoom suave en baja
+  resolución, banda sonora, efectos más ricos), *Amiga Original* (como lo hacía el Amiga) y *Personalizado*. Los dos
+  primeros llevan activado el shader CRT. El perfil con el que sales es el que se abre la vez siguiente.
 - **Vídeo**: siempre píxeles cuadrados, la única forma que conserva redondos los círculos del juego (la imagen nunca se
   estira para llenar la pantalla); **selector de resolución** a pantalla completa (modos 16:9 a 60 Hz); ocho shaders de
   salida (scanlines, variantes CRT); los laterales 16:9 reflejando los bordes; el zoom de los logotipos
