@@ -33,6 +33,7 @@ void for_each_option(S& s, F&& f) {
     f("menu_frosted", s.menu_frosted);
     f("audio_latency", s.audio_latency, 10, 200);
     f("gpu_busy", s.gpu_busy);
+    f("gpu_checked", s.gpu_checked);
     f.profile = true;
     f("two_players", s.two_players);
     f("ships_collide", s.ships_collide);
@@ -259,6 +260,7 @@ void copy_profile(const Settings& from, Settings& to) {
     to.menu_frosted = keep.menu_frosted;
     to.audio_latency = keep.audio_latency;
     to.gpu_busy = keep.gpu_busy;
+    to.gpu_checked = keep.gpu_checked;
 }
 
 Profile profile_of(const Settings& s) {

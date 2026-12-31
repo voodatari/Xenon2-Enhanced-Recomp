@@ -456,9 +456,11 @@ void SdlDisplay::set_gpu_busy(bool on) {
 // batch is half as long; otherwise one copy longer, up to the most. (The batch of the last picture can still be running
 // at a low clock, which is what the batches are there to raise.)
 void SdlDisplay::busy_check() {
+    busy_late_ = false;
     if (busy_fence_[0]) {
         auto* gpu = SDL_GetGPURendererDevice(renderer_);
         if (!SDL_QueryGPUFence(gpu, busy_fence_[0])) {
+            busy_late_ = true;
             busy_copies_ = std::max(1, busy_copies_ / 2);
         } else if (busy_copies_ < kBusyMost)
             ++busy_copies_;
@@ -518,6 +520,7 @@ void SdlDisplay::busy_release() {
         t = nullptr;
     }
     busy_copies_ = 1;
+    busy_late_ = false;
 }
 
 const char* SdlDisplay::renderer_name() const {

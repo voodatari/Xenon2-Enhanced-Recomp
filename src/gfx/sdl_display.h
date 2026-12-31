@@ -56,6 +56,8 @@ public:
     // the picture misses its refresh. The amount backs off by itself when the GPU is still on the work of two
     // pictures ago, so it never piles up in front of the pictures.
     void set_gpu_busy(bool on);
+    // The GPU was still on the extra work of two pictures ago when the last picture was drawn
+    bool gpu_late() const { return busy_late_; }
     const char* renderer_name() const;
     // Refresh rate of the window's display, 0 if unknown.
     float refresh_hz() const;
@@ -106,6 +108,7 @@ private:
     void busy_release();
     bool busy_ = false;
     int busy_copies_ = 1;
+    bool busy_late_ = false;
     SDL_GPUTexture* busy_tex_[2] = {};
     SDL_GPUFence* busy_fence_[2] = {};
 };

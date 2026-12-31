@@ -260,12 +260,12 @@ void gpu_busy_screen() {
         return;
     auto paint = [&]() {
         screen.show(spanish ? "Si el juego pierde fotogramas" : "If the game drops frames",
-                    spanish ? "desactiva «Mantener la gráfica a ritmo» (Esc, pestaña Sistema).\n"
-                              "Da trabajo extra a la gráfica para que su ahorro de energía no la frene.\n"
-                              "En un equipo rápido evita imágenes tarde; en uno lento puede causarlas."
-                            : "turn off \"Keep the GPU clock up\" (Esc, System tab).\n"
-                              "It gives the GPU extra work so that its power saving does not slow it down.\n"
-                              "On a fast computer it avoids late pictures; on a slow one it can cause them.",
+                    spanish ? "El juego da trabajo extra a la gráfica para que su ahorro de energía no la frene.\n"
+                              "Si en la intro tu equipo no puede con él, lo desactiva él solo.\n"
+                              "Para cambiarlo: Esc, pestaña Sistema, «Mantener la gráfica a ritmo»."
+                            : "The game gives the GPU extra work so that its power saving does not slow it down.\n"
+                              "If your computer cannot keep up with it in the intro, the game turns it off.\n"
+                              "To change it: Esc, System tab, \"Keep the GPU clock up\".",
                     spanish ? "Jugar" : "Play", false,
                     spanish ? "Intro   Jugar       •       Este aviso solo sale la primera vez"
                             : "Enter   Play       •       This is only shown the first time");

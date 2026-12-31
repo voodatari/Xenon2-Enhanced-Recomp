@@ -592,6 +592,8 @@ struct Session {
         display->set_resolution(set.resolution);
         if (display->fullscreen() != set.fullscreen)
             display->toggle_fullscreen();
+        if (before.gpu_busy != set.gpu_busy)
+            set.gpu_checked = true; // the player's choice
         display->set_gpu_busy(set.gpu_busy);
         if (set.audio_latency != audio_latency_open)
             open_audio();
@@ -837,6 +839,12 @@ int run(Session& s) {
         uint64_t game_ns = 0, last_vblank = 0, refreshes = 0, missed = 0;
         unsigned lines = 0;
     } watch;
+    // Once, the first pictures the game shows (the intro) are watched with the extra GPU work on. A GPU that cannot
+    // keep up with it loses the option; the others keep it.
+    struct GpuCheck {
+        const uint32_t kSkip = 120, kPictures = 600; // two seconds to settle, then ten
+        uint32_t seen = 0, late = 0, missed = 0;
+    } gpu_check;
     // The sound stops with the game, except the MP3 music while the menu is open with "Music in the menu" on: then the
     // queued sound plays out and the music goes on after it (the menu branch below), with no gap on either side.
     bool audio_held = false;
@@ -1506,6 +1514,26 @@ int run(Session& s) {
                     if (watch.last_vblank) {
                         ++watch.refreshes;
                         const double gap = double(now - watch.last_vblank) / present_grid.period();
+                        if (vblank && s.set.gpu_busy && !s.set.gpu_checked && ++gpu_check.seen > gpu_check.kSkip) {
+                            gpu_check.late += s.display->gpu_late();
+                            // A refresh missed while the program itself was not the slow one
+                            const double own = double(watch.game_ns + (shown_at - picture_at));
+                            if (gap > 1.5 && own < 0.6 * present_grid.period())
+                                ++gpu_check.missed;
+                            if (gpu_check.seen == gpu_check.kSkip + gpu_check.kPictures) {
+                                const bool slow = gpu_check.late > gpu_check.kPictures / 10 ||
+                                                  gpu_check.missed > gpu_check.kPictures / 33;
+                                std::printf("gpu: %u of %u pictures late, %u refreshes missed: the extra work %s\n",
+                                            gpu_check.late, gpu_check.kPictures, gpu_check.missed,
+                                            slow ? "is turned off" : "stays on");
+                                s.set.gpu_checked = true;
+                                if (slow) {
+                                    s.set.gpu_busy = false;
+                                    s.display->set_gpu_busy(false);
+                                }
+                                s.save_settings();
+                            }
+                        }
                         if (gap > 1.5) {
                             watch.missed += uint64_t(gap - 0.5);
                             if (watch.lines++ < 200)

@@ -37,6 +37,8 @@ struct Settings {
     int audio_latency = 45;          // ms
     // Extra GPU work after each picture, so its power saving does not lower the clock
     bool gpu_busy = true;
+    // The start of the game has been watched with it, or the player has chosen: it is not turned off again
+    bool gpu_checked = false;
     // The profiles (the defaults are Amiga Enhanced)
     bool two_players = true;   // two ships at once
     bool ships_collide = true; // and they are solid to each other

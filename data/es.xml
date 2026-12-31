@@ -163,7 +163,7 @@
   <s id="help_keyturbo">Asigna la tecla del disparo turbo.</s>
   <s id="help_defaults">Restaura las asignaciones originales del teclado y el mando.</s>
   <s id="help_language">Elige el idioma del menú de opciones.</s>
-  <s id="help_gpu_busy">Trabajo extra para que el ahorro de energía no frene la gráfica y retrase imágenes. Gasta más.</s>
+  <s id="help_gpu_busy">Trabajo extra para que el ahorro de energía no retrase imágenes. Se quita sola si la gráfica no puede en la intro.</s>
   <s id="extend">Extender a 16:9</s>
   <s id="help_extend">Amplía a 16:9 el escenario y el campo de estrellas del menú, reflejando los bordes de la imagen.</s>
   <s id="pan_percent">Intensidad del panorama</s>

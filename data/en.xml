@@ -163,7 +163,7 @@
   <s id="help_keyturbo">Assign the key for turbo fire.</s>
   <s id="help_defaults">Restore the original keyboard and controller bindings.</s>
   <s id="help_language">Choose the language of the options menu.</s>
-  <s id="help_gpu_busy">Extra GPU work so its power saving does not slow it down and make a picture late. Uses more power.</s>
+  <s id="help_gpu_busy">Extra GPU work so its power saving does not make a picture late. Turned off by itself if the intro cannot keep up.</s>
   <s id="extend">Extend to 16:9</s>
   <s id="help_extend">Extend the level scenery and the menu starfield to 16:9, mirroring the edges of the picture.</s>
   <s id="pan_percent">Pan amount</s>
