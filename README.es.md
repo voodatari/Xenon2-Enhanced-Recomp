@@ -289,6 +289,8 @@ La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la
   de un *Volumen general* para todo (pestaña Sonido, en *Mezcla*).
 - **Disparo turbo** en su propio botón: A dispara como en el Amiga y B dispara a la cadencia elegida en la pestaña de
   juego (X en el teclado).
+- **Dive** en su propio botón: X en el mando gasta uno de los DIVE comprados en la tienda, como la barra espaciadora
+  en el teclado.
 - **Opciones de juego**: inercia original de la nave, modo dios, **dinero infinito** y elección del **nivel de
   comienzo** (trampas, desactivadas por defecto).
 - **Mandos** con asignación de botones y una imagen del mando; las teclas se pueden cambiar. El nombre de los récords

@@ -282,6 +282,8 @@ Choosing *Amiga* keeps the Amiga music for good.
   *Master volume* for everything (Audio tab, under *Mix*).
 - **Turbo fire** on its own button: A fires as on the Amiga, B fires at the rate set in the Gameplay tab (X on the
   keyboard).
+- **Dive** on its own button: X on a gamepad uses one of the DIVEs bought in the shop, like the space bar on the
+  keyboard.
 - **Gameplay options**: original ship inertia, a god mode, **infinite money** and a choice of **starting level** (cheats,
   off by default).
 - **Gamepads** with button mapping and an image of the pad; keys can be reassigned. The high-score name can be typed on

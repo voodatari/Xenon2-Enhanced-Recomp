@@ -6,8 +6,10 @@ All notable changes to this project are recorded here. The format follows
 
 This project contains no game data. See `README.md` for the legal position.
 
-## [Unreleased]
+## [1.0.6] - 2026-12-31
 
+- **Dive on the gamepad**: X uses a DIVE, as the space bar does on the keyboard. A and Y still fire. It can be given to
+  another button in the Controls tab (*Gamepad dive*); a button you had chosen for something else is left as it was.
 - **Keep the GPU clock up** turns itself off on a computer that cannot keep up with it: the first time, the intro is
   watched with the option on. The notice before the first game says so.
 - **Smooth turning**: the enemies that are turned stay in step with the rest of the picture while it scrolls. They
