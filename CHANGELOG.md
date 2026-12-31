@@ -10,6 +10,9 @@ This project contains no game data. See `README.md` for the legal position.
 
 - **Keep the GPU clock up** turns itself off on a computer that cannot keep up with it: the first time, the intro is
   watched with the option on. The notice before the first game says so.
+- **Smooth turning**: the enemies that are turned stay in step with the rest of the picture while it scrolls. They
+  were placed at whole pixels and shook by one against what they stand on, such as the small turrets on the last boss.
+- **Level 5**: the balls with a jet and a plate that the last boss sends out turn to any angle too.
 
 ## [1.0.5] - 2026-12-29
 
