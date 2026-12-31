@@ -160,6 +160,7 @@ private:
         TurnPose pose;                          // what is where at its angle, or
         std::shared_ptr<const TurnFrame> frame; // the picture for its angle in the original's pixels
         int left = 0, top = 0;                  // and the canvas pixel of its corner
+        double at_x = 0, at_y = 0;              // that corner before it is rounded
         // Draws a canvas pixel over `to`, with the 16 colours of its layer. grid: 0, or the canvas pixels of an Amiga
         // pixel to draw it in whole ones. The ink nearest to what it draws, or 0xFF: nothing is there.
         uint8_t draw(int px, int py, int scale, bool grid, const uint32_t* colours, uint32_t& to) const;

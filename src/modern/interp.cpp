@@ -885,15 +885,18 @@ Interpolator::Turned Interpolator::turn_now(const EdgeBob& bob, const Step& adja
     const float S = float(opt.scale);
     if (bob.plain)
         return {&bob, float(x + bob.width / 2.0) * S, float(y + bob.height / 2.0) * S + float(top), {}, bob.plain,
-                int(std::lround(x * opt.scale)), int(std::lround(y * opt.scale)) + top};
+                int(std::lround(x * opt.scale)), int(std::lround(y * opt.scale)) + top,
+                x * opt.scale, y * opt.scale + top};
     Turned t{&bob, float(x) * S + bob.art->centre_x() * S, float(y) * S + bob.art->centre_y() * S + float(top), {}, nullptr};
     if (!opt.turn_grid)
         t.pose = bob.art->pose(bob.base_angle + angle, opt.turn_way, bob.mirrored);
     if (!t.pose.picture) {
         t.frame = bob.art->frame(bob.base_angle + angle, opt.turn_way, bob.mirrored);
         // Whole pixels of the original in the picture; it moves by canvas pixels, as any other sprite.
-        t.left = int(std::lround((x + (bob.width - bob.art->size()) / 2) * opt.scale));
-        t.top = int(std::lround((y + (bob.height - bob.art->size()) / 2) * opt.scale)) + top;
+        t.at_x = (x + (bob.width - bob.art->size()) / 2) * opt.scale;
+        t.at_y = (y + (bob.height - bob.art->size()) / 2) * opt.scale + top;
+        t.left = int(std::lround(t.at_x));
+        t.top = int(std::lround(t.at_y));
     }
     return t;
 }
@@ -994,6 +997,23 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         c.fx = wx > 0;
         c.fy = wy > 0;
         c.w = uint8_t(c.fx && c.fy ? (wx + wy + 1) / 2 : c.fx ? wx : wy);
+    };
+
+    // An enemy drawn turned is placed like the rest of the picture: whole canvas pixels, and what is left over as the
+    // weight of the second pass. Rounded to a whole pixel it shook against what it rides on.
+    auto place_turned = [&](Cmd& c, Turned t) {
+        if (t.frame && !t.bob->scenery) {
+            const double x = std::floor(t.at_x), y = std::floor(t.at_y);
+            const int wx = int(std::lround((t.at_x - x) * 128.0)), wy = int(std::lround((t.at_y - y) * 128.0));
+            t.left = int(x) + wx / 128;
+            t.top = int(y) + wy / 128;
+            c.fx = (wx & 127) != 0;
+            c.fy = (wy & 127) != 0;
+            c.w = uint8_t(c.fx && c.fy ? ((wx & 127) + (wy & 127) + 1) / 2 : c.fx ? wx & 127 : wy & 127);
+        }
+        c.turned = int(turned_.size());
+        turned_.push_back(t);
+        cmds_.push_back(c);
     };
 
     float ship_dx = 0.0f, ship_dy = 0.0f;
@@ -1182,9 +1202,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
             Cmd c{false, false, uint8_t(int(layer) << 4), 0, 0, false, false, 0, 0};
             if (t.scenery)
                 place(c, 0.0f, f * float(mo.fg_dy));
-            c.turned = int(turned_.size());
-            turned_.push_back(turn_now(t, other_ ? *other_ : s, mo, f, from_a, kGutterLines * S));
-            cmds_.push_back(c);
+            place_turned(c, turn_now(t, other_ ? *other_ : s, mo, f, from_a, kGutterLines * S));
             continue;
         }
         bool blit = wi >= s.writes.size() || (bi < s.blits.size() && s.blits[bi].seq < s.writes[wi].seq);
@@ -1309,9 +1327,7 @@ void Interpolator::build(const Step& s, const PairMotion& mo, float f, bool from
         for (const EdgeBob& t : other_->turned)
             if (t.born && !same_bob(t, s)) {
                 Cmd c{false, false, uint8_t(int(Layer::Object) << 4), 0, 0, false, false, 0, 0};
-                c.turned = int(turned_.size());
-                turned_.push_back(turn_now(t, s, mo, f - 1.0f, false, kGutterLines * S));
-                cmds_.push_back(c);
+                place_turned(c, turn_now(t, s, mo, f - 1.0f, false, kGutterLines * S));
             }
 
     // An enemy coming out of a hole in a wall, or going into one, draws after itself the tiles of the wall in front of
