@@ -86,6 +86,7 @@
   <s id="keyturbo">Turbo fire</s>
   <s id="padfire">Gamepad fire</s>
   <s id="padturbo">Gamepad turbo fire</s>
+  <s id="paddive">Gamepad dive</s>
   <s id="defaults">Restore defaults</s>
   <s id="menu">Menu</s>
   <s id="language">Language</s>
@@ -96,6 +97,7 @@
   <s id="footer">Q / E   Tabs         Arrows   Adjust         Enter   Select         Esc   Back         LB / RB   Tabs</s>
   <s id="automatic">Automatic</s>
   <s id="pad.free">Unbound</s>
+  <s id="pad.dive">Dive</s>
   <s id="pad.move">Move</s>
   <s id="pad.cross">D-pad</s>
   <s id="pad.left">Left stick</s>
@@ -160,6 +162,7 @@
   <s id="help_key9">Second player: assign the keyboard key for fire.</s>
   <s id="help_padfire">Assign the gamepad button for fire.</s>
   <s id="help_padturbo">Assign the gamepad button for turbo fire.</s>
+  <s id="help_paddive">Assign the gamepad button that uses a DIVE (the game's Space key).</s>
   <s id="help_keyturbo">Assign the key for turbo fire.</s>
   <s id="help_defaults">Restore the original keyboard and controller bindings.</s>
   <s id="help_language">Choose the language of the options menu.</s>

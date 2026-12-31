@@ -325,6 +325,14 @@ void Menu::refresh() {
                     bind = 21;
                     message = tr("presspad");
                 });
+            add("paddive",
+                keys.pad.dive.empty()      ? "-"
+                : keys.pad.dive.size() > 1 ? tr("pad.many")
+                                           : input::pad_button_name(keys.pad.dive.front()),
+                [this](int) {
+                    bind = 22;
+                    message = tr("presspad");
+                });
             add("defaults", "", [this](int) {
                 keys = input::default_bindings();
                 hooks.save_bindings(keys, message);
@@ -384,7 +392,7 @@ void Menu::handle(const SDL_Event& e) {
             return;
         }
         input::Bindings next = keys;
-        if ((bind == 20 || bind == 21) && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (bind >= 20 && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
             const auto b = SDL_GamepadButton(e.gbutton.button);
             const auto& list = input::bindable_pad_buttons();
             if (std::find(list.begin(), list.end(), b) == list.end() ||
@@ -393,11 +401,11 @@ void Menu::handle(const SDL_Event& e) {
                 dirty = true;
                 return;
             }
-            // A button is fire or turbo, not both.
-            auto& to = bind == 20 ? next.pad.fire : next.pad.turbo;
-            auto& other = bind == 20 ? next.pad.turbo : next.pad.fire;
+            // A button is fire, turbo or dive: only one of them.
+            for (auto* list : {&next.pad.fire, &next.pad.turbo, &next.pad.dive})
+                list->erase(std::remove(list->begin(), list->end(), b), list->end());
+            auto& to = bind == 20 ? next.pad.fire : bind == 21 ? next.pad.turbo : next.pad.dive;
             to = {b};
-            other.erase(std::remove(other.begin(), other.end(), b), other.end());
         } else if (bind < 20 && k && !e.key.repeat) {
             if (input::find_binding_conflict(keys, bind, SDL_Scancode(k)) >= 0) {
                 message = tr("conflict");
@@ -556,6 +564,7 @@ void Menu::draw_pad(SDL_Renderer* renderer, const SDL_FRect* area) {
         for (int i = 0; i < XB_DPAD; ++i) {
             auto assigned = [&](const auto& b) { return std::find(b.begin(), b.end(), buttons[i]) != b.end(); };
             const char* action = assigned(keys.pad.menu)    ? word("menu")
+                                 : assigned(keys.pad.dive)  ? word("pad.dive")
                                  : assigned(keys.pad.turbo) ? word("keyturbo")
                                  : assigned(keys.pad.fire)  ? word("key4")
                                                             : nullptr;

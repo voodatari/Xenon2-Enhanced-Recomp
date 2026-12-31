@@ -86,6 +86,7 @@
   <s id="keyturbo">Disparo turbo</s>
   <s id="padfire">Disparo del mando</s>
   <s id="padturbo">Disparo turbo del mando</s>
+  <s id="paddive">Dive del mando</s>
   <s id="defaults">Restablecer controles</s>
   <s id="menu">Menú</s>
   <s id="language">Idioma</s>
@@ -96,6 +97,7 @@
   <s id="footer">Q / E   Pestañas         Flechas   Ajustar         Intro   Aceptar         Esc   Volver         LB / RB   Pestañas</s>
   <s id="automatic">Automático</s>
   <s id="pad.free">Sin asignar</s>
+  <s id="pad.dive">Dive</s>
   <s id="pad.move">Mover</s>
   <s id="pad.cross">Cruceta</s>
   <s id="pad.left">Palanca izq.</s>
@@ -160,6 +162,7 @@
   <s id="help_key9">Segundo jugador: asigna la tecla de disparo.</s>
   <s id="help_padfire">Asigna el botón de disparo del mando.</s>
   <s id="help_padturbo">Asigna el botón de disparo turbo del mando.</s>
+  <s id="help_paddive">Asigna el botón que gasta un DIVE (la barra espaciadora del juego).</s>
   <s id="help_keyturbo">Asigna la tecla del disparo turbo.</s>
   <s id="help_defaults">Restaura las asignaciones originales del teclado y el mando.</s>
   <s id="help_language">Elige el idioma del menú de opciones.</s>

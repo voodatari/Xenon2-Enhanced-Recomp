@@ -86,7 +86,8 @@ int gamepad_button_action(const PadBindings& pad, SDL_GamepadButton b) {
             return 3;
         default:
             return std::find(pad.fire.begin(), pad.fire.end(), b) != pad.fire.end() &&
-                           std::find(pad.turbo.begin(), pad.turbo.end(), b) == pad.turbo.end()
+                           std::find(pad.turbo.begin(), pad.turbo.end(), b) == pad.turbo.end() &&
+                           std::find(pad.dive.begin(), pad.dive.end(), b) == pad.dive.end()
                        ? 4
                        : -1;
     }
@@ -304,7 +305,7 @@ HostCommand host_command_for_gui(SDL_Scancode sc) {
 bool parse_bindings(const std::string& text, Bindings& b, std::string& error) {
     std::istringstream in(text);
     std::string line;
-    bool ok = true;
+    bool ok = true, dive_mentioned = false;
     int n = 0;
     while (std::getline(in, line)) {
         ++n;
@@ -319,6 +320,7 @@ bool parse_bindings(const std::string& text, Bindings& b, std::string& error) {
                 action = a;
         std::vector<SDL_GamepadButton>* pad_list = name == "pad_fire"      ? &b.pad.fire
                                                    : name == "pad_turbo"   ? &b.pad.turbo
+                                                   : name == "pad_dive"    ? &b.pad.dive
                                                    : name == "pad_button2" ? &b.pad.button2
                                                    : name == "pad_menu"    ? &b.pad.menu
                                                                            : nullptr;
@@ -339,6 +341,7 @@ bool parse_bindings(const std::string& text, Bindings& b, std::string& error) {
                 buttons.push_back(gb);
             }
             *pad_list = buttons;
+            dive_mentioned |= pad_list == &b.pad.dive;
             continue;
         }
         if (eq == std::string::npos || action < 0) {
@@ -365,6 +368,16 @@ bool parse_bindings(const std::string& text, Bindings& b, std::string& error) {
             keys.push_back(sc);
         }
         b.keys[size_t(action)] = keys;
+    }
+    // A file without a pad_dive line is from before the button: X was fire then. The old fire list gives it up; a
+    // button the file uses for something else stays where the player put it.
+    if (!dive_mentioned) {
+        if (b.pad.fire == std::vector<SDL_GamepadButton>{SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_WEST,
+                                                         SDL_GAMEPAD_BUTTON_NORTH})
+            b.pad.fire = PadBindings{}.fire;
+        for (const auto* used : {&b.pad.fire, &b.pad.turbo, &b.pad.button2, &b.pad.menu})
+            for (SDL_GamepadButton gb : *used)
+                b.pad.dive.erase(std::remove(b.pad.dive.begin(), b.pad.dive.end(), gb), b.pad.dive.end());
     }
     return ok;
 }
@@ -399,6 +412,7 @@ std::string format_bindings(const Bindings& b) {
     };
     pad_line("pad_fire", b.pad.fire);
     pad_line("pad_turbo", b.pad.turbo);
+    pad_line("pad_dive", b.pad.dive);
     pad_line("pad_button2", b.pad.button2);
     pad_line("pad_menu", b.pad.menu);
     return s;
@@ -897,6 +911,15 @@ HostCommand InputManager::handle_event(const SDL_Event& e) {
             if (base >= 0 &&
                 std::find(bindings_.pad.turbo.begin(), bindings_.pad.turbo.end(), pressed) != bindings_.pad.turbo.end())
                 turbo_latched_[base == P2Up ? 0 : 1] = true;
+            // Dive is the game's Space key: a press and its release, either pad.
+            if (base >= 0 &&
+                std::find(bindings_.pad.dive.begin(), bindings_.pad.dive.end(), pressed) != bindings_.pad.dive.end()) {
+                const uint8_t space = uint8_t(amiga_rawkey(SDL_SCANCODE_SPACE));
+                keys_.push_back({space, false});
+                keys_.push_back({space, true});
+                if (debug_)
+                    std::printf("[input] %u pad button %s -> dive\n", ticks_ms(), pad_button_name(pressed));
+            }
             int off = gamepad_button_action(bindings_.pad, pressed);
             if (base >= 0 && off >= 0) {
                 latched_[size_t(base + off)] = true;
@@ -1060,7 +1083,9 @@ JoyState InputManager::port(int amiga_port, bool include_taps) const {
         j.down |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || s == 1 || s == 2 || s == 3;
         j.left |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || s == 3 || s == 4 || s == 5;
         j.right |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || s == 7 || s == 0 || s == 1;
-        j.fire |= pad_any_held(p, bindings_.pad.fire, bindings_.pad.turbo);
+        std::vector<SDL_GamepadButton> not_fire = bindings_.pad.turbo;
+        not_fire.insert(not_fire.end(), bindings_.pad.dive.begin(), bindings_.pad.dive.end());
+        j.fire |= pad_any_held(p, bindings_.pad.fire, not_fire);
     }
     if (include_taps) {
         bool* f[5] = {&j.up, &j.down, &j.left, &j.right, &j.fire};

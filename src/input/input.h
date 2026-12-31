@@ -9,7 +9,7 @@
 //   keycode through the CIA-A serial port (the game's handler at $0FAC). The game's own keys: P = pause,
 //   ESC = abort to menu, Space = $40 (handled at $797A). Space is therefore never bound.
 // - Gamepads are hot-pluggable. The first one connected drives port 2, the second port 1: d-pad or left stick
-//   for directions, A (and X, Y) for fire, B for turbo fire.
+//   for directions, A (and Y) for fire, B for turbo fire, X to dive.
 // - Bindings are loaded from input.cfg in the data folder, written with the
 //   defaults if missing. Format: one `action = Key Name, Key Name` per line (SDL scancode names), # comments.
 // - macOS: the defaults bind no Ctrl key, because Ctrl + arrow keys are system-wide shortcuts there (Spaces,
@@ -67,15 +67,16 @@ constexpr int kJoystickActionCount = HostPause;
 const char* action_name(int action);
 
 // The gamepad buttons that do something besides steering (the d-pad and the left stick always steer and are not
-// bindings). Stored in input.cfg as pad_fire, pad_turbo, pad_button2 and pad_menu, with the names pad_button_name()
-// writes. A button in both fire and turbo is turbo.
+// bindings). Stored in input.cfg as pad_fire, pad_turbo, pad_dive, pad_button2 and pad_menu, with the names
+// pad_button_name() writes. A button in both fire and turbo is turbo. A dive button sends the game its Space key.
 struct PadBindings {
-    std::vector<SDL_GamepadButton> fire = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH};
+    std::vector<SDL_GamepadButton> fire = {SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_NORTH};
     std::vector<SDL_GamepadButton> turbo = {SDL_GAMEPAD_BUTTON_EAST};
+    std::vector<SDL_GamepadButton> dive = {SDL_GAMEPAD_BUTTON_WEST};
     std::vector<SDL_GamepadButton> button2 = {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER};
     std::vector<SDL_GamepadButton> menu = {SDL_GAMEPAD_BUTTON_START};
     bool operator==(const PadBindings& o) const {
-        return fire == o.fire && turbo == o.turbo && button2 == o.button2 && menu == o.menu;
+        return fire == o.fire && turbo == o.turbo && dive == o.dive && button2 == o.button2 && menu == o.menu;
     }
 };
 
