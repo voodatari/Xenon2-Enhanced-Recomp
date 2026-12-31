@@ -791,7 +791,7 @@
           }
         }
       ],
-      "help": "Extra work for the GPU after each picture, so its power saving does not lower the clock until a picture misses its refresh (NVIDIA cards do). Uses a little more power and backs off by itself on a GPU with no time to spare, but if the game drops frames, turn it off. The other latency choices are fixed at what measured best."
+      "help": "Extra work for the GPU after each picture, so its power saving does not lower the clock until a picture misses its refresh (NVIDIA cards do). Uses a little more power and backs off by itself on a GPU with no time to spare. The first time, the game turns it off by itself if the intro shows the GPU cannot keep up; if the game still drops frames, turn it off. The other latency choices are fixed at what measured best."
     },
     {
       "id": "volume",

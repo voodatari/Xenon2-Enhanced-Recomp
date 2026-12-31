@@ -6,6 +6,11 @@ All notable changes to this project are recorded here. The format follows
 
 This project contains no game data. See `README.md` for the legal position.
 
+## [Unreleased]
+
+- **Keep the GPU clock up** turns itself off on a computer that cannot keep up with it: the first time, the intro is
+  watched with the option on. The notice before the first game says so.
+
 ## [1.0.5] - 2026-12-29
 
 - **Smooth turning of the enemies** (Video tab and RecompLauncher): heads, long enemies, tongues, claws and their arms,

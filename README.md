@@ -222,8 +222,9 @@ became fixed. Two settings remain:
 
 - **Keep the GPU clock up** (System tab): extra work for the GPU after each picture, so its power saving does not lower
   the clock until a picture misses its refresh (NVIDIA cards lower it until they are about half busy). It uses a little
-  more power, and backs off by itself on a GPU that has no time to spare. On a slow computer that may not be enough: if
-  the game drops frames, turn it off.
+  more power, and backs off by itself on a GPU that has no time to spare. On a slow computer that may not be enough: the
+  first time, the game watches the intro with the option on and **turns it off by itself** if the GPU cannot keep up.
+  It decides only once; after that, or after you change it, it stays as it is.
 - **Audio buffer** (Audio tab, 45 ms): at 20 ms the ship answers in 35 to 56 ms, but the sound drops out.
 
 ### Music
@@ -296,9 +297,9 @@ Choosing *Amiga* keeps the Amiga music for good.
 3. Play. The intro runs first; fire skips it. The first start is full screen at the largest 16:9 resolution your
    monitor has at 60 Hz; the menu lets you choose another.
 
-> **If the game drops frames, turn off *Keep the GPU clock up*** (Esc, System tab). It is on by default and gives the GPU
-> extra work after each picture, so that its power saving does not slow it down. On a fast computer that avoids late
-> pictures; on a slow one, such as an old laptop with integrated graphics, that extra work can itself cause them.
+> ***Keep the GPU clock up*** (Esc, System tab) is on by default: it gives the GPU extra work after each picture, so
+> that its power saving does not slow it down. If your computer cannot keep up with it in the intro, the game turns it
+> off by itself. If it still drops frames, turn it off yourself.
 
 Menu: F1, Escape or Start. Game: F7 / F8 volume, F9 pause, F10 quit, F11 fullscreen, F12 restart.
 The program is **portable**: everything it writes (the imported game, options, controls, saved games, high scores,

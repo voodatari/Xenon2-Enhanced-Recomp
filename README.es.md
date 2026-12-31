@@ -230,7 +230,8 @@ quedaron fijas. Quedan dos ajustes:
 - **Mantener la gráfica a ritmo** (pestaña Sistema): trabajo extra para la GPU tras cada imagen, para que su ahorro de
   energía no baje el reloj hasta que una imagen pierda su refresco (las NVIDIA lo bajan hasta estar ocupadas más o menos
   la mitad del tiempo). Gasta algo más de energía y se reduce sola en una GPU que no tenga tiempo de sobra. En
-  un equipo lento puede no bastar: si el juego pierde fotogramas, desactívala.
+  un equipo lento puede no bastar: la primera vez, el juego vigila la intro con la opción activada y **la desactiva él
+  solo** si la gráfica no puede. Lo decide una sola vez; después, o si la cambias tú, se queda como esté.
 - **Búfer de audio** (pestaña Sonido, 45 ms): con 20 ms la nave responde en 35 a 56 ms, pero el sonido se corta.
 
 ### Música
@@ -303,9 +304,9 @@ La opción **Banda sonora** es *Automático* por defecto: los MP3 que haya, y la
 3. A jugar. Primero sale la intro; el disparo la salta. El primer arranque es a pantalla completa, con la mayor
    resolución 16:9 que tenga tu monitor a 60 Hz; en el menú puedes elegir otra.
 
-> **Si el juego pierde fotogramas, desactiva *Mantener la gráfica a ritmo*** (Esc, pestaña Sistema). Viene activada y da
-> trabajo extra a la gráfica después de cada imagen, para que su ahorro de energía no la frene. En un equipo rápido evita
-> imágenes tarde; en uno lento, como un portátil antiguo con gráfica integrada, ese trabajo extra puede causarlas.
+> ***Mantener la gráfica a ritmo*** (Esc, pestaña Sistema) viene activada: da trabajo extra a la gráfica después de cada
+> imagen, para que su ahorro de energía no la frene. Si en la intro tu equipo no puede con ello, el juego la desactiva
+> él solo. Si aun así pierde fotogramas, desactívala tú.
 
 Menú: F1, Escape o Start. En el juego: F7 / F8 volumen, F9 pausa, F10 salir, F11 pantalla completa, F12 reiniciar.
 El programa es **portable**: todo lo que escribe (el juego importado, opciones, controles, partidas guardadas, récords,
